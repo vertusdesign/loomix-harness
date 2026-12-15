@@ -1,0 +1,17 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.env
+.env.*
+*.sqlite*
+*.db
+*.db-*
+*.log
+*.zip
+.codex/
+.agents/
+journal/
+private/
+work/

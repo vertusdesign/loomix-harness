@@ -1,0 +1,4 @@
+interface:
+  display_name: "Loom Lite"
+  short_description: "Перенесення досвіду, перевірки й робота з проєктами"
+  default_prompt: "Застосуй $loom-lite до цього завдання та врахуй перевірений досвід."
