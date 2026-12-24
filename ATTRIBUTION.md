@@ -8,7 +8,7 @@ Earlier MIT grants remain effective. The historical notices below preserve those
 
 ## Third-party material
 
-External research references and links do not transfer ownership of the referenced work. WCAG references point to W3C's [WCAG 2.2 recommendation](https://www.w3.org/TR/WCAG22/); the included UX-writing checks are operational verification prompts, not a reproduction of the standard. Applicable third-party rights and notices remain unaffected. The included project mark is distributed as part of this release. See [Release Status](RELEASE_STATUS.md).
+External research references and links do not transfer ownership of the referenced work. WCAG references point to W3C's [WCAG 2.2 recommendation](https://www.w3.org/TR/WCAG22/); the included UX-writing checks are operational verification prompts, not a reproduction of the standard. Applicable third-party rights and notices remain unaffected. The included project mark is distributed as part of this release. See [Release Status](https://github.com/ejct/loom-foo/blob/01932efb38c2921258c14ddc5476ea845195ad01/RELEASE_STATUS.md).
 
 ## Historical notices
 
@@ -67,3 +67,10 @@ SOFTWARE.
 ## Loom Lite 1.0.0 · independent private adaptation
 
 Based on [Loom-foo 0.100.0](https://github.com/ejct/loom-foo/tree/01932efb38c2921258c14ddc5476ea845195ad01). Substantially rewritten instructions group the original methods into compact playbooks, add watch-face and macOS checks and replace shared execution, learning, file transfer and reporting behavior. No upstream scripts, logo, marketplace integration or release tools are used. Includes a new local notebook helper. This adaptation is provided under the accompanying Loom-foo Community License 1.0. It is not an official release.
+
+## Loom Lite 2.0.0
+
+Independent private adaptation under the same license. Adds project discovery,
+versioned bindings, risk-based acceptance, state trace generation, adapters,
+offline reports, Windows notebook access checks and cross-platform tests.
+This is not an official upstream release.

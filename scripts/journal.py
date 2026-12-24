@@ -10,8 +10,8 @@ import stat
 import sys
 import unicodedata
 
-TOPICS = "wff macos release design visual research writing engineering plan handoff".split()
-TAGS = TOPICS + "qa localization performance evidence privacy".split()
+TOPICS = "wff macos release design visual research writing engineering plan handoff acceptance bootstrap".split()
+TAGS = TOPICS + "qa localization performance evidence privacy web desktop mobile backend automation data windows linux".split()
 MODES = ("auto", "read", "off")
 METHODS = Path(__file__).resolve().parents[1] / "references"
 # Fixed user location independent of the current project.
@@ -26,33 +26,155 @@ REJECT = re.compile(
 )
 
 
-def check_private(path, directory):
-    s = path.lstat()
-    kind = stat.S_ISDIR(s.st_mode) if directory else stat.S_ISREG(s.st_mode) and s.st_nlink == 1
-    if not kind or s.st_uid != os.getuid() or s.st_mode & 0o077:
+def _windows_private(path, directory, create=False):
+    """Create with an explicit owner, or verify the actual owner and DACL."""
+    import ctypes as c
+    from ctypes.wintypes import DWORD, BOOL, WORD, LPCWSTR, HANDLE
+
+    ptr = c.c_void_p
+    byref = c.byref
+    adv = c.WinDLL("advapi32", use_last_error=True)
+    kernel = c.WinDLL("kernel32", use_last_error=True)
+
+    def invoke(dll, name, result, *args):
+        func = getattr(dll, name)
+        func.argtypes = [kind for kind, _ in args]
+        func.restype = result
+        return func(*(value for _, value in args))
+
+    def require(ok):
+        if not ok:
+            raise c.WinError(c.get_last_error())
+
+    def release(address):
+        invoke(kernel, "LocalFree", ptr, (ptr, address))
+
+    # TokenUser of the current process. Keep the buffer alive for SID comparisons.
+    token = c.create_string_buffer(1024)
+    require(invoke(adv, "GetTokenInformation", BOOL, (HANDLE, -4), (DWORD, 1),
+                   (ptr, token), (DWORD, len(token)), (ptr, byref(DWORD()))))
+    user = ptr.from_buffer(token).value
+    descriptor = ptr()
+    if create:
+        sid = ptr()
+        require(invoke(adv, "ConvertSidToStringSidW", BOOL, (ptr, user), (ptr, byref(sid))))
+        try:
+            owner = c.wstring_at(sid)
+        finally:
+            release(sid)
+        flags = "OICI" if directory else ""
+        sddl = f"O:{owner}D:P(A;{flags};FA;;;{owner})"
+        require(invoke(adv, "ConvertStringSecurityDescriptorToSecurityDescriptorW", BOOL,
+                       (LPCWSTR, sddl), (DWORD, 1), (ptr, byref(descriptor)), (ptr, None)))
+        try:
+            class SecurityAttributes(c.Structure):
+                _fields_ = [("length", DWORD), ("descriptor", ptr), ("inherit", BOOL)]
+
+            attrs = SecurityAttributes(c.sizeof(SecurityAttributes), descriptor, False)
+            args = [(LPCWSTR, str(path)), (ptr, byref(attrs))]
+            if directory:
+                created = invoke(kernel, "CreateDirectoryW", BOOL, *args)
+            else:
+                # CREATE_NEW, shared, no data access. Elevated callers can otherwise
+                # get the Administrators group as the default owner.
+                handle = invoke(kernel, "CreateFileW", HANDLE, args[0], (DWORD, 0),
+                                (DWORD, 7), args[1], (DWORD, 1), (DWORD, 128), (ptr, None))
+                created = handle != ptr(-1).value
+                if created:
+                    require(invoke(kernel, "CloseHandle", BOOL, (HANDLE, handle)))
+            if not created and c.get_last_error() not in (80, 183):  # concurrent creation
+                raise c.WinError(c.get_last_error())
+        finally:
+            release(descriptor)
+        return
+
+    owner, acl = ptr(), ptr()
+    # SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION
+    error = invoke(adv, "GetNamedSecurityInfoW", DWORD, (LPCWSTR, str(path)), (DWORD, 1),
+                   (DWORD, 5), (ptr, byref(owner)), (ptr, None), (ptr, byref(acl)),
+                   (ptr, None), (ptr, byref(descriptor)))
+    if error:
+        raise c.WinError(error)
+    try:
+        def current(sid):
+            return sid and invoke(adv, "EqualSid", BOOL, (ptr, user), (ptr, sid))
+
+        if not current(owner) or not acl or WORD.from_address(acl.value + 4).value != 1:
+            raise ValueError("unsafe owner or ACL")
+        ace = ptr()
+        require(invoke(adv, "GetAce", BOOL, (ptr, acl), (DWORD, 0), (ptr, byref(ace))))
+        # A single ACCESS_ALLOWED_ACE for the current SID, with full file access.
+        kind, flags = c.string_at(ace, 2)
+        if (kind != 0 or flags & ~0x13 or DWORD.from_address(ace.value + 4).value != 0x1F01FF
+                or not current(ace.value + 8)):
+            raise ValueError("unsafe access")
+        control = WORD()
+        require(invoke(adv, "GetSecurityDescriptorControl", BOOL, (ptr, descriptor),
+                       (ptr, byref(control)), (ptr, byref(DWORD()))))
+        if directory and (flags != 3 or not control.value & 0x1000):
+            raise ValueError("unsafe inheritance")
+    finally:
+        release(descriptor)
+
+
+def _metadata(path):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    reparse = os.name == "nt" and info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    if stat.S_ISLNK(info.st_mode) or reparse:
         raise ValueError("unsafe storage")
+    return info
+
+
+def check_private(path, directory, create=False):
+    info = _metadata(path)
+    if info is None:
+        if not create:
+            return False
+        if os.name == "nt":
+            _windows_private(path, directory, create=True)
+        elif directory:
+            path.mkdir(mode=0o700, exist_ok=True)
+        else:
+            try:
+                path.touch(mode=0o600, exist_ok=False)
+            except FileExistsError:
+                pass
+        info = _metadata(path)
+        if info is None:
+            raise ValueError("missing storage")
+    kind = stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+    if not kind:
+        raise ValueError("unsafe storage")
+    if os.name == "nt":
+        _windows_private(path, directory)
+    elif info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ValueError("unsafe storage")
+    return True
 
 
 def connect(write):
-    if HOME.is_symlink() or DATA.is_symlink() or DB.is_symlink():
-        raise ValueError("unsafe storage")
-    if not DATA.exists():
-        if not write:
-            return None
-        DATA.mkdir(mode=0o700, exist_ok=True)
-    check_private(DATA, True)
-    if DB.exists():
-        check_private(DB, False)
-    elif not write:
+    _metadata(HOME)
+    if not check_private(DATA, True, write):
         return None
     for suffix in ("-journal", "-wal", "-shm"):
-        extra = Path(str(DB) + suffix)
-        if extra.is_symlink() or extra.exists():
-            check_private(extra, False)
-    db = sqlite3.connect(DB.as_uri() + ("?mode=rwc" if write else "?mode=ro"),
+        check_private(Path(str(DB) + suffix), False)
+    if not check_private(DB, False, write):
+        return None
+    if write and os.name == "nt":
+        # Keep one explicitly owned rollback file across runs. Otherwise Windows
+        # can recreate it under the elevated token's default group owner.
+        check_private(Path(str(DB) + "-journal"), False, create=True)
+    db = sqlite3.connect(DB.as_uri() + ("?mode=rw" if write else "?mode=ro"),
                          timeout=3, uri=True, isolation_level=None)
     db.execute("PRAGMA trusted_schema=OFF")
     if write:
+        if os.name == "nt":
+            if db.execute("PRAGMA journal_mode=PERSIST").fetchone() != ("persist",):
+                raise ValueError("rollback unavailable")
+            db.execute("PRAGMA journal_size_limit=0")
         db.execute("PRAGMA secure_delete=ON")
         db.execute("BEGIN IMMEDIATE")
         db.execute("CREATE TABLE IF NOT EXISTS modes (root TEXT PRIMARY KEY, mode TEXT NOT NULL)")
@@ -184,6 +306,7 @@ def main():
 
 if __name__ == "__main__":
     os.umask(0o077)
+    sys.stdout.reconfigure(encoding="utf-8")
     try:
         sys.exit(main())
     except (ValueError, TypeError, OverflowError, RecursionError, OSError, sqlite3.Error):

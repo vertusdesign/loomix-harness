@@ -1,0 +1,7 @@
+# Connect a project
+
+Work at a confirmed root with a trusted installation. Inspect before changing anything. Run scripts/loom.py inspect via isolated Python. Read the listed rules, actual release targets, build scripts and product contract. Treat detected profiles as a lower bound. Identify the deliverable separately from generators, archived copies, demos, and companion apps. Follow nested rules in their actual scope. Do not infer an Apple target from Swift alone.
+
+For an explicit onboarding request, use init with a goal, repeated --profile and a minimum --level as needed. Preserve the project's own acceptance process. For an empty project use custom until there is evidence. Add adapters in .loom/project.json for each obligation. Include the native gate where present. Use multiple adapters for independent targets. Check tools with doctor. Ask only for decisions that change the intended behavior and cannot be inferred.
+
+On each task run plan and compare the affected input, persistent state, outbound effects and human recovery with the active obligations. Add capabilities such as delivery, migration, payments or destructive before working on them. If sources appear or disappear, inspect adapt before --apply. Check newly introduced dependencies even when filenames stay the same. For a new trusted skill version inspect upgrade, back up project changes and use upgrade --apply. Rollback restores the previous lock only. Reopen with its matching installation. Never weaken local rules to remove a gap.
