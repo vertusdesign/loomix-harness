@@ -1,0 +1,9 @@
+{
+  "tokens": ["action", "surface"],
+  "primitives": {
+    "primary": {"role": "button", "token": "action"},
+    "secondary": {"role": "button", "token": "surface"}
+  },
+  "blocks": {"actions": ["primary", "secondary"]},
+  "templates": {"sheet": {"footer": ["actions"]}}
+}

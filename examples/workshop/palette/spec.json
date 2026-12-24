@@ -1,0 +1,42 @@
+{
+  "themes": {
+    "light": "palette/light.css",
+    "dark": "palette/dark.json"
+  },
+  "pairs": [
+    {
+      "fg": "button-label",
+      "bg": "button-surface",
+      "role": "text",
+      "canvas": "page"
+    },
+    {
+      "fg": "button-icon",
+      "bg": "button-surface",
+      "role": "ui",
+      "canvas": "page"
+    },
+    {
+      "fg": "button-edge",
+      "bg": "button-surface",
+      "role": "ui",
+      "canvas": "page"
+    },
+    {
+      "fg": "button-edge",
+      "bg": "page",
+      "role": "ui"
+    }
+  ],
+  "migration": {
+    "component": "palette/plan.json",
+    "bindings": {
+      "Action/surface": "button-surface",
+      "Action/label": "button-label",
+      "Action/icon": "button-icon",
+      "Action/outline": "button-edge"
+    },
+    "before": "palette/before.json",
+    "after": "palette/after.json"
+  }
+}

@@ -1,0 +1,16 @@
+[
+  {
+    "id": "n-demo",
+    "updatedAt": "2026-01-01T10:30:00Z",
+    "note": "Перевірити повтор з клавіатури",
+    "status": "resolved",
+    "viewport": {
+      "w": 360,
+      "h": 720
+    },
+    "url": "https://example.invalid/draft",
+    "selector": "#retry",
+    "fullPath": "main button",
+    "thread": []
+  }
+]

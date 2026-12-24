@@ -1,18 +1,33 @@
 """Private local receipts and portable, versioned project settings."""
-from contextlib import contextmanager
+
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import stat
 import tempfile
+from contextlib import contextmanager
+from pathlib import Path
+
 from profiles import CATALOG, LEVELS, discover, obligations
 
-VERSION = "2.0.0"
+VERSION = "3.0.0"
 HOME = Path(__file__).resolve().parents[1]
-IGNORE = {".git", ".hg", ".svn", ".venv", "node_modules", "__pycache__", ".pytest_cache",
-          ".mypy_cache", ".ruff_cache", ".gradle", ".local", ".build", "deriveddata"}
+IGNORE = {
+    ".git",
+    ".hg",
+    ".svn",
+    ".venv",
+    "node_modules",
+    "__pycache__",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".gradle",
+    ".local",
+    ".build",
+    "deriveddata",
+}
 CONFIG = ".loom/project.json"
 LOCK = ".loom/lock.json"
 CACHE = ".loom/local/"
@@ -52,7 +67,11 @@ def parse(data):
     def unique(pairs):
         need(len(dict(pairs)) == len(pairs), "Duplicate JSON key")
         return dict(pairs)
-    return json.loads(data, object_pairs_hook=unique)
+
+    def invalid(_):
+        raise ValueError("Non-finite JSON")
+
+    return json.loads(data, object_pairs_hook=unique, parse_constant=invalid)
 
 
 def link(s):
@@ -61,7 +80,7 @@ def link(s):
 
 def safe(root, name):
     parts = name.split("/")
-    need(all(s and s not in (".","..") and not set(s) & set(":\\") for s in parts), "Invalid path")
+    need(all(s and s not in (".", "..") and not set(s) & set(":\\") for s in parts), "Invalid path")
     p = root
     for part in parts:
         p = p / part
@@ -69,8 +88,11 @@ def safe(root, name):
             info = p.lstat()
         except FileNotFoundError:
             continue
-        need(not link(info) and (stat.S_ISDIR(info.st_mode) or
-             (stat.S_ISREG(info.st_mode) and info.st_nlink == 1)), "Unsafe path or link")
+        need(
+            not link(info)
+            and (stat.S_ISDIR(info.st_mode) or (stat.S_ISREG(info.st_mode) and info.st_nlink == 1)),
+            "Unsafe path or link",
+        )
     return p
 
 
@@ -101,12 +123,18 @@ def replace(root, name, data):
 
 
 def save(root, name, value):
-    replace(root, name, (json.dumps(value, indent=2, ensure_ascii=False, sort_keys=True,
-                                    allow_nan=False) + "\n").encode())
+    replace(
+        root,
+        name,
+        (
+            json.dumps(value, indent=2, ensure_ascii=False, sort_keys=True, allow_nan=False) + "\n"
+        ).encode(),
+    )
 
 
 def inventory(root, content=True):
     entries = {}
+
     def walk(folder):
         for p in sorted(folder.iterdir()):
             name = p.relative_to(root).as_posix()
@@ -117,19 +145,23 @@ def inventory(root, content=True):
             if stat.S_ISDIR(s.st_mode):
                 walk(p)
             elif stat.S_ISREG(s.st_mode):
-                need(not p.name.lower().startswith(".env") or p.name.endswith(".example"),
-                     "Use a clean checkout without private environment files")
+                need(
+                    not p.name.lower().startswith(".env") or p.name.endswith(".example"),
+                    "Use a clean checkout without private environment files",
+                )
                 entries[name] = [checksum(p), stat.S_IMODE(s.st_mode) & 0o111] if content else None
             else:
                 raise ValueError("Special file in checkout")
+
     walk(root)
     need(len(set(n.casefold() for n in entries)) == len(entries), "Case collision")
     return entries
 
 
 def engine():
-    files = [HOME / n for n in ("SKILL.md","agents/openai.yaml","LICENSE","ATTRIBUTION.md")]
+    files = [HOME / n for n in ("SKILL.md", "agents/openai.yaml", "LICENSE", "ATTRIBUTION.md")]
     files += list((HOME / "scripts").glob("*.py")) + list((HOME / "references").glob("*.md"))
+    files += list((HOME / "scripts").glob("*.js"))
     return digest({p.relative_to(HOME).as_posix(): checksum(p) for p in files})
 
 
@@ -139,7 +171,9 @@ def project_names(entries):
 
 def view(names):
     d = discover(names)
-    return dict(version=VERSION, engine=engine(), discovery=d, paths=digest(sorted(names)), count=len(names))
+    return dict(
+        version=VERSION, engine=engine(), discovery=d, paths=digest(sorted(names)), count=len(names)
+    )
 
 
 def binding(root):
@@ -151,16 +185,18 @@ def binding(root):
 @contextmanager
 def lease(root):
     need(safe(root, CONFIG).is_file(), "Run init first")
-    lock = safe(root, CACHE+"operation.lock")
+    lock = safe(root, CACHE + "operation.lock")
     lock.parent.mkdir(parents=True, exist_ok=True)
     with lock.open("a+b") as stream:
         stream.seek(0)
         try:
             if os.name == "nt":
                 import msvcrt
+
                 msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
             else:
                 import fcntl
+
                 fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             raise ValueError("Project busy. Retry after the active check") from None
@@ -176,12 +212,32 @@ def init(root, profiles, goal, floor):
     prior = old or b""
     need("<!-- loom-lite:start -->" not in prior.decode("utf-8-sig"), "Existing binding")
     current = project_names(inventory(root, False))
-    need(not any(n.casefold() in {"agents.md","agents.override.md"} and n not in {"AGENTS.md","AGENTS.override.md"} for n in current), "AGENTS case collision")
+    need(
+        not any(
+            n.casefold() in {"agents.md", "agents.override.md"}
+            and n not in {"AGENTS.md", "AGENTS.override.md"}
+            for n in current
+        ),
+        "AGENTS case collision",
+    )
     names = sorted(set(current) | {target})
     cfg = dict(DEFAULT, goal=goal, profiles=sorted(set(profiles)), floor=floor or "standard")
-    if any(n.startswith("tests/test") and n.count("/")==1 and n.endswith(".py") for n in names):
-        cfg["checks"] = [dict(id="unit", covers=["python","regression"], argv=[
-            "{python}","-I","-B","{loom}/scripts/adapter.py","unittest","--start","tests"])]
+    if any(n.startswith("tests/test") and n.count("/") == 1 and n.endswith(".py") for n in names):
+        cfg["checks"] = [
+            dict(
+                id="unit",
+                covers=["python", "regression"],
+                argv=[
+                    "{python}",
+                    "-I",
+                    "-B",
+                    "{loom}/scripts/adapter.py",
+                    "unittest",
+                    "--start",
+                    "tests",
+                ],
+            )
+        ]
     lock = view(names)
     data = prior + (b"\n\n" if prior else b"") + NOTICE.encode() + b"\n"
     directory = root / ".loom"
@@ -204,9 +260,15 @@ def init(root, profiles, goal, floor):
 
 def config(root):
     cfg = read(root, CONFIG)
-    need(type(cfg) is dict and set(cfg)==set(DEFAULT) and type(cfg["goal"]) is str and
-         cfg["floor"] in LEVELS and all(type(cfg[k]) is list for k in ("profiles","checks","models","artifacts"))
-         and all(p in CATALOG for p in cfg["profiles"]), "Invalid project schema")
+    need(
+        type(cfg) is dict
+        and set(cfg) == set(DEFAULT)
+        and type(cfg["goal"]) is str
+        and cfg["floor"] in LEVELS
+        and all(type(cfg[k]) is list for k in ("profiles", "checks", "models", "artifacts"))
+        and all(p in CATALOG for p in cfg["profiles"]),
+        "Invalid project schema",
+    )
     return cfg
 
 
@@ -216,26 +278,42 @@ def plan(root, requested=None):
     lock = read(root, LOCK)
     expected = view(project_names(files))
     need(lock == expected, "Inventory or tool drift. Inspect adapt or upgrade")
-    need(NOTICE.encode() in (root/binding(root)).read_bytes().replace(b"\r\n", b"\n"), "Restore project binding")
+    need(
+        NOTICE.encode() in (root / binding(root)).read_bytes().replace(b"\r\n", b"\n"),
+        "Restore project binding",
+    )
     profiles = sorted(set(expected["discovery"]["signals"]) | set(cfg["profiles"]))
-    floor = max([cfg["floor"], "strict" if cfg["models"] else "light", requested or "light"], key=LEVELS.index)
+    floor = max(
+        [cfg["floor"], "strict" if cfg["models"] else "light", requested or "light"], key=LEVELS.index
+    )
     level, required = obligations(profiles, floor)
     checks = cfg["checks"]
     ids, covered = set(), set()
     for c in checks + cfg["models"]:
         model = "graph" in c
-        keys = {"id","argv","graph" if model else "covers"}
-        need(type(c) is dict and set(c)==keys and re.fullmatch("[a-z0-9_-]{1,64}", c["id"])
-             and c["id"] not in ids and type(c["argv"]) is list and c["argv"]
-             and all(type(a) is str and a for a in c["argv"]), "Invalid adapter")
+        keys = {"id", "argv", "graph" if model else "covers"}
+        need(
+            type(c) is dict
+            and set(c) == keys
+            and re.fullmatch("[a-z0-9_-]{1,64}", c["id"])
+            and c["id"] not in ids
+            and type(c["argv"]) is list
+            and c["argv"]
+            and all(type(a) is str and a for a in c["argv"]),
+            "Invalid adapter",
+        )
         ids.add(c["id"])
     for c in checks:
-        need(type(c["covers"]) is list and all(isinstance(n,str) for n in c["covers"]), "Invalid coverage")
+        need(
+            type(c["covers"]) is list and all(isinstance(n, str) for n in c["covers"]),
+            "Invalid coverage",
+        )
         covered.update(c["covers"])
     from models import generate
+
     for c in cfg["models"]:
         generate(c["graph"])
-    gaps = sorted(set(required)-covered)
+    gaps = sorted(set(required) - covered)
     if "stateful" in profiles and not cfg["models"]:
         gaps.append("state model")
     if not cfg["goal"].strip():
@@ -246,9 +324,19 @@ def plan(root, requested=None):
         need(name in files and not name.startswith(".loom/"), "Missing release artifact")
     if level == "release" and not cfg["artifacts"]:
         gaps.append("release artifacts")
-    return dict(level=level, profiles=profiles, obligations=required, missing=gaps,
-                candidate=digest([files, expected["engine"], level, required]),
-                files=len(files), checks=[c["id"] for c in checks],
-                models=[c["id"] for c in cfg["models"]],
-                artifacts={n:files[n][0] for n in cfg["artifacts"]},
-                review=LEVELS.index(level)>=2), cfg
+    result = dict(
+        level=level,
+        profiles=profiles,
+        obligations=required,
+        missing=gaps,
+        candidate=digest([files, expected["engine"], level, required]),
+        files=len(files),
+        checks=[c["id"] for c in checks],
+        models=[c["id"] for c in cfg["models"]],
+        artifacts={n: files[n][0] for n in cfg["artifacts"]},
+        review=LEVELS.index(level) >= 2,
+    )
+    from flow import attach
+
+    attach(root, result, files, cfg)
+    return result, cfg

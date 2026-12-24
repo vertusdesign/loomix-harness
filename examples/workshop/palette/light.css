@@ -1,0 +1,8 @@
+:root {
+  --page: #fff;
+  --ink: #12233c;
+  --button-surface: #2868e516;
+  --button-label: var(--ink);
+  --button-icon: var(--ink);
+  --button-edge: #456580;
+}

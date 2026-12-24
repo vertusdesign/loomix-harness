@@ -1,0 +1,9 @@
+{
+  "files": [
+    {
+      "fileKey": "DemoFile",
+      "name": "Workshop",
+      "conn": "demo"
+    }
+  ]
+}

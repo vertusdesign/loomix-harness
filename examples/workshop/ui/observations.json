@@ -1,0 +1,215 @@
+{
+  "source": "browser",
+  "samples": [
+    {
+      "screen": "draft",
+      "state": "ready",
+      "width": 360,
+      "viewport": 360,
+      "height": 720,
+      "content": 360,
+      "keys": [
+        {
+          "id": "save",
+          "primitive": "primary",
+          "rect": [
+            41,
+            352.96875,
+            278,
+            44
+          ],
+          "hit": true,
+          "focusVisible": true,
+          "role": "button",
+          "name": "Зберегти",
+          "to": "error"
+        },
+        {
+          "id": "cancel",
+          "primitive": "secondary",
+          "rect": [
+            41,
+            408.96875,
+            278,
+            44
+          ],
+          "hit": true,
+          "focusVisible": true,
+          "role": "button",
+          "name": "Скасувати",
+          "to": "exit"
+        }
+      ]
+    },
+    {
+      "screen": "draft",
+      "state": "error",
+      "width": 360,
+      "viewport": 360,
+      "height": 720,
+      "content": 360,
+      "keys": [
+        {
+          "id": "retry",
+          "primitive": "primary",
+          "rect": [
+            41,
+            376.96875,
+            278,
+            44
+          ],
+          "hit": true,
+          "focusVisible": true,
+          "role": "button",
+          "name": "Повторити",
+          "to": "success"
+        },
+        {
+          "id": "cancel",
+          "primitive": "secondary",
+          "rect": [
+            41,
+            432.96875,
+            278,
+            44
+          ],
+          "hit": true,
+          "focusVisible": true,
+          "role": "button",
+          "name": "Скасувати",
+          "to": "exit"
+        }
+      ]
+    },
+    {
+      "screen": "draft",
+      "state": "success",
+      "width": 360,
+      "viewport": 360,
+      "height": 720,
+      "content": 360,
+      "keys": [
+        {
+          "id": "close",
+          "primitive": "primary",
+          "rect": [
+            41,
+            352.96875,
+            278,
+            44
+          ],
+          "hit": true,
+          "focusVisible": true,
+          "role": "button",
+          "name": "Готово",
+          "to": "exit"
+        }
+      ]
+    },
+    {
+      "screen": "draft",
+      "state": "ready",
+      "width": 1280,
+      "viewport": 1280,
+      "height": 720,
+      "content": 1280,
+      "keys": [
+        {
+          "id": "save",
+          "primitive": "primary",
+          "rect": [
+            409,
+            328.96875,
+            110.015625,
+            44
+          ],
+          "hit": true,
+          "focusVisible": true,
+          "role": "button",
+          "name": "Зберегти",
+          "to": "error"
+        },
+        {
+          "id": "cancel",
+          "primitive": "secondary",
+          "rect": [
+            531.015625,
+            328.96875,
+            118.046875,
+            44
+          ],
+          "hit": true,
+          "focusVisible": true,
+          "role": "button",
+          "name": "Скасувати",
+          "to": "exit"
+        }
+      ]
+    },
+    {
+      "screen": "draft",
+      "state": "error",
+      "width": 1280,
+      "viewport": 1280,
+      "height": 720,
+      "content": 1280,
+      "keys": [
+        {
+          "id": "retry",
+          "primitive": "primary",
+          "rect": [
+            409,
+            352.96875,
+            124.015625,
+            44
+          ],
+          "hit": true,
+          "focusVisible": true,
+          "role": "button",
+          "name": "Повторити",
+          "to": "success"
+        },
+        {
+          "id": "cancel",
+          "primitive": "secondary",
+          "rect": [
+            545.015625,
+            352.96875,
+            118.046875,
+            44
+          ],
+          "hit": true,
+          "focusVisible": true,
+          "role": "button",
+          "name": "Скасувати",
+          "to": "exit"
+        }
+      ]
+    },
+    {
+      "screen": "draft",
+      "state": "success",
+      "width": 1280,
+      "viewport": 1280,
+      "height": 720,
+      "content": 1280,
+      "keys": [
+        {
+          "id": "close",
+          "primitive": "primary",
+          "rect": [
+            409,
+            328.96875,
+            92.203125,
+            44
+          ],
+          "hit": true,
+          "focusVisible": true,
+          "role": "button",
+          "name": "Готово",
+          "to": "exit"
+        }
+      ]
+    }
+  ]
+}

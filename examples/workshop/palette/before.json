@@ -1,0 +1,86 @@
+{
+  "meta": {
+    "name": "Filter",
+    "figma_id": "example-42",
+    "type": "COMPONENT_SET"
+  },
+  "variants": {
+    "Color": [
+      "Soft",
+      "Outline"
+    ],
+    "State": [
+      "Default",
+      "Hover"
+    ],
+    "Size": [
+      36,
+      44
+    ]
+  },
+  "structure": [
+    {
+      "node": "root",
+      "type": "COMPONENT",
+      "roles": [
+        {
+          "role": "bg",
+          "paint": "fill"
+        },
+        {
+          "role": "border",
+          "paint": "stroke",
+          "condition": "Color in [Outline]"
+        }
+      ]
+    },
+    {
+      "node": "Caption",
+      "type": "TEXT",
+      "roles": [
+        {
+          "role": "text",
+          "paint": "fill"
+        }
+      ]
+    },
+    {
+      "node": "Funnel",
+      "type": "VECTOR",
+      "roles": [
+        {
+          "role": "icon",
+          "paint": "stroke"
+        }
+      ]
+    }
+  ],
+  "token_map": {
+    "Soft": {
+      "Default": {
+        "bg": "Styles/Cloud",
+        "text": "Styles/Ink",
+        "icon": "Styles/Ink"
+      },
+      "Hover": {
+        "bg": "Styles/Cloud",
+        "text": "Styles/Ink",
+        "icon": "Styles/Ink"
+      }
+    },
+    "Outline": {
+      "Default": {
+        "bg": "Styles/Cloud",
+        "text": "Styles/Ink",
+        "icon": "Styles/Ink",
+        "border": "Styles/Ink"
+      },
+      "Hover": {
+        "bg": "Styles/Cloud",
+        "text": "Styles/Ink",
+        "icon": "Styles/Ink",
+        "border": "Styles/Ink"
+      }
+    }
+  }
+}

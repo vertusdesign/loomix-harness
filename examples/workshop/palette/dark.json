@@ -1,0 +1,26 @@
+{
+  "page": {
+    "value": "#10141c",
+    "type": "color"
+  },
+  "ink": {
+    "value": "#f1f7ff",
+    "type": "color"
+  },
+  "button-surface": {
+    "value": "rgba(160, 200, 255, 0.10)",
+    "type": "color"
+  },
+  "button-label": {
+    "value": "#f1f7ff",
+    "type": "color"
+  },
+  "button-icon": {
+    "value": "#cddeff",
+    "type": "color"
+  },
+  "button-edge": {
+    "value": "#97bbff",
+    "type": "color"
+  }
+}

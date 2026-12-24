@@ -74,3 +74,13 @@ Independent private adaptation under the same license. Adds project discovery,
 versioned bindings, risk-based acceptance, state trace generation, adapters,
 offline reports, Windows notebook access checks and cross-platform tests.
 This is not an official upstream release.
+
+## Loom Lite 3.0.0
+
+Design Harness by [Denys Osadchyi](https://denys-make-design.dev/).
+Thank you for making the workshop and design tools available. This independent
+implementation adapts their methodology and selected data interfaces. See
+[Sources and integration notes](SOURCES.md) for authors, pinned source links,
+modifications and limits. Original workflow, validation, report and fixture
+implementations are distributed under the accompanying license. No upstream
+endorsement is implied.

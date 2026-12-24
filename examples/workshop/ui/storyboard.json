@@ -1,0 +1,29 @@
+[
+  {
+    "id": "draft",
+    "job": "Зберегти чернетку після відмови або вийти без повтору",
+    "template": "sheet",
+    "slots": {
+      "footer": [
+        {
+          "block": "actions",
+          "controls": {
+            "save": {"primitive": "primary", "name": "Зберегти"},
+            "retry": {"primitive": "primary", "name": "Повторити"},
+            "cancel": {"primitive": "secondary", "name": "Скасувати"},
+            "close": {"primitive": "primary", "name": "Готово"}
+          }
+        }
+      ]
+    },
+    "states": {
+      "ready": [["save", "error"], ["cancel", "exit"]],
+      "error": [["retry", "success"], ["cancel", "exit"]],
+      "success": [["close", "exit"]]
+    },
+    "omitted": {
+      "loading": "Демонстрація виконує переходи синхронно.",
+      "empty": "Форма підтвердження завжди містить готову чернетку."
+    }
+  }
+]

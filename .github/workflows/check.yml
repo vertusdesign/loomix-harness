@@ -1,7 +1,7 @@
 name: Loom Lite checks
 on:
   push:
-    branches: [main, loom-2.0]
+    branches: [main, loom-3.0]
   pull_request:
 permissions:
   contents: read
@@ -28,3 +28,4 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -I -B -m unittest discover -s tests -v
       - run: python -I -B scripts/loom.py inspect
+      - run: python -I -B -X utf8 scripts/loom.py --root examples/workshop design

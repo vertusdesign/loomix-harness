@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="uk">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'">
+<title>Майстерня Loom · Чернетка</title>
+<style>
+  :root { --action: #075442; --surface: #fff; color: #152e27; background: #eef3ef; }
+  * { box-sizing: border-box; }
+  body { font: 1rem/1.5 system-ui, sans-serif; margin: 0; padding: 1rem; }
+  main { max-width: 32rem; margin: 12vh auto 0; }
+  article { background: var(--surface); border: 1px solid #d2dfd8; border-radius: 1rem; padding: 1.5rem; }
+  h1 { font: bold 1.75rem/1.2 Georgia, serif; margin: 0; }
+  small { display: block; margin: 0.75rem 0; color: #405d51; }
+  blockquote { margin: 1.5rem 0; padding-left: 1rem; border-left: 3px solid #a2bdb3; }
+  footer { display: flex; gap: 0.75rem; flex-wrap: wrap; }
+  button { background: var(--action); color: white; cursor: pointer; font: inherit; font-weight: 600;
+           min-height: 2.75rem; padding: 0.5rem 1.25rem; border: 1px solid var(--action); border-radius: 0.5rem; }
+  [data-loom-primitive="secondary"] { background: var(--surface); color: var(--action); }
+  button:focus-visible { outline: 3px solid #9f4322; outline-offset: 2px; }
+  @media (max-width: 30rem) { footer { flex-direction: column; } }
+</style>
+<main data-loom-screen="draft" data-loom-state="ready">
+  <small>Майстерня Loom · Демонстрація без запису даних</small>
+  <article>
+    <h1>Чернетка листа</h1>
+    <blockquote>Зустрінемося о десятій у майстерні. Візьміть із собою ескізи.</blockquote>
+    <p role="status" tabindex="-1">Зберегти цей текст?</p>
+    <footer>
+      <button id="save" data-loom-primitive="primary">Зберегти</button>
+      <button id="retry" data-loom-primitive="primary" hidden>Повторити</button>
+      <button id="cancel" data-loom-primitive="secondary">Скасувати</button>
+      <button id="close" data-loom-primitive="primary" hidden>Готово</button>
+    </footer>
+  </article>
+</main>
+<script type="module">
+  const sheet = document.querySelector("main")
+  const message = document.querySelector("[role=status]")
+  const buttons = [...sheet.querySelectorAll("button")]
+  const routes = {
+    save: ["error", "Не вдалося зберегти. Текст залишився тут. Спробувати ще раз?", ["retry", "cancel"]],
+    retry: ["success", "Чернетку збережено в демонстрації.", ["close"]],
+    cancel: ["exit", "Ви вийшли без збереження.", []],
+    close: ["exit", "Роботу з чернеткою завершено.", []]
+  }
+  for (const button of buttons) button.addEventListener("click", () => {
+    const [state, text, visible] = routes[button.id]
+    sheet.dataset.loomState = state
+    message.textContent = text
+    for (const item of buttons) item.hidden = !visible.includes(item.id)
+    message.focus()
+  })
+</script>
+</html>

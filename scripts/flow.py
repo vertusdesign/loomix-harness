@@ -1,0 +1,688 @@
+"""Evidence-driven project tasks. No provider calls or implicit permissions."""
+
+import re
+from datetime import datetime, timezone
+from pathlib import PurePosixPath
+
+from workspace import (
+    CACHE,
+    LOCK,
+    config,
+    digest,
+    engine,
+    inventory,
+    need,
+    read,
+    safe,
+    save,
+)
+
+TASK = ".loom/task.json"
+BOOK = CACHE + "work.json"
+INCOMING = ".loom/incoming.json"
+MODES = ("MICRO", "FAST", "FULL")
+RISKS = {
+    "shared",
+    "new-state",
+    "permission",
+    "data",
+    "cross-screen",
+    "new-flow",
+    "integration",
+    "uncertain",
+}
+PHASES = (
+    "brief",
+    "discovery",
+    "structure",
+    "wireframes",
+    "language",
+    "build",
+    "system",
+    "responsive",
+    "motion",
+    "handoff",
+)
+ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+
+
+def string(x):
+    return type(x) is str and x == x.strip() and bool(x) and x.isprintable()
+
+
+def identifier(x):
+    need(string(x) and ID.fullmatch(x), "Expected a stable ID")
+    return x
+
+
+def active(root):
+    exists = safe(root, TASK).is_file()
+    need(exists or not safe(root, BOOK).exists(), "Missing task. Restore .loom/task.json")
+    return exists
+
+
+def book(root, t):
+    if safe(root, BOOK).exists():
+        data = read(root, BOOK)
+        need(data["id"] == t["id"], "Task ID changed. Restore original or use start")
+        return data
+    return dict(id=t["id"], history=[], issues={})
+
+
+def note(root, b, action):
+    b["history"].append([datetime.now(timezone.utc).isoformat(), action])
+    save(root, BOOK, b)
+
+
+def start(root, a):
+    identifier(a.task)
+    if active(root):
+        raise ValueError("Finish or archive current task first")
+    need(not safe(root, CACHE + "archive/" + a.task + ".json").exists(), "Task already archived")
+    t = dict(
+        id=a.task,
+        owner="",
+        mode=a.mode,
+        risks=[],
+        recipient=a.recipient,
+        design=a.design,
+        two_pass=a.two_pass,
+        presentation=[],
+        requirements=[dict(id="R-1", source="", text="", expect="", check="")],
+        decisions={"R-1": ""},
+        packages=[dict(worker="", paths=[], components=[])],
+        plans=[],
+        technical={},
+        phases={},
+    )
+    if a.design:
+        t["phases"] = {k: {"file": ""} for k in PHASES}
+        t["risks"] = ["new-flow"] if a.mode == "FULL" else []
+    save(root, TASK, t)
+    return dict(state="INTAKE", file=TASK, next="Complete facts then e1")
+
+
+def packet(root):
+    src = read(root, INCOMING)
+    body = src["body"]
+    from gate import counts
+
+    need(
+        set(src) == {"body", "digest"}
+        and src["digest"] == digest(body)
+        and set(body)
+        == {
+            "id",
+            "requirements",
+            "decisions",
+            "W2",
+            "candidate",
+            "seal",
+            "checks",
+            "models",
+            "artifacts",
+            "facts",
+        }
+        and body["W2"] == "PASS",
+        "Invalid handoff",
+    )
+    identifier(body["id"])
+    for k in ("candidate", "seal", "facts"):
+        need(re.fullmatch("[0-9a-f]{64}", body[k]), "Invalid transfer fingerprint")
+    need(
+        all(type(body[k]) is dict for k in ("checks", "models", "artifacts", "decisions"))
+        and body["checks"]
+        and type(body["requirements"]) is list
+        and body["requirements"],
+        "Incomplete handoff",
+    )
+    for k, c in body["checks"].items():
+        need(re.fullmatch("[a-z0-9_-]{1,64}", k), "Invalid check ID")
+        counts(c, k)
+    for k, v in body["models"].items():
+        need(re.fullmatch("[a-z0-9_-]{1,64}", k), "Invalid model ID")
+        need(
+            set(v) == {"states", "edges", "pairs", "routes", "steps"}
+            and all(type(i) is int and i >= 0 for i in v.values())
+            and v["steps"] > 0,
+            "Invalid model receipt",
+        )
+    for k, h in body["artifacts"].items():
+        need(string(k) and re.fullmatch("[0-9a-f]{64}", h), "Invalid artifact")
+    seen = set()
+    for r in body["requirements"]:
+        key = identifier(r["id"])
+        need(
+            key not in seen
+            and set(r) == {"id", "source", "text", "expect", "check"}
+            and all(string(v) for v in r.values())
+            and r["check"] in set(body["checks"]) | set(body["models"]),
+            "Incomplete incoming requirement",
+        )
+        seen.add(key)
+    need(
+        set(body["decisions"]) == seen and all(string(v) for v in body["decisions"].values()),
+        "Missing source decisions",
+    )
+    return src
+
+
+def facts(root, t, files, cfg):
+    identifier(t["id"])
+    need(
+        set(t)
+        == {
+            "id",
+            "owner",
+            "mode",
+            "risks",
+            "recipient",
+            "design",
+            "two_pass",
+            "requirements",
+            "decisions",
+            "packages",
+            "plans",
+            "technical",
+            "phases",
+            "presentation",
+        },
+        "Wrong task schema",
+    )
+    mode = t["mode"]
+    need(
+        mode in MODES
+        and string(t["owner"])
+        and type(t["risks"]) is list
+        and set(t["risks"]) <= RISKS
+        and all(type(t[k]) is bool for k in ("two_pass", "design", "recipient")),
+        "Check owner, mode and risks",
+    )
+    need(not t["risks"] or mode == "FULL", "Elevate to FULL for system changes")
+    need(type(t["presentation"]) is list, "Invalid presentation paths")
+    need(not t["two_pass"] or mode == "FULL", "TWO_PASS requires FULL")
+    need(not t["recipient"] or mode == "FULL", "Cross-project work requires FULL")
+    checks = {c["id"] for c in cfg["checks"] + cfg["models"]}
+    need(type(t["requirements"]) is list and t["requirements"], "No requirements")
+    ids, sources = set(), {}
+    for r in t["requirements"]:
+        key = identifier(r["id"])
+        need(
+            set(r) == {"id", "text", "source", "expect", "check"}
+            and key not in ids
+            and string(r["text"])
+            and string(r["expect"])
+            and r["check"] in checks,
+            "Missing or duplicate requirement, expectation or check",
+        )
+        ids.add(key)
+        source = r["source"]
+        need(
+            source in files and source not in (TASK, LOCK) and safe(root, source).is_file(),
+            "Pin requirement sources in the project",
+        )
+        sources[source] = files[source]
+    if t["recipient"]:
+        received = packet(root)["body"]["requirements"]
+        local = {r["id"]: (r["text"], r["expect"]) for r in t["requirements"]}
+        need(
+            all(local.get(r["id"]) == (r["text"], r["expect"]) for r in received),
+            "Carry forward all incoming requirements and expected outcomes",
+        )
+        sources[INCOMING] = files[INCOMING]
+    need(t["recipient"] == (INCOMING in files), "Declare handoff or remove unused incoming file")
+    for name in files:
+        if PurePosixPath(name).name.lower() in {
+            "agents.md",
+            "agents.override.md",
+            "claude.md",
+            "skill.md",
+        }:
+            sources[name] = files[name]
+    selected = {
+        k: t[k]
+        for k in ("id", "owner", "mode", "risks", "recipient", "design", "two_pass", "requirements")
+    }
+    return digest([selected, sources, cfg, engine(), files.get(".loom/design.json")]), ids, sources
+
+
+def author(a):
+    need(
+        set(a) == {"actor", "session", "provider", "summary"} and all(string(v) for v in a.values()),
+        "Record author, provider, clean session and conclusion",
+    )
+    identifier(a["actor"])
+    return a["actor"].casefold()
+
+
+def workplan(t, ids, protected):
+    need(
+        type(t["decisions"]) is dict
+        and set(t["decisions"]) == ids
+        and all(string(v) for v in t["decisions"].values()),
+        "Record a decision per requirement",
+    )
+    need(type(t["packages"]) is list and t["packages"], "No work package")
+    paths, components, workers = set(), set(), set()
+    for job in t["packages"]:
+        need(
+            set(job) == {"worker", "paths", "components"}
+            and type(job["paths"]) is list
+            and job["paths"]
+            and type(job["components"]) is list,
+            "Incomplete package",
+        )
+        workers.add(identifier(job["worker"]).casefold())
+        for name in job["paths"]:
+            need(
+                string(name)
+                and PurePosixPath(name).as_posix() == name
+                and not any(
+                    (s.startswith(".") and not (i == 0 and s == ".design")) or not s
+                    for i, s in enumerate(name.split("/"))
+                )
+                and name not in protected
+                and not set(name) & set(":*?\\")
+                and name.casefold() not in paths,
+                "Protected, invalid or overlapping path",
+            )
+            paths.add(name.casefold())
+        for key in job["components"]:
+            need(identifier(key).casefold() not in components, "Overlapping component ownership")
+            components.add(key.casefold())
+    if t["mode"] == "MICRO":
+        need(
+            len(t["packages"]) == len(paths) == 1
+            and len(components) <= 1
+            and not t["plans"]
+            and not t["technical"],
+            "MICRO needs one local reversible change",
+        )
+    else:
+        plans = t["plans"]
+        need(type(plans) is list and len(plans) == 2, "Supply two independent plans")
+        authors = [author(item) for item in plans + [t["technical"]]]
+        need(
+            len(set(authors)) == 3
+            and len({i["session"].casefold() for i in plans + [t["technical"]]}) == 3
+            and not set(authors) & workers
+            and plans[0]["summary"] != plans[1]["summary"],
+            "Separate planners, read-only technical review and implementers",
+        )
+    return paths
+
+
+def scope(files):
+    return {k: v for k, v in files.items() if not k.startswith(".loom/")}
+
+
+def revision(root, t, b, files, cfg):
+    e, ids, protected = facts(root, t, files, cfg)
+    need(e == b.get("E1"), "STALE E1. Recheck facts")
+    if t["recipient"]:
+        need(b.get("I1") == digest([e, packet(root)]), "Local I1 required")
+    workplan(t, ids, protected)
+    need(b.get("W1") == digest([e, t, b["baseline"]]), "STALE W1. Recheck scope")
+    latest = scope(files)
+    revised = {k for k in b["documents"] if k in protected}
+    changed = {
+        k
+        for k in latest.keys() | b["baseline"].keys()
+        if latest.get(k) != b["baseline"].get(k) and k not in revised
+    }
+    need(
+        all(k in {s for job in t["packages"] for s in job["paths"]} for k in changed),
+        "Changes outside approved package",
+    )
+    return changed
+
+
+def reviewers(t):
+    return ["product"] if t["mode"] == "MICRO" else ["product", "technical"]
+
+
+def attach(root, p, files, cfg):
+    if not active(root):
+        need(INCOMING not in files, "Incoming handoff requires start --recipient")
+        if ".loom/design.json" in files:
+            from bridges import confirmed
+
+            p["design"] = confirmed(root, files, None, p["level"])
+            p["candidate"] = digest([p["candidate"], p["design"]])
+        return
+    t = read(root, TASK)
+    b = book(root, t)
+    changed = revision(root, t, b, files, cfg)
+    need(not b.get("pause"), "Paused. Resolve the cause and resume")
+    info = dict(
+        id=t["id"],
+        mode=t["mode"],
+        E1=b["E1"],
+        W1=b["W1"],
+        I1=b.get("I1"),
+        changed=sorted(changed),
+        reviewers=reviewers(t),
+        two_pass=t["two_pass"],
+        providers=sorted({r["provider"] for r in t["plans"]}),
+        requirements={r["id"]: r["check"] for r in t["requirements"]},
+        ledger=digest(b),
+        issues={k: v["status"] for k, v in b["issues"].items()},
+    )
+    if not changed:
+        p["missing"].append("implementation")
+    for k, v in b["issues"].items():
+        if v["severity"] != "minor" and v["source"] == digest(scope(files)):
+            info["issues"][k] = "open"
+    if any(v != "resolved" for v in info["issues"].values()):
+        p["missing"].append("open findings")
+    if t["two_pass"]:
+        base = b.get("behavior")
+        if not base or base["w1"] != b["W1"] or base["source"] == digest(scope(files)):
+            p["missing"].append("TWO_PASS checkpoint and presentation change")
+        else:
+            need(
+                guard(files, t, cfg) == base["guard"],
+                "TWO_PASS changed tests or non-presentation inputs",
+            )
+            info["behavior"] = base
+    if (t["design"] or ".loom/design.json" in files) and (not t["two_pass"] or "behavior" in info):
+        from bridges import confirmed
+
+        info["design"] = confirmed(root, files, t, p["level"])
+    p["task"] = info
+    p["review"] = True
+    p["candidate"] = digest([p["candidate"], info])
+
+
+def command(root, a):
+    cmd = a.command
+    if cmd == "start":
+        return start(root, a)
+    need(active(root), "Use start to create a managed task")
+    t = read(root, TASK)
+    b = book(root, t)
+    files = inventory(root)
+    cfg = config(root)
+    if cmd == "archive":
+        path = CACHE + "archive/" + identifier(t["id"]) + ".json"
+        need(a.task == t["id"] and string(a.reason), "Confirm task id and archive reason")
+        data = dict(task=t, ledger=b, reason=a.reason)
+        if safe(root, path).exists():
+            need(read(root, path) == data, "Archive exists")
+        else:
+            save(root, path, data)
+        safe(root, BOOK).unlink(missing_ok=True)
+        safe(root, TASK).unlink()
+        return {"archived": t["id"]}
+    if cmd == "pause":
+        need(string(a.reason) and not b.get("pause"), "Record one reason")
+        b["pause"] = a.reason
+    elif cmd == "resume":
+        need(b.get("pause") and string(a.reason), "Record resolution")
+        b.pop("pause")
+        b["resumed"] = a.reason
+    elif cmd == "status":
+        return status(root, t, b, files, cfg, a)
+    else:
+        need(not b.get("pause"), "Paused")
+        e, ids, protected = facts(root, t, files, cfg)
+        if cmd == "e1":
+            if "mode" in b:
+                need(MODES.index(t["mode"]) >= MODES.index(b["mode"]), "Do not lower mode")
+            if b.get("E1") == e:
+                return {"E1": e}
+            need(
+                set(b.get("policies", []))
+                <= set(k for k in ("two_pass", "recipient", "design") if t[k]),
+                "Required gates cannot be removed",
+            )
+            adapters = sorted(read(root, ".loom/design.json")) if ".loom/design.json" in files else []
+            need(set(b.get("adapters", [])) <= set(adapters), "Do not drop active design checks")
+            b["adapters"] = adapters
+            b["policies"] = [k for k in ("two_pass", "recipient", "design") if t[k]]
+            b.setdefault("documents", [k for k in protected if k.endswith((".txt", ".md"))])
+            b.update(E1=e, mode=t["mode"])
+            b.setdefault("baseline", scope(files))
+            for k in ("I1", "W1", "behavior"):
+                b.pop(k, None)
+        elif cmd == "i1":
+            need(t["recipient"] and b.get("E1") == e, "Check local E1 and recipient")
+            b["I1"] = digest([e, packet(root)])
+        elif cmd == "w1":
+            need(
+                b.get("E1") == e and (not t["recipient"] or b.get("I1") == digest([e, packet(root)])),
+                "Check E1/I1 first",
+            )
+            workplan(t, ids, protected)
+            if not b.get("started"):
+                need(scope(files) == b["baseline"], "Reconcile early changes before first W1")
+            b["started"] = True
+            value = digest([e, t, b["baseline"]])
+            if value == b.get("W1"):
+                return {"W1": value}
+            b["W1"] = value
+            b.pop("behavior", None)
+        else:
+            revision(root, t, b, files, cfg)
+            key = identifier(a.issue)
+            if cmd == "raise-issue":
+                need(
+                    key not in b["issues"] and a.requirement in ids and string(a.reason),
+                    "Check finding and requirement",
+                )
+                b["issues"][key] = dict(
+                    status="open",
+                    reason=a.reason,
+                    requirement=a.requirement,
+                    severity=a.severity,
+                    source=digest(scope(files)),
+                )
+            else:
+                item = b["issues"][key]
+                need(
+                    item["status"] == "open"
+                    and string(a.reason)
+                    and (item["severity"] == "minor" or item["source"] != digest(scope(files))),
+                    "Fix before resolving",
+                )
+                item.update(status="resolved", decision=a.reason)
+    note(root, b, cmd)
+    return {"recorded": cmd, "task": t["id"]}
+
+
+def status(root, t, b, files, cfg, a):
+    from gate import evidence
+    from workspace import plan
+
+    state, step = "INTAKE", "e1"
+    result = dict(
+        task=t["id"],
+        mode=t["mode"],
+        history=b["history"],
+        requirements=t["requirements"],
+        issues=b["issues"],
+        recipient=t["recipient"],
+        two_pass=t["two_pass"],
+    )
+    if ".loom/design.json" in files:
+        from bridges import audit
+
+        try:
+            result["design"] = audit(root, files, t, a.level, preview=True)
+            result["design"].pop("changes", None)
+        except (ValueError, OSError, KeyError, TypeError, AttributeError, IndexError):
+            result["design"] = {"error": "Incomplete design evidence"}
+    try:
+        if b.get("pause"):
+            state, step = "BLOCKED", "resume"
+            result["reason"] = b["pause"]
+        elif b.get("E1"):
+            state = "STALE"
+            e, _, _ = facts(root, t, files, cfg)
+            need(e == b["E1"], "Recheck facts")
+            if t["recipient"] and "I1" not in b:
+                state, step = "EVIDENCE_COMPLETE", "i1"
+            elif not b.get("W1"):
+                state, step = "EVIDENCE_COMPLETE", "w1"
+            else:
+                step = "w1"
+                revision(root, t, b, files, cfg)
+                state, step = "PLAN_APPROVED", "design --record" if t["design"] else "plan"
+                p, _ = plan(root, a.level)
+                key = p["candidate"]
+                result.update(candidate=key, missing=p["missing"])
+                if p["missing"]:
+                    step = "resolve" if "open findings" in p["missing"] else "implement"
+                    if t["two_pass"] and not b.get("behavior"):
+                        step = "test then checkpoint"
+                else:
+                    state, step = "IMPLEMENTING", "qualify"
+                    path = CACHE + key + ".json"
+                    if safe(root, path).exists():
+                        obj = read(root, path)
+                        if obj["status"] in ("qualified", "reviewing", "reviewed", "sealed"):
+                            state, step = "DUAL_REVIEW", "review"
+                            result["pending"] = sorted(set(reviewers(t)) - set(obj.get("reviews", {})))
+                            if obj["status"] == "reviewed":
+                                state, step = "REVIEWED", "seal"
+                            if obj["status"] == "sealed":
+                                evidence(root, p, cfg, "verify")
+                                state, step = "READY", "handoff"
+                                result["W2"] = "PASS"
+    except (ValueError, OSError, KeyError, TypeError, AttributeError) as exc:
+        state = "STALE" if state == "STALE" else "BLOCKED"
+        result["reason"] = str(exc) if type(exc) is ValueError else "Check project files"
+    return dict(state=state, next=step, **result)
+
+
+def guard(files, t, cfg):
+    # Presentation edits are explicit. Never permit test sources to change between passes.
+    allow = set(t["presentation"])
+    paths = {name for j in t["packages"] for name in j["paths"]}
+    import posixpath
+
+    commands = {
+        posixpath.normpath(a.split("=", 1)[-1].replace("\\", "/")).casefold()
+        for c in cfg["checks"] + cfg["models"]
+        for a in c["argv"]
+    }
+    need(
+        allow
+        and allow <= paths
+        and not any(
+            a == name.casefold() or a.endswith("/" + name.casefold())
+            for name in allow
+            for a in commands
+        )
+        and not any(
+            re.search(r"(^|[./_-])(tests?|checks?|adapters?|fixtures?|qa)([./_-]|$)", name, re.I)
+            for name in allow
+        ),
+        "Declare presentation sources excluding test adapters",
+    )
+    return digest({k: v for k, v in scope(files).items() if k not in allow})
+
+
+def checkpoint(root, p, cfg, candidate):
+    from gate import validate
+
+    need(
+        "task" in p and p["task"]["two_pass"] and p["candidate"] == candidate,
+        "Confirm exact TWO_PASS candidate",
+    )
+    t = read(root, TASK)
+    b = book(root, t)
+    obj = read(root, CACHE + candidate + ".json")
+    need(
+        obj["status"] == "tested"
+        and p["task"]["changed"]
+        and set(p["missing"]) <= {"TWO_PASS checkpoint and presentation change"},
+        "Complete first pass tests",
+    )
+    validate(obj["record"], p, cfg)
+    r = obj["record"]
+    b["behavior"] = dict(
+        w1=b["W1"],
+        source=digest(scope(inventory(root))),
+        guard=guard(inventory(root), t, cfg),
+        level=p["level"],
+        candidate=candidate,
+        run=r["run"],
+        checks=r["checks"],
+        models=r["models"],
+    )
+    note(root, b, "checkpoint")
+    return {"checkpoint": candidate}
+
+
+def compare(p, record):
+    behavior = p.get("task", {}).get("behavior")
+    if behavior:
+        need(
+            behavior["level"] == p["level"]
+            and behavior["run"] != record["run"]
+            and digest(behavior["checks"]) == digest(record["checks"])
+            and digest(behavior["models"]) == digest(record["models"]),
+            "Repeat the behavior suite with the same scope",
+        )
+
+
+def approvals(root, p, obj, command, candidate, reviewer, finding, role):
+    t = read(root, TASK)
+    reviews = obj.get("reviews", {})
+    required = reviewers(t)
+    need(type(reviews) is dict and set(reviews) <= set(required), "Unknown review")
+    if command == "review":
+        need(
+            obj["status"] in ("qualified", "reviewing")
+            and candidate == p["candidate"]
+            and role in required
+            and role not in reviews,
+            "Check review role, status and candidate",
+        )
+        reviews[role] = dict(reviewer=reviewer, finding=finding, record=digest(obj["record"]))
+    used = {w["worker"].casefold() for w in t["packages"]}
+    if t["mode"] != "MICRO":
+        used.update(author(u) for u in t["plans"] + [t["technical"]])
+    for item in reviews.values():
+        person = identifier(item["reviewer"]).casefold()
+        need(
+            person not in used
+            and item["record"] == digest(obj["record"])
+            and string(item["finding"])
+            and len(item["finding"]) >= 12,
+            "Use separate independent reviewers with counterexamples",
+        )
+        used.add(person)
+    pending = sorted(set(required) - set(reviews))
+    if command == "review":
+        obj.update(status="reviewing" if pending else "reviewed", reviews=reviews)
+        save(root, CACHE + p["candidate"] + ".json", obj)
+        return dict(status=obj["status"], candidate=p["candidate"], pending=pending)
+    need(not pending and obj["status"] in ("reviewed", "sealed"), "Independent review pending")
+
+
+def handoff(root, p, cfg):
+    from gate import evidence
+
+    proof = evidence(root, p, cfg, "verify")
+    t = read(root, TASK)
+    body = dict(
+        id=t["id"],
+        requirements=t["requirements"],
+        decisions=t["decisions"],
+        W2="PASS",
+        candidate=p["candidate"],
+        seal=proof["seal"],
+        checks=proof["checks"],
+        models=proof["models"],
+        artifacts=p["artifacts"],
+        facts=p["task"]["E1"],
+    )
+    path = CACHE + "handoff-" + proof["seal"] + ".json"
+    data = dict(body=body, digest=digest(body))
+    if safe(root, path).exists():
+        need(read(root, path) == data, "Existing handoff changed")
+    else:
+        save(root, path, data)
+    return dict(path=path, digest=data["digest"], state="READY_FOR_HANDOFF")

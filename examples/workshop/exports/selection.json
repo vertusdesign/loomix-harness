@@ -1,0 +1,14 @@
+{
+  "ok": true,
+  "value": {
+    "fileKey": "DemoFile",
+    "nodes": [
+      {
+        "id": "7:1",
+        "type": "FRAME",
+        "width": 360,
+        "height": 720
+      }
+    ]
+  }
+}
