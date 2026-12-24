@@ -200,6 +200,8 @@ class Work(unittest.TestCase):
         self.source.write_bytes(b"state=2")
         k = self.cli("plan")["candidate"]
         self.cli("qualify", "--trust", k, fail=True)
+        self.cli("test", "--trust", k)
+        self.cli("checkpoint", "--candidate", k, fail=True)
         self.source.write_bytes(b"state=1 # presentation")
         self.finish()
 
@@ -299,6 +301,14 @@ class Work(unittest.TestCase):
         self.source.write_bytes(b"state=1")
         key = self.cli("plan")["candidate"]
         self.cli("qualify", "--trust", key, fail=True)
+
+        status = self.cli("status")
+        self.assertEqual(status["issues"]["F1"]["status"], "open")
+        self.assertEqual(status["next"], "implement")
+        self.cli("report")
+        self.assertIn("Відкрито", (self.root / CACHE / "report.html").read_text(encoding="utf8"))
+        self.source.write_bytes(b"state=2")
+        self.assertEqual(self.cli("status")["issues"]["F1"]["status"], "resolved")
 
     def test_design_directory(self):
         t = self.setup_task(begin=False)

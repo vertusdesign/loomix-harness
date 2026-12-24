@@ -341,6 +341,17 @@ def reviewers(t):
     return ["product"] if t["mode"] == "MICRO" else ["product", "technical"]
 
 
+def current_issues(b, files):
+    """Reopen the displayed result if a previously rejected revision returns."""
+    source = digest(scope(files))
+    return {
+        key: dict(item, status="open")
+        if item["severity"] != "minor" and item["source"] == source
+        else item
+        for key, item in b["issues"].items()
+    }
+
+
 def attach(root, p, files, cfg):
     if not active(root):
         need(INCOMING not in files, "Incoming handoff requires start --recipient")
@@ -366,13 +377,10 @@ def attach(root, p, files, cfg):
         providers=sorted({r["provider"] for r in t["plans"]}),
         requirements={r["id"]: r["check"] for r in t["requirements"]},
         ledger=digest(b),
-        issues={k: v["status"] for k, v in b["issues"].items()},
+        issues={k: v["status"] for k, v in current_issues(b, files).items()},
     )
     if not changed:
         p["missing"].append("implementation")
-    for k, v in b["issues"].items():
-        if v["severity"] != "minor" and v["source"] == digest(scope(files)):
-            info["issues"][k] = "open"
     if any(v != "resolved" for v in info["issues"].values()):
         p["missing"].append("open findings")
     if t["two_pass"]:
@@ -500,7 +508,7 @@ def status(root, t, b, files, cfg, a):
         mode=t["mode"],
         history=b["history"],
         requirements=t["requirements"],
-        issues=b["issues"],
+        issues=current_issues(b, files),
         recipient=t["recipient"],
         two_pass=t["two_pass"],
     )
@@ -532,7 +540,11 @@ def status(root, t, b, files, cfg, a):
                 key = p["candidate"]
                 result.update(candidate=key, missing=p["missing"])
                 if p["missing"]:
-                    step = "resolve" if "open findings" in p["missing"] else "implement"
+                    step = "implement"
+                    if "open findings" in p["missing"] and any(
+                        item["status"] == "open" for item in b["issues"].values()
+                    ):
+                        step = "resolve"
                     if t["two_pass"] and not b.get("behavior"):
                         step = "test then checkpoint"
                 else:
@@ -592,6 +604,7 @@ def checkpoint(root, p, cfg, candidate):
     )
     t = read(root, TASK)
     b = book(root, t)
+    need("behavior" not in b, "Checkpoint already recorded. Revisit the plan and W1 to change it")
     obj = read(root, CACHE + candidate + ".json")
     need(
         obj["status"] == "tested"
