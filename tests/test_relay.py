@@ -369,7 +369,13 @@ class Linked(unittest.TestCase):
 
         with patch.object(Path, "unlink", stop):
             self.do("archive", "--task", "T1", "--reason", "done", fail=True)
+        archive = self.root / ws.CACHE / "archive/T1.json"
+        expected = archive.read_bytes()
+        archive.unlink()
+        self.do("relay", "detach", "--task", "T1", "--revision", 0, "--reason", "stale", fail=True)
+        self.assertFalse(archive.exists())
         self.do("relay", "repair", "--task", "T1")
+        self.assertEqual(expected, archive.read_bytes())
         self.cli("start", "--task", "T2")
 
     def test_untracked_take_and_interrupted_detach(self):

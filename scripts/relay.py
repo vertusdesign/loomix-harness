@@ -472,8 +472,6 @@ def command(root, a):
         if action == "repair":
             owner(s, a)
             need(tree == s["tree"], "Use detach to clean up a retired worktree")
-        if s["phase"] == "closed" and s["tree"] == tree:
-            restore_archive(root, s)
         need(
             (action == "repair" or s["revision"] == a.revision)
             and (s["phase"] == "closed" or s["tree"] != tree),
@@ -485,6 +483,8 @@ def command(root, a):
             and not safe(root, flow.BOOK).exists(),
             "Not a retired copy",
         )
+        if s["phase"] == "closed" and s["tree"] == tree:
+            restore_archive(root, s)
         if current:
             save(
                 root,
