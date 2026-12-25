@@ -17,7 +17,7 @@ if [ "$1" = "--version" ]; then
   exit 0
 fi
 case "$*" in
-  *'Loom Lite task DEMO'*) printf '%s\n' "$name" > "$HOME/$name.receipt" ;;
+  *'Loom Lite task DEMO'*'route resume'*) printf '%s\n' "$name" > "$HOME/$name.receipt" ;;
   *) touch "$HOME/$name.other" ;;
 esac
 sleep 5

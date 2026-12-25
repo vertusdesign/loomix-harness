@@ -154,7 +154,7 @@ class Brief(unittest.TestCase):
         f.begin()
         s = relay.load(f.root, "T1")
         prompt = orca.ticket("T1", s["owner"])
-        self.assertIn("--session maker status --brief", prompt)
+        self.assertIn("--session maker route resume", prompt)
         self.assertIn("Never retry UNKNOWN", prompt)
         for i in range(40):
             s["book"]["issues"][f"I{i}"] = dict(
@@ -167,6 +167,49 @@ class Brief(unittest.TestCase):
         self.assertEqual(r["counts"]["open"], 40)
         self.assertNotIn("PRIVATE", json.dumps(r))
         self.assertLess(len(json.dumps(r)), len(json.dumps(f.cli("status"))) // 5)
+
+    def test_launch_budget_and_scope_preserve_full_identifiers(self):
+        for role in relay.ROLES:
+            for size in (2, 64):
+                task, session = "T" * size, "S" * size
+                prompt = orca.ticket(task, dict(session=session, role=role))
+                self.assertLessEqual(len(prompt.encode()), 320)
+                self.assertIn(task, prompt)
+                self.assertIn("--session " + session + " route resume", prompt)
+                self.assertIn("rescope", prompt)
+                self.assertIn("UNKNOWN", prompt)
+                self.assertIn(role, prompt)
+
+    def test_profile_escalation_follows_a_switch(self):
+        f = self.f
+        t = ws.read(f.root, flow.TASK)
+        t.update(mode="MICRO", plans=[], technical={})
+        ws.save(f.root, flow.TASK, t)
+        f.cli("relay", "open", *who())
+        self.assertEqual(f.do("route", "resume")["mode"], "MICRO")
+        cfg = ws.config(f.root)
+        cfg["profiles"].append("delivery")
+        ws.save(f.root, ws.CONFIG, cfg)
+        f.do("relay", "switch", *who("next", "v3"), "--reason", "fixture")
+        r = f.cli("route", "resume", "--explain", session="next")
+        self.assertEqual(r["mode"], "FULL")
+        self.assertEqual(r["level"], "critical")
+        self.assertIn("engineering", r["use"])
+        self.assertTrue(r["rescope"])
+        self.assertEqual(r["status"]["mode"], "MICRO")
+        self.assertEqual(self.brief("next")["mode"], "MICRO")
+        self.assertEqual(
+            r["mode"],
+            f.cli("route", "resume", "change", "--scope", "mechanical", session="next")["mode"],
+        )
+
+    def test_switch_guide_does_not_duplicate_arrival(self):
+        self.assertEqual(
+            self.f.cli("route", "switch", "--read")["guides"]["orca"]
+            .splitlines()
+            .count("loom --session S2 route resume"),
+            1,
+        )
 
     def test_guards_offered_wrong_tree_and_missing_pointer(self):
         f = self.f

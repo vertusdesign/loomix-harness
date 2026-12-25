@@ -129,6 +129,8 @@ def _select(a, d, cfg, active, bound):
     if active:
         # A session switch is never a new decision about the size of the task.
         modes = ("CONSULT", "EDITORIAL", "MICRO", "FAST", "FULL")
+        if elevated or shared_effects:
+            mode, why = "FULL", "level" if elevated else "review-hints"
         if modes.index(active["mode"]) >= modes.index(mode):
             mode, why = active["mode"], "active"
     shared = active.get("relay")
@@ -154,7 +156,7 @@ def _select(a, d, cfg, active, bound):
             for platform in ("wff", "macos"):
                 if platform in profiles:
                     add(platform, "profile")
-        if risks or (building and (elevated or shared_effects)):
+        if risks or ((building or active) and (elevated or shared_effects)):
             add("engineering", "risk")
         if building or structural or active:
             add("acceptance", "project-gates")
@@ -167,7 +169,7 @@ def _select(a, d, cfg, active, bound):
         result["hints"] = sorted(hints)
     if active:
         result["status"] = active
-        if mode != active["mode"]:
+        if mode != active["mode"] or risks - set(active["risks"]):
             result["rescope"] = True
     if a.explain:
         result["explain"] = dict(
