@@ -13,7 +13,7 @@ def register(sub):
     c = sub.add_parser("orca", help="Target an exact local Orca worktree")
     actions = c.add_subparsers(dest="action", required=True)
     for name in ("probe", "dispatch", "reconcile"):
-        p = actions.add_parser(name)
+        p = actions.add_parser(name, allow_abbrev=False)
         if name != "reconcile":
             p.add_argument("--bin", type=Path, required=True, help="Absolute trusted Orca CLI path")
         if name != "probe":

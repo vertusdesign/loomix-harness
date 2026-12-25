@@ -432,6 +432,28 @@ def command(root, a):
         return start(root, a)
     need(active(root), "Use start to create a managed task")
     t = read(root, TASK)
+    if cmd == "status" and "relay" in t:
+        import relay
+
+        s = relay.local(root, t)
+        summary = {
+            k: s.get(k, {}) for k in ("owner", "revision", "members", "dispatches", "diverse")
+        }
+        pending = [
+            key for key, entry in summary["dispatches"].items() if entry["status"] == "unknown"
+        ]
+        if pending:
+            return dict(
+                task=t["id"],
+                mode=t["mode"],
+                state="BLOCKED",
+                next="orca reconcile",
+                requirements=t["requirements"],
+                issues=s["book"]["issues"],
+                relay=summary,
+                reason="Перевірте запуск в Orca перед продовженням. Сеанс " + ", ".join(pending),
+            )
+        return dict(status(root, t, s["book"], inventory(root), config(root), a), relay=summary)
     b = book(root, t)
     files = inventory(root)
     cfg = config(root)

@@ -24,6 +24,7 @@ NEXT = {
     "seal": "Зафіксуйте перевірений результат.",
     "handoff": "Підготуйте пакет для передачі.",
     "resume": "Усуньте причину паузи й відновіть роботу.",
+    "orca reconcile": "Звірте результат запуску в Orca. Не надсилайте запит удруге.",
 }
 LABELS = {"pass": "Підтверджено", "wait": "Очікує", "warn": "Є зауваження",
           "stale": "Застаріло", "skip": "Не застосовується"}
@@ -79,6 +80,29 @@ def table(title, headings, rows, states=None):
     <small aria-live="polite">{len(rows)}</small></h2>{controls}</div>
     <table aria-label="{title}"><thead><tr>{columns}</tr></thead><tbody>{body}</tbody></table>
     <p class="none" hidden>Збігів немає. Змініть пошук або скиньте фільтри.</p></section>"""
+
+
+def sessions(wf):
+    active = obj(wf.get("relay"))
+    if not active:
+        return ""
+    roles = dict(ROLES, worker="Виконання", planner="Планування", advisor="Технічна оцінка")
+    labels = {"active": "Поточний виконавець", "past": "Попередній виконавець",
+              "unknown": "Запуск не підтверджено", "member": "Учасник", "stopped": "Зупинено"}
+    rows = []
+    for member in map(obj, items(active.get("members"))):
+        key = str(member.get("session", ""))
+        dispatch = obj(obj(active.get("dispatches")).get(key))
+        state = "member"
+        if member.get("role") == "worker":
+            state = "active" if key == obj(active.get("owner")).get("session") else "past"
+        if dispatch.get("status") in ("unknown", "stopped"):
+            state = dispatch["status"]
+        rows.append((state, [
+            f'<b>{esc(key)}</b><strong>{esc(roles.get(str(member.get("role"))))}</strong>',
+            f'{esc(member.get("provider"))}<small>{esc(member.get("agent"))}</small>',
+            f'<code>{esc(member.get("model"))}</code>', esc(labels[state])]))
+    return table("Сеанси й моделі", ("Сеанс і роль", "Провайдер і CLI", "Модель", "Участь"), rows, labels)
 
 
 def requirements(p, wf, proof):
@@ -373,6 +397,6 @@ def render(data):
 <main><div class="hero"><div class="bar"><b>{esc(label)}</b>
 <code>{" · ".join(esc(s) for s in badges if s)}</code></div>
 <h1>{title}</h1>{note}<p>{action} {command}</p>{stages(task,wf,proof)}</div>
-{requirements(p,wf,proof)}{design(design_data)}{evidence(p,task,wf,proof)}
+{sessions(wf)}{requirements(p,wf,proof)}{design(design_data)}{evidence(p,task,wf,proof)}
 <footer>Локальний звіт · Після змін сформуйте новий звіт для поточної версії.</footer>
 </main><script>{SCRIPT}</script></body></html>"""
