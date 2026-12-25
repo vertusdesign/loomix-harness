@@ -181,6 +181,9 @@ class Agents(unittest.TestCase):
             installed = self.home / folder
             self.assertEqual(cli(installed, "intake", "pack")["skills"], 1)
             self.assertFalse(cli(installed, "prose", "pack/SKILL.md")["attention"])
+            selected = cli(installed, "route", "proofread", "--read")
+            self.assertEqual(selected["use"], ["writing"])
+            self.assertIn("verify meaning", selected["guides"]["writing"])
             self.assertFalse(
                 cli(installed, "presence", "--html", "page.html", "--url", "https://example.org")[
                     "attention"

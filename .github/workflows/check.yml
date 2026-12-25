@@ -1,7 +1,7 @@
 name: Loom Lite checks
 on:
   push:
-    branches: [main, loom-3.0, loom-3.1, loom-3.2]
+    branches: [main, loom-3.0, loom-3.1, loom-3.2, loom-3.3]
   pull_request:
 permissions:
   contents: read

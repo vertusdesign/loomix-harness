@@ -1,4 +1,4 @@
-# Loom Lite 3.2.0
+# Loom Lite 3.3.0
 
 Loom Lite допомагає агенту вести задачу від вимоги й продуктового рішення до доказів на конкретній версії коду. Зберігає правила проєкту, розрізняє масштаб задачі та ризик і перевіряє, що після зміни фактів рішення переглянули. Ядро працює локально на Python 3.9+ зі стандартним SQLite.
 
@@ -11,6 +11,22 @@ Loom Lite допомагає агенту вести задачу від вим�
 | Перевірити дизайн і прототип | [Loom Design](references/bridges.md), [інтерфейс](references/product-design.md), [токени](references/tokens.md), [Yamleer](references/yamleer.md) |
 | Налаштувати команди й моделі | [Профілі та протокол](PROFILES.md) |
 | Переглянути зміни | [Історія](CHANGELOG.md) і [походження](SOURCES.md) |
+
+## Вибір методики у 3.3
+
+Опишіть завдання звичайними словами. У підключеному проєкті агент, який завантажив актуальну навичку, вибирає мету та відомі ризики. Для простої консультації відповідає одразу. Для суттєвої роботи Loom добирає потрібні довідники за метою, профілем проєкту та станом задачі. Під час звичайного запуску CLI завантажує реалізацію потрібної команди й її залежності. Повна довідка CLI потребує реєстрації всіх команд.
+
+| Що потрібно | Приклад для агента або термінала |
+|---|---|
+| Подивитися вибрані методики та причини | `loom route change --scope local --explain` |
+| Відкрити потрібні розділи для інтерфейсу з перекладом | `loom route ui translate --read` |
+| Перевірити умови допуску й відбиток кандидата | `loom plan --brief` |
+| Продовжити роботу після зміни моделі в Orca | `loom --session S2 route resume` |
+| Лише звірити стан чинної сесії | `loom --session S2 status --brief` |
+
+У [правилах вибору](references/routing.md) описано всі цілі та обмеження. У [протоколі Orca](references/orca.md) описано зміни сесій, квитанції й відновлення. Після передачі доручення в тому самому дереві достатньо одного стислого запиту для першої звірки. Для перевірки деталей доступні повні команди. Активний режим, обов’язкові перевірки, рецензії й паузи зберігаються.
+
+Вимірювання на контрольному прикладі наведено у [звіті 3.3](https://github.com/vertusdesign/loom-lite/blob/v3.3.0/audits/context-3.3.md). Розмір контексту залежить від завдання, моделі та того, які файли додає клієнт.
 
 ## Локальні перевірки у 3.2
 
@@ -37,7 +53,7 @@ python -I -B -X utf8 scripts/loom.py --root texts prose draft.md --original sour
 | Сценарій | Дія |
 |---|---|
 | Перевірити комп’ютер, вибрати агентів, підключити правила | [host і agents](references/agents.md) |
-| Продовжити через іншого провайдера в Orca | [relay show, switch і orca dispatch](references/orca.md) |
+| Продовжити через іншого провайдера в Orca | [route resume, switch і orca dispatch](references/orca.md) |
 | Прийняти задачу в іншому дереві Git | [offer, take, repair](references/orca.md#інше-робоче-дерево) |
 | Вибрати модель за роллю, лімітом і ціною | [relay suggest](references/orca.md#вибір-моделі) |
 | Порівняти результати на однакових прикладах | [14 задач і порівняння](references/benchmark.md) |
@@ -55,9 +71,9 @@ python -I -B -X utf8 scripts/loom.py --root examples/workshop design
 
 Друга команда лише читає [приклад](examples/workshop/design.json). У ньому є три стани, дві ширини, зразки експорту Figma, коментаря й перенесення палітри. Щоб повторити браузерну частину, дивіться [інструкцію](references/product-design.md). Playwright і PyYAML потрібні лише для додаткових сценаріїв.
 
-## Оновлення з 2.0, 3.0 або 3.1
+## Оновлення з 2.0, 3.0, 3.1 або 3.2
 
-Збережіть попередній перевірений клон та локальні зміни. В окремій папці отримайте v3.2.0, виконайте з її scripts/loom.py команди upgrade і після перегляду upgrade --apply у копії проєкту. Повторіть перевірки. Конфігурація project.json та особистий журнал сумісні. Старі допуски не поширюються на нову версію. Для повернення запустіть rollback --apply і виберіть попередню інсталяцію.
+Збережіть попередній перевірений клон та локальні зміни. В окремій папці отримайте v3.3.0, виконайте з її scripts/loom.py команди upgrade і після перегляду upgrade --apply у копії проєкту. Повторіть перевірки. Конфігурація project.json та особистий журнал сумісні. Старі допуски не поширюються на нову версію. Для повернення запустіть rollback --apply і виберіть попередню інсталяцію.
 
 Базові команди залишаються доступними для робочих копій без активної задачі. Для суттєвої зміни після init навичка застосовує керований процес. Його можна почати й прямо через `loom start --task D17 --mode FULL --design --two-pass`. Виконайте `loom status` для відновлення контексту, `loom report` для локального звіту. Команда init не створює вигаданих планів і рецензій. Відсутність незалежного висновку залишає допуск відкритим.
 
@@ -68,9 +84,9 @@ python -I -B -X utf8 scripts/loom.py --root examples/workshop design
 **Windows, PowerShell**
 
 ~~~powershell
-$dir = Join-Path $HOME 'loom-lite-3.2.0'
+$dir = Join-Path $HOME 'loom-lite-3.3.0'
 if (Test-Path -LiteralPath $dir) { throw 'Каталог уже існує' }
-git clone --branch v3.2.0 https://github.com/vertusdesign/loom-lite.git $dir
+git clone --branch v3.3.0 https://github.com/vertusdesign/loom-lite.git $dir
 if ($LASTEXITCODE) { throw 'Не отримано навичку' }
 function Invoke-Loom { py -3 -I -B -X utf8 "$dir/scripts/loom.py" @args }
 Invoke-Loom host
@@ -80,8 +96,8 @@ Invoke-Loom agents
 **macOS і Linux**
 
 ~~~sh
-dir="$HOME/loom-lite-3.2.0"
-test ! -e "$dir" && git clone --branch v3.2.0 https://github.com/vertusdesign/loom-lite.git "$dir" &&
+dir="$HOME/loom-lite-3.3.0"
+test ! -e "$dir" && git clone --branch v3.3.0 https://github.com/vertusdesign/loom-lite.git "$dir" &&
   python3 -I -B -X utf8 "$dir/scripts/loom.py" --version
 ~~~
 

@@ -1,0 +1,248 @@
+"""Select reference material from explicit task facts. No execution or approval."""
+
+from argparse import Namespace
+
+import workspace as ws
+from profiles import LEVELS, discover
+from workspace import need
+
+# Never infer an instruction from prompts, file contents, samples or history.
+TEXT = {"write", "proofread", "translate"}
+BUILD = {"change", "debug", "feature", "ui"}
+METHODS = {
+    "audit": ("engineering",),
+    "debug": ("engineering",),
+    "change": ("engineering",),
+    "feature": ("plan", "engineering"),
+    "ui": ("design", "product-design"),
+    "visual": ("visual",),
+    "research": ("research",),
+    "onboard": ("bootstrap",),
+    "presence": ("presence",),
+    "intake": ("intake",),
+    "benchmark": ("benchmark",),
+    "release": ("release", "acceptance"),
+    "handoff": ("handoff",),
+    "switch": ("orca",),
+    "transfer": ("transfer",),
+    "tokens": ("tokens",),
+    "yamleer": ("yamleer",),
+    "agents": ("agents",),
+    "bridges": ("bridges",),
+    "memory": ("memory",),
+}
+INTENTS = sorted(set(METHODS) | TEXT | {"consult", "resume"})
+SCOPES = {"mechanical": "MICRO", "local": "FAST", "unknown": "FULL"}
+ALL = {m for group in METHODS.values() for m in group} | {"workflow", "writing", "wff", "macos"}
+
+
+def register(sub):
+    from flow import RISKS
+
+    parser = sub.add_parser("route", allow_abbrev=False, help="Вибрати методи за метою і ризиком")
+    parser.add_argument("intent", choices=INTENTS, nargs="+")
+    parser.add_argument("--scope", choices=sorted(SCOPES), default="unknown")
+    parser.add_argument("--level", choices=LEVELS)
+    parser.add_argument("--risk", action="append", choices=sorted(RISKS), default=[])
+    parser.add_argument("--input", action="store_true", help="Є погоджений локальний матеріал")
+    parser.add_argument("--explain", action="store_true", help="Пояснити вибір і показати пропуски")
+    parser.add_argument("--read", action="store_true", help="Додати потрібні розділи довідки")
+
+
+def brief_plan(p):
+    """Only trim display, never the underlying plan, its gaps, or its binding."""
+    result = {k: p[k] for k in ("candidate", "level", "profiles", "missing", "review")}
+    result["counts"] = {k: len(p[k]) for k in ("checks", "models", "obligations", "artifacts")}
+    if "task" in p:
+        result["task"] = {k: p["task"][k] for k in ("id", "mode", "reviewers", "two_pass")}
+    return result
+
+
+def _guides(use, intents, active, sensitive, supplied):
+    """Select complete named sections, not arbitrary token truncations."""
+    sections = {}
+    if "workflow" in use:
+        state = active.get("state")
+        if state in {"DUAL_REVIEW", "REVIEWED", "READY"}:
+            sections["workflow"] = {"Приймання і передача"}
+        elif state in {"PLAN_APPROVED", "IMPLEMENTING"}:
+            sections["workflow"] = {"Реалізація та два проходи", "Приймання і передача"}
+        else:
+            sections["workflow"] = {"Короткий порядок роботи"}
+    if "orca" in use:
+        sections["orca"] = {"Повернення до задачі"}
+        if "switch" in intents and active.get("state") not in {"STALE", "BLOCKED"}:
+            sections["orca"].add("Зміна моделі в тому самому дереві")
+    if "product-design" in use:
+        sections["product-design"] = {"Як використати візуальний орієнтир", "Межі висновку"}
+    if "writing" in use:
+        sections["writing"] = {"Edit for the reader, then verify meaning"}
+        if "write" in intents:
+            sections["writing"].update({"Explain a problem", "Preserve a voice"})
+        if supplied:
+            sections["writing"].add("Optional local review")
+    if not sensitive:
+        sections["engineering"] = set()
+    out = {}
+    for key in use:
+        need(key in ALL, "Unknown guide")
+        text = ws.safe(ws.HOME, f"references/{key}.md").read_text(encoding="utf-8-sig")
+        if key in sections:
+            parts = text.split("\n## ")
+            by_title = {part.split("\n", 1)[0]: part for part in parts[1:]}
+            need(sections[key] <= by_title.keys(), "Review guide headings")
+            intro = parts[0].splitlines()[0] if key in ("workflow", "orca") else parts[0]
+            text = "\n## ".join(
+                [intro] + [part for title, part in by_title.items() if title in sections[key]]
+            )
+        out[key] = text.strip()
+    return out
+
+
+def _select(a, d, cfg, active, bound):
+    intents = set(a.intent)
+    need("resume" not in intents or active, "No active task")
+    requested = "release" if "release" in intents else a.level
+    profiles, level, checks = ws.policy(d, cfg, requested)
+    risks = set(a.risk) | set(active.get("risks", []))
+    building = bool(intents & BUILD)
+    elevated = LEVELS.index(level) >= LEVELS.index("strict")
+    structural = bool(risks or "feature" in intents or "release" in intents)
+    hints = set(d.get("hints", []))
+    shared_effects = hints & {"browser", "sqlite", "telegram"}
+    reasons = {}
+    tools = []
+
+    def add(method, why):
+        reasons.setdefault(method, []).append(why)
+
+    mode, why = "CONSULT", "read-only"
+    if building or structural:
+        mode, why = SCOPES[a.scope], a.scope
+        if structural or elevated or shared_effects:
+            mode = "FULL"
+            why = "risk" if structural else "level" if elevated else "review-hints"
+        elif mode == "MICRO" and ("debug" in intents or len(intents & BUILD) > 1):
+            mode, why = "FAST", "non-mechanical"
+    elif intents & TEXT:
+        mode, why = "EDITORIAL", "text"
+    if active:
+        # A session switch is never a new decision about the size of the task.
+        modes = ("CONSULT", "EDITORIAL", "MICRO", "FAST", "FULL")
+        if modes.index(active["mode"]) >= modes.index(mode):
+            mode, why = active["mode"], "active"
+    shared = active.get("relay")
+    stopped = active.get("state") in ("BLOCKED", "STALE")
+    if shared:
+        add("orca", "shared-session")
+    if not stopped:
+        for intent in dict.fromkeys(a.intent):
+            for method in ("writing",) if intent in TEXT else METHODS.get(intent, ()):
+                add(method, intent)
+        if a.input:
+            tools.extend(k for k in ("intake", "presence") if k in intents)
+            if intents & TEXT:
+                tools.append("prose")
+        if active.get("design"):
+            add("design", "active-design")
+            add("product-design", "active-design")
+        if active.get("recipient"):
+            add("handoff", "recipient")
+        if active.get("two_pass"):
+            add("acceptance", "two-pass")
+        if building or intents & {"visual", "release", "audit", "resume"}:
+            for platform in ("wff", "macos"):
+                if platform in profiles:
+                    add(platform, "profile")
+        if risks or (building and (elevated or shared_effects)):
+            add("engineering", "risk")
+        if building or structural or active:
+            add("acceptance", "project-gates")
+        if mode in SCOPES.values() and (bound or active):
+            add("workflow", mode)
+    elif not shared or active.get("state") == "STALE":
+        add("workflow", "restore-gates")
+    result = dict(mode=mode, level=level, profiles=profiles, use=list(reasons), tools=tools)
+    if hints:
+        result["hints"] = sorted(hints)
+    if active:
+        result["status"] = active
+        if mode != active["mode"]:
+            result["rescope"] = True
+    if a.explain:
+        result["explain"] = dict(
+            reasons=reasons,
+            skipped=sorted(ALL - reasons.keys()),
+            obligations=checks,
+            mode_reason=why,
+            scope=a.scope,
+            risks=sorted(risks),
+            floor=cfg["floor"],
+            bound=bound,
+            declared=sorted(set(cfg["profiles"])),
+            discovered=sorted(d["signals"]),
+            models=bool(cfg["models"]),
+            input=a.input,
+        )
+    if a.read:
+        result["guides"] = _guides(
+            reasons,
+            intents,
+            active,
+            elevated or risks or shared_effects or "audit" in intents,
+            a.input,
+        )
+    return result
+
+
+def command(root, a):
+    from flow import active, command as workflow
+
+    if not ws.safe(root, ".loom").exists():
+        # A standalone editorial or material review needs no directory traversal.
+        d = (
+            discover(ws.inventory(root, False))
+            if set(a.intent) & (BUILD | {"onboard", "audit", "visual", "release"})
+            else {"signals": {}}
+        )
+        return _select(a, d, ws.DEFAULT, {}, False)
+
+    def project(now):
+        cfg = ws.config(root)
+        lock = ws.read(root, ws.LOCK)
+        current = ws.view(ws.project_names(ws.inventory(root, False)))
+        linked = ws.NOTICE.encode() in ws.safe(root, ws.binding(root)).read_bytes().replace(
+            b"\r\n", b"\n"
+        )
+        need(lock == current and linked, "Inspect project or tool drift before routing")
+        return _select(a, current["discovery"], cfg, now, True)
+
+    if not active(root):
+        need(not ws.safe(root, ws.CACHE + "relay.json").exists(), "Restore shared task")
+        return project({})
+
+    import relay
+
+    request = Namespace(
+        command="status",
+        session=a.session,
+        brief=True,
+        level="release" if "release" in a.intent else a.level,
+    )
+    with ws.lease(root), relay.guard(root, request):
+        status = workflow(root, request)
+        if status.get("relay", {}).get("unknown_count"):
+            # Reconcile the launch first, even when the checkout cannot be scanned.
+            out = dict(
+                mode=status["mode"], level=None, profiles=[], status=status, use=["orca"], tools=[]
+            )
+            if a.explain:
+                out["explain"] = dict(
+                    reasons={"orca": ["unknown-launch"]},
+                    skipped=sorted(ALL - {"orca"}),
+                    obligations=None,
+                )
+            if a.read:
+                out["guides"] = _guides(out["use"], set(a.intent), status, True, False)
+            return out
+        return project(status)

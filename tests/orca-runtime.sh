@@ -79,9 +79,28 @@ check_receipt() {
 }
 loom init --goal "Offline provider adapters" >/dev/null
 loom start --task DEMO --mode FULL >/dev/null
-loom relay open --actor A --new-session A1 --provider fixture1 --agent codex --model stub >/dev/null
+arrival() {
+  loom --session "$1" route resume | python3 -I -c '
+import json, sys
+s = json.load(sys.stdin)["status"]
+r = s["relay"]
+assert s["task"] == "DEMO" and r["owner"]["session"] == sys.argv[1]
+assert r["owner"]["provider"] == sys.argv[2] and r["unknown_count"] == 0
+assert r["assignment"] == sys.argv[3] and r["member"]["session"] == sys.argv[4]
+assert s["state"] == ("INTAKE" if sys.argv[3] == "current" else "BLOCKED")
+assert "events" not in r and "history" not in s
+print("Arrival", r["assignment"], r["member"]["session"])
+' "$2" "$3" "$4" "$1"
+}
+loom relay open --actor A --new-session A1 --provider fixture1 --agent codex --model stub --brief
+arrival A1 A1 fixture1 current
 loom --session A1 orca dispatch --target A1 --bin "$cli" --configured-model --apply --manual-permissions
 check_receipt codex
-loom --session A1 relay switch --actor B --new-session B1 --provider fixture2 --agent claude --model stub --reason "Fixture quota" >/dev/null
+loom --session A1 relay switch --actor B --new-session B1 --provider fixture2 --agent claude --model stub --reason "Fixture quota" --brief
+arrival A1 B1 fixture2 retired
+arrival B1 B1 fixture2 current
 loom --session B1 orca dispatch --target B1 --bin "$cli" --configured-model --apply --manual-permissions
 check_receipt claude
+loom --session B1 relay switch --actor C --new-session C1 --provider fixture1 --agent codex --model stub --reason "Return" --brief
+arrival B1 C1 fixture1 retired
+arrival C1 C1 fixture1 current

@@ -426,6 +426,79 @@ def attach(root, p, files, cfg):
     p["candidate"] = digest([p["candidate"], info])
 
 
+def brief(t, b, result, a, shared=None, unknown=()):
+    """Project only bounded identifiers and current checks. Never replay free text."""
+    limit = 8
+    flags = ("recipient", "two_pass", "design")
+    need(
+        t["mode"] in MODES
+        and type(t["risks"]) is list
+        and set(t["risks"]) <= RISKS
+        and all(type(t[k]) is bool for k in flags),
+        "Check task mode, risks and flags",
+    )
+    findings = {}
+    opened = 0
+    for key, issue in result["issues"].items():
+        need(
+            issue["status"] in ("open", "resolved")
+            and issue["severity"] in ("blocker", "major", "minor"),
+            "Check issue status and severity",
+        )
+        if issue["status"] == "open":
+            opened += 1
+            if opened <= limit:
+                findings[identifier(key)] = issue["severity"]
+    out = dict(
+        task=identifier(t["id"]),
+        mode=t["mode"],
+        risks=sorted(set(t["risks"])),
+        state=result["state"],
+        next=result["next"],
+        paused=bool(b.get("pause")),
+        requirements=[identifier(r["id"]) for r in t["requirements"][:limit]],
+        issues=findings,
+        issue_view="snapshot" if unknown else "current",
+        counts=dict(
+            requirements=len(t["requirements"]),
+            decisions=len(t["decisions"]),
+            packages=len(t["packages"]),
+            open=opened,
+            missing=len(result["missing"]) if "missing" in result else None,
+        ),
+        **{k: t[k] for k in flags},
+    )
+    if shared:
+        from orca import assignment
+
+        def identity(m):
+            if m is None:
+                return None
+            need(
+                m["role"] in ("worker", "planner", "advisor", "product", "technical")
+                and re.fullmatch("[A-Za-z0-9][A-Za-z0-9_.:/+@-]{0,127}", m["model"]),
+                "Check relay identity",
+            )
+            fields = {k: identifier(m[k]) for k in ("actor", "session", "provider", "agent")}
+            return dict(fields, model=m["model"], role=m["role"])
+
+        member, state = assignment(shared, getattr(a, "session", None))
+        out["relay"] = dict(
+            phase=shared["phase"],
+            revision=shared["revision"],
+            owner=identity(shared["owner"]),
+            diverse=bool(shared["diverse"]),
+            member=identity(member),
+            assignment=state,
+            task_changed=t != shared["task"],
+            unknown=[identifier(k) for k in unknown[:limit]],
+            unknown_count=len(unknown),
+        )
+        if state != "current" and not unknown:
+            return dict(out, state="BLOCKED", next="relay show, confirm --session")
+    return dict(out, **{k: result[k] for k in ("candidate", "pending", "W2") if k in result})
+
+
 def command(root, a):
     cmd = a.command
     if cmd == "start":
@@ -443,7 +516,7 @@ def command(root, a):
             key for key, entry in summary["dispatches"].items() if entry["status"] == "unknown"
         ]
         if pending:
-            return dict(
+            result = dict(
                 task=t["id"],
                 mode=t["mode"],
                 state="BLOCKED",
@@ -453,7 +526,13 @@ def command(root, a):
                 relay=summary,
                 reason="Перевірте запуск в Orca перед продовженням. Сеанс " + ", ".join(pending),
             )
-        return dict(status(root, t, s["book"], inventory(root), config(root), a), relay=summary)
+        else:
+            result = dict(
+                status(root, t, s["book"], inventory(root), config(root), a), relay=summary
+            )
+        if getattr(a, "brief", False):
+            return brief(t, s["book"], result, a, s, pending)
+        return result
     b = book(root, t)
     files = inventory(root)
     cfg = config(root)
@@ -482,7 +561,8 @@ def command(root, a):
         b.pop("pause")
         b["resumed"] = a.reason
     elif cmd == "status":
-        return status(root, t, b, files, cfg, a)
+        result = status(root, t, b, files, cfg, a)
+        return brief(t, b, result, a) if getattr(a, "brief", False) else result
     else:
         need(not b.get("pause"), "Paused")
         e, ids, protected = facts(root, t, files, cfg)
@@ -675,11 +755,12 @@ def checkpoint(root, p, cfg, candidate):
     )
     validate(obj["record"], p, cfg)
     r = obj["record"]
+    files = inventory(root)
     b["behavior"] = dict(
         tree=checkout(root),
         w1=b["W1"],
-        source=digest(scope(inventory(root))),
-        guard=guard(inventory(root), t, cfg),
+        source=digest(scope(files)),
+        guard=guard(files, t, cfg),
         level=p["level"],
         candidate=candidate,
         run=r["run"],

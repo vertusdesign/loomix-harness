@@ -21,6 +21,8 @@ def register(sub):
     pick.add_argument("--max-cost", type=int)
     for name in ("open", "show", "assign", "switch", "offer", "take", "cancel", "repair", "detach"):
         p = actions.add_parser(name)
+        if name in ("open", "switch", "assign", "offer", "take", "cancel"):
+            p.add_argument("--brief", action="store_true", help="Лише квитанція зміни журналу")
         if name in ("take", "show", "repair", "detach"):
             p.add_argument("--task", required=name in ("take", "repair"))
         if name in ("take", "open", "switch", "assign"):
@@ -414,6 +416,22 @@ def suggest(root, a, s):
     return dict(role=a.role, choices=ranked, status="available" if ranked else "blocked")
 
 
+def receipt(root, s, a):
+    """Acknowledgment only. The recipient must still check their live assignment."""
+    if not getattr(a, "brief", False):
+        return describe(root, s)
+    result = dict(
+        task=s["task"]["id"],
+        revision=s["revision"],
+        phase=s["phase"],
+        owner=s["owner"]["session"],
+        paused=bool(s["book"].get("pause")),
+    )
+    if a.action == "assign":
+        result["assigned"] = a.new_session
+    return result
+
+
 def command(root, a):
     action = a.action
     current = read(root, flow.TASK) if safe(root, flow.TASK).is_file() else {}
@@ -451,7 +469,7 @@ def command(root, a):
         transition(s, action)
         write(root, s, action)
         attach(root, s)
-        return describe(root, s)
+        return receipt(root, s, a)
     s = load(root, key)
     t, b = s["task"], s["book"]
     if action == "show":
@@ -515,7 +533,7 @@ def command(root, a):
         save(root, REF, marker(t))
         write(root, s, action, reason)
         attach(root, s)
-        return describe(root, s)
+        return receipt(root, s, a)
     owner(s, a)
     need(s["tree"] == tree and ref == marker(t) == marker(current), "Wrong worktree")
     if action == "cancel":
@@ -527,7 +545,7 @@ def command(root, a):
     if action == "assign":
         identity = member(a, s)
         write(root, s, action, member=identity)
-        return describe(root, s)
+        return receipt(root, s, a)
     if action in ("offer", "switch"):
         # Preserve any regression that is currently visible, even when the
         # underlying issue was previously resolved.
@@ -538,4 +556,4 @@ def command(root, a):
         s["owner"] = member(a, s)
     transition(s, action)
     write(root, s, action, reason)
-    return describe(root, s)
+    return receipt(root, s, a)

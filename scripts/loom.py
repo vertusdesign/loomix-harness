@@ -5,18 +5,10 @@ import json
 import os
 import shutil
 import sys
+from importlib import import_module
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import flow
-import agents
-import benchmark
-import relay
-import orca
-import intake
-import presence
-import prose
-from gate import evidence, run
 from profiles import CATALOG, LEVELS, discover
 from workspace import (
     CACHE,
@@ -36,17 +28,35 @@ from workspace import (
 )
 
 ACTIONS = "start status e1 i1 w1 pause resume raise-issue resolve archive".split()
-LOCAL = {"intake": intake, "presence": presence, "prose": prose}
+CORE = (
+    "inspect init plan audit doctor adapt upgrade rollback test qualify review seal "
+    "verify release report checkpoint handoff design"
+).split() + ACTIONS
+ATTENTION = ("intake", "presence", "prose")
+LOCAL = (*ATTENTION, "route")
+MODULES = {
+    "host": "agents",
+    "agents": "agents",
+    "benchmark": "benchmark",
+    "relay": "relay",
+    "orca": "orca",
+    "intake": "intake",
+    "presence": "presence",
+    "prose": "prose",
+    "route": "routing",
+}
 
 
 def report(root, a):
+    import flow
     from dashboard import render
+    from gate import evidence
 
     data = dict(plan={}, audit={}, evidence={"status": "unverified"})
     try:
         if flow.active(root):
             data["workflow"] = flow.command(
-                root, argparse.Namespace(command="status", level=a.level)
+                root, argparse.Namespace(command="status", level=a.level, brief=False)
             )
         p, cfg = plan(root, a.level)
         data["plan"] = p
@@ -91,16 +101,8 @@ def execute(a):
     root = a.root.resolve(strict=True)
     need(root.is_dir(), "Select project root")
     cmd = a.command
-    if cmd in LOCAL:
-        return LOCAL[cmd].command(root, a)
-    if cmd in ("host", "agents"):
-        return agents.command(root, a)
-    if cmd == "benchmark":
-        return benchmark.command(root, a)
-    if cmd == "relay":
-        return relay.command(root, a)
-    if cmd == "orca":
-        return orca.command(root, a)
+    if cmd in MODULES:
+        return import_module(MODULES[cmd]).command(root, a)
     if cmd == "inspect":
         names = project_names(inventory(root, False))
         d = discover(names)
@@ -116,6 +118,8 @@ def execute(a):
     if cmd in ("adapt", "upgrade", "rollback"):
         return sync(root, cmd, a.apply)
     if cmd in ACTIONS:
+        import flow
+
         return flow.command(root, a)
     if cmd == "report":
         return report(root, a)
@@ -124,11 +128,17 @@ def execute(a):
 
         return observe(root, a)
     p, cfg = plan(root, "release" if cmd == "release" else a.level)
-    if cmd == "handoff":
-        return flow.handoff(root, p, cfg)
-    if cmd == "checkpoint":
+    if cmd in ("handoff", "checkpoint"):
+        import flow
+
+        if cmd == "handoff":
+            return flow.handoff(root, p, cfg)
         return flow.checkpoint(root, p, cfg, a.candidate)
     if cmd == "plan":
+        if a.brief:
+            from routing import brief_plan
+
+            return brief_plan(p)
         return p
     if cmd == "doctor":
         tools = sorted({t for k in p["profiles"] for t in CATALOG[k][2]})
@@ -149,6 +159,8 @@ def execute(a):
         )
         print(json.dumps(audit, ensure_ascii=False, indent=2))
         return None if not p["missing"] else False
+    from gate import evidence, run
+
     if cmd in ("test", "qualify"):
         return run(root, p, cfg, a.trust, cmd == "qualify")
     return evidence(
@@ -170,24 +182,48 @@ class Parser(argparse.ArgumentParser):
         super().error(message)
 
 
-def main():
+def _selection(argv):
+    """Hint for registration only. Argparse still validates the original argv."""
+    args = iter(argv)
+    for arg in args:
+        if arg in ("--root", "--session"):
+            value = next(args, None)
+            if value is None or value.startswith("-"):
+                return None
+        elif arg.startswith(("--root=", "--session=")):
+            continue
+        elif arg == "--version" or arg in MODULES or arg in CORE:
+            return arg
+        else:
+            # Preserve full help, diagnostics and argparse's global abbreviations.
+            return None
+    return None
+
+
+def _parser(selected):
     parser = Parser(description=__doc__)
     parser.add_argument("--version", action="version", version=VERSION)
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--session", help="Current writer / reviewer session in shared mode")
     sub = parser.add_subparsers(dest="command", required=True)
-    for module in (agents, benchmark, relay, orca, *LOCAL.values()):
-        module.register(sub)
-    for cmd in (
-        "inspect init plan audit doctor adapt upgrade rollback test qualify review seal verify release report checkpoint handoff design".split()
-        + ACTIONS
-    ):
+    if selected is None:
+        for module in dict.fromkeys(MODULES.values()):
+            import_module(module).register(sub)
+    elif selected in MODULES:
+        import_module(MODULES[selected]).register(sub)
+    for cmd in CORE:
+        if selected is not None and cmd != selected:
+            continue
         c = sub.add_parser(cmd)
+        if cmd in ("status", "plan"):
+            c.add_argument("--brief", action="store_true", help="Показати стислий результат")
         if cmd == "design":
             c.add_argument("--record", action="store_true")
             c.add_argument("--environment")
             c.add_argument("--observer")
         if cmd == "start":
+            import flow
+
             c.add_argument("--task", required=True)
             c.add_argument("--mode", choices=flow.MODES, default="FULL")
             for flag in ("recipient", "design", "two-pass"):
@@ -217,7 +253,11 @@ def main():
         if cmd == "review":
             for field in ("candidate", "reviewer", "finding"):
                 c.add_argument("--" + field, required=True)
-    a = parser.parse_args()
+    return parser
+
+
+def main():
+    a = _parser(_selection(sys.argv[1:])).parse_args()
     try:
         need(__debug__, "Do not run with optimization")
         if (
@@ -230,14 +270,19 @@ def main():
         ):
             result = execute(a)
         else:
+            import relay
+
             resolved = a.root.resolve(strict=True)
             with lease(resolved), relay.guard(resolved, a):
                 result = execute(a)
         if result is False:
             return 1
         if result is not None:
-            print(json.dumps(result, indent=2, ensure_ascii=False))
-            if a.command in LOCAL and result["attention"]:
+            if a.command == "route" or getattr(a, "brief", False):
+                print(json.dumps(result, separators=(",", ":"), ensure_ascii=False))
+            else:
+                print(json.dumps(result, indent=2, ensure_ascii=False))
+            if a.command in ATTENTION and result["attention"]:
                 return 1
             if a.command == "benchmark" and result.get("complete") is False:
                 return 1
@@ -254,6 +299,11 @@ def main():
         text = str(err) if type(err) is ValueError else "Check root, files, schema and evidence"
         if a.command in LOCAL:
             text = "Перевірте локальні файли, формат, розмір та обов’язкові параметри."
+        if a.command == "route":
+            text = (
+                "Зупиніться. Звірте корінь, прив’язку через plan, версію та активну задачу. "
+                "Для спільного сеансу перевірте relay show і status --brief."
+            )
         print("Loom: " + text, file=sys.stderr)
         return 2
 

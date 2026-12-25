@@ -45,14 +45,14 @@ FILES.update(
     f"scripts/{stem}.py"
     for stem in (
         "adapter agents benchmark bridges dashboard design flow gate journal loom models orca profiles "
-        "relay tokens workspace yamleer intake presence prose"
+        "relay tokens workspace yamleer intake presence prose routing"
     ).split()
 )
 FILES.update(
     f"references/{stem}.md"
     for stem in (
         "acceptance agents benchmark bootstrap bridges design engineering handoff macos memory orca "
-        "plan product-design release research tokens transfer visual wff workflow writing yamleer intake presence"
+        "plan product-design release research tokens transfer visual wff workflow writing yamleer intake presence routing"
     ).split()
 )
 FILES.update(

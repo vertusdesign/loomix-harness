@@ -11,7 +11,7 @@ from pathlib import Path
 
 from profiles import CATALOG, LEVELS, discover, obligations
 
-VERSION = "3.2.0"
+VERSION = "3.3.0"
 HOME = Path(__file__).resolve().parents[1]
 IGNORE = {
     ".git",
@@ -285,6 +285,17 @@ def config(root):
     return cfg
 
 
+def policy(discovery, cfg, requested=None):
+    """One risk calculation shared by routing and the mandatory full plan."""
+    profiles = sorted(set(discovery["signals"]) | set(cfg["profiles"]))
+    floor = max(
+        [cfg["floor"], "strict" if cfg["models"] else "light", requested or "light"],
+        key=LEVELS.index,
+    )
+    level, required = obligations(profiles, floor)
+    return profiles, level, required
+
+
 def plan(root, requested=None):
     files = inventory(root)
     cfg = config(root)
@@ -295,11 +306,7 @@ def plan(root, requested=None):
         NOTICE.encode() in (root / binding(root)).read_bytes().replace(b"\r\n", b"\n"),
         "Restore project binding",
     )
-    profiles = sorted(set(expected["discovery"]["signals"]) | set(cfg["profiles"]))
-    floor = max(
-        [cfg["floor"], "strict" if cfg["models"] else "light", requested or "light"], key=LEVELS.index
-    )
-    level, required = obligations(profiles, floor)
+    profiles, level, required = policy(expected["discovery"], cfg, requested)
     checks = cfg["checks"]
     ids, covered = set(), set()
     for c in checks + cfg["models"]:
@@ -322,10 +329,11 @@ def plan(root, requested=None):
             "Invalid coverage",
         )
         covered.update(c["covers"])
-    from models import generate
+    if cfg["models"]:
+        from models import generate
 
-    for c in cfg["models"]:
-        generate(c["graph"])
+        for c in cfg["models"]:
+            generate(c["graph"])
     gaps = sorted(set(required) - covered)
     if "stateful" in profiles and not cfg["models"]:
         gaps.append("state model")

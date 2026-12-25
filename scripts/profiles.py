@@ -46,6 +46,7 @@ MARKERS = {"package.swift", "build.gradle.kts", "build.gradle", "package.json", 
 
 def discover(names):
     signals, rules, modules, languages = {}, [], set(), set()
+    hints = set()
     def mark(key):
         signals.setdefault(key, name)
     for name in sorted(names, key=lambda s: (s.count("/"), s)):
@@ -57,6 +58,18 @@ def discover(names):
             continue
         if base in MARKERS:
             modules.add(str(PurePosixPath(name).parent))
+        # Navigation hints only. Never infer permission or coverage from a name.
+        stem = path.stem
+        if stem in {"desktop", "tkinter", "desktop_theme", "desktop_controls"}:
+            hints.add("desktop")
+        if stem in {"playwright", "selenium", "browser", "webdriver", "playwright.config"} or stem.startswith("browser_"):
+            hints.add("browser")
+        if "sqlite" in stem or ext in {".sqlite", ".sqlite3"}:
+            hints.add("sqlite")
+        if "telegram" in stem or "telegram" in parts:
+            hints.add("telegram")
+        if base in {"robots.txt", "sitemap.xml", "llms.txt"}:
+            hints.add("public-web")
         if ext in LANG:
             languages.add(LANG[ext])
         if ext == ".py":
@@ -107,7 +120,8 @@ def discover(names):
         else:
             signals["docs" if all(PurePosixPath(n).suffix.lower() in (".md",".txt",".rst") for n in names)
                     else "custom"] = "manual"
-    return dict(signals=signals, modules=sorted(modules), rules=sorted(rules), languages=sorted(languages))
+    return dict(signals=signals, modules=sorted(modules), rules=sorted(rules),
+                languages=sorted(languages), hints=sorted(hints))
 
 
 def obligations(profiles, floor):
