@@ -1,0 +1,118 @@
+"""Adapter for the local stablyai/orca CLI. Treat missing launch replies as unknown."""
+import re
+import subprocess
+from pathlib import Path
+
+import flow
+import relay
+from workspace import need, parse, read
+
+
+def register(sub):
+    c = sub.add_parser("orca", help="Target an exact local Orca worktree")
+    actions = c.add_subparsers(dest="action", required=True)
+    for name in ("probe", "dispatch", "reconcile"):
+        p = actions.add_parser(name)
+        if name != "reconcile":
+            p.add_argument("--bin", type=Path, required=True, help="Absolute trusted Orca CLI path")
+        if name != "probe":
+            p.add_argument("--target", required=True, help="Registered Loom session")
+        if name == "dispatch":
+            p.add_argument("--apply", action="store_true")
+            p.add_argument("--manual-permissions", action="store_true")
+            p.add_argument("--configured-model", action="store_true",
+                           help="Use Orca's preconfigured model after checking it manually")
+        if name == "reconcile":
+            p.add_argument("--outcome", choices=["running", "stopped"], required=True)
+            p.add_argument("--reason", required=True)
+
+
+def invoke(root, binary, *args):
+    try:
+        proc = subprocess.run([str(binary), *args, "--json"], cwd=root, timeout=45,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, shell=False)
+        need(proc.returncode == 0 and len(proc.stdout) <= 4*1024**2, "Invalid response")
+        body = parse(proc.stdout.decode("utf-8-sig"))
+        need(body["ok"] is True and type(body["result"]) is dict, "Missing RPC success")
+        return body["result"]
+    except (ValueError, OSError, TypeError, KeyError, RecursionError, subprocess.SubprocessError):
+        raise ValueError("Orca did not confirm the request. Inspect the host") from None
+
+
+def probe(root, binary):
+    need(binary.is_absolute() and binary.is_file() and
+         binary.resolve().suffix.lower() not in (".bat", ".cmd", ".ps1") and
+         not binary.resolve().is_relative_to(root),
+         "Choose an absolute trusted Orca executable outside the checkout")
+    selector = "path:" + str(root)
+    w = invoke(root, binary, "worktree", "show", "--worktree", selector)["worktree"]
+    need(Path(w["path"]).is_absolute() and Path(w["path"]).samefile(root)
+         and type(w["id"]) is str and w["id"], "Orca worktree mismatch")
+    agents = invoke(root, binary, "agent", "installed", "--worktree", selector)["agents"]
+    need(type(agents) is list, "Orca did not list available agents")
+    ids = [flow.identifier(i["id"]) for i in agents]
+    return w["id"], sorted(set(ids))
+
+
+def ticket(task, member):
+    role = member["role"]
+    policy = {
+        "planner": "Independently propose a plan. Do not edit files.",
+        "advisor": "Check feasibility independently. Do not edit files.",
+        "product": "Review product behavior independently. Only your own review may be recorded.",
+        "technical": "Review technical correctness independently. Only your own review may be recorded.",
+        "worker": "Check the approved work package. Proceed only within your assignment.",
+    }[role]
+    return (f"Loom Lite task {task} role {role} session {member['session']}. "
+            "Load the trusted installed loom-lite skill. Inspect local rules, relay show and status "
+            "in this worktree. Confirm the active task, session, provider and model. "
+            "Respect pauses, issues and side-effect limits. Stop on mismatch. " + policy)
+
+
+def command(root, a):
+    if a.action == "probe":
+        _, ids = probe(root, a.bin)
+        return dict(matched=True, agents=ids)
+    t = read(root, flow.TASK)
+    need("relay" in t, "Open a relay task first")
+    s = relay.local(root, t)
+    relay.owner(s, a)
+    log = s.setdefault("dispatches", {})
+    if a.action == "reconcile":
+        need(a.target in log and log[a.target]["status"] == "unknown"
+             and flow.string(a.reason) and len(a.reason) <= 500, "Confirm the observed outcome")
+        log[a.target].update(status=a.outcome)
+        relay.write(root, s, "reconcile", a.reason, log[a.target]["member"])
+        return dict(target=a.target, status=a.outcome)
+    relay.settled(s)
+    m = next((m for m in s["members"] if m["session"] == a.target), None)
+    need(m and (m == s["owner"] or m["role"] in ("planner","advisor") or
+                (m["role"] != "worker" and relay.assigned(s, m["role"]) == m)),
+         "Choose a current assignment")
+    need(a.target not in log, "Launch already attempted. Inspect Orca or assign a new session")
+    wid, ids = probe(root, a.bin)
+    need(m["agent"] in ids, "Agent not available for this worktree")
+    argv = ["agent", "launch", "--worktree", "path:" + str(root), "--agent", m["agent"]]
+    if not a.configured_model:
+        argv += ["--model", m["model"]]
+    prompt = ticket(t["id"], m)
+    argv += ["--prompt", prompt]
+    if not a.apply:
+        return dict(status="preview", member=m, prompt=prompt, configured=a.configured_model)
+    need(a.manual_permissions, "Confirm Orca permission settings and launch arguments first")
+    item = log[a.target] = dict(member=m, status="unknown", configured=a.configured_model)
+    relay.write(root, s, "launch-intent", member=m)
+    try:
+        response = invoke(root, a.bin, *argv)
+        out = response["outcome"]
+        need(response["worktreeId"] == wid and out["kind"] in ("chat", "structured", "terminal")
+             and flow.string(out["handle"]), "Unconfirmed target")
+        item.update(status="launched", surface=out["kind"])
+        op = response.get("operationId")
+        if type(op) is str and re.fullmatch(r"[a-zA-Z0-9_-]{1,100}", op):
+            item.update(operation=op)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise ValueError("Launch UNKNOWN. Do not retry. Inspect Orca, then use orca reconcile") from None
+    relay.write(root, s, "launch-receipt", member=m)
+    return item

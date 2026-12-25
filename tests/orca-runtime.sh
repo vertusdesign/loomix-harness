@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Run in a disposable GitHub-hosted Linux runner, without credentials or live model calls.
+set -euo pipefail
+[[ "$GITHUB_ACTIONS" == true && "$RUNNER_OS" == Linux ]]
+kit="$PWD/scripts/loom.py"
+work=$(mktemp -d)
+cd "$work"
+export HOME="$work/home" XDG_CONFIG_HOME="$work/config" XDG_STATE_HOME="$work/state"
+mkdir -p "$HOME" server project
+curl --silent --show-error --fail --location --retry 3 \
+  https://github.com/stablyai/orca/releases/download/v1.4.322/orca-server-linux-x64.tar.gz -o server.tar.gz
+echo 'e7c4d8db8571d7b16382e9c9bb4c79ef839fc83189cf99311d5bd7aa49a071ee  server.tar.gz' | sha256sum --check
+tar -xzf server.tar.gz -C server --strip-components=1
+cli="$work/server/bin/orca-ide"
+git -C project init -q
+git -C project -c user.name=fixture -c user.email=fixture@example.invalid commit --allow-empty -qm fixture
+git -C project worktree add -q -b second "$work/second"
+"$cli" serve --bind 127.0.0.1 --no-pairing >server.log 2>&1 &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true' EXIT
+for attempt in {1..40}; do
+  if "$cli" status --json >/dev/null 2>&1; then break; fi
+  sleep 1
+done
+"$cli" status --json >/dev/null
+"$cli" repo add --path "$work/project" --json >/dev/null
+for tree in project second; do
+  python3 -I -B "$kit" --root "$work/$tree" orca probe --bin "$cli"
+done

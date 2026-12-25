@@ -9,6 +9,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import flow
+import agents
+import benchmark
+import relay
+import orca
 from gate import evidence, run
 from profiles import CATALOG, LEVELS, discover
 from workspace import (
@@ -81,6 +85,14 @@ def execute(a):
     root = a.root.resolve(strict=True)
     need(root.is_dir(), "Select project root")
     cmd = a.command
+    if cmd in ("host", "agents"):
+        return agents.command(root, a)
+    if cmd == "benchmark":
+        return benchmark.command(root, a)
+    if cmd == "relay":
+        return relay.command(root, a)
+    if cmd == "orca":
+        return orca.command(root, a)
     if cmd == "inspect":
         names = project_names(inventory(root, False))
         d = discover(names)
@@ -147,7 +159,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", action="version", version=VERSION)
     parser.add_argument("--root", type=Path, default=Path.cwd())
+    parser.add_argument("--session", help="Current writer / reviewer session in shared mode")
     sub = parser.add_subparsers(dest="command", required=True)
+    for module in (agents, benchmark, relay, orca):
+        module.register(sub)
     for cmd in (
         "inspect init plan audit doctor adapt upgrade rollback test qualify review seal verify release report checkpoint handoff design".split()
         + ACTIONS
@@ -192,17 +207,21 @@ def main():
         need(__debug__, "Do not run with optimization")
         if (
             (a.command == "design" and not a.record)
-            or a.command in ("inspect", "init", "plan", "doctor", "audit")
+            or a.command in ("inspect", "init", "plan", "doctor", "audit", "agents", "host", "benchmark")
+            or (a.command == "orca" and a.action == "probe")
             or (a.command in ("adapt", "upgrade", "rollback") and not a.apply)
         ):
             result = execute(a)
         else:
-            with lease(a.root.resolve(strict=True)):
+            resolved = a.root.resolve(strict=True)
+            with lease(resolved), relay.guard(resolved, a):
                 result = execute(a)
         if result is False:
             return 1
         if result is not None:
             print(json.dumps(result, indent=2, ensure_ascii=False))
+            if a.command == "benchmark" and result.get("complete") is False:
+                return 1
         return 0
     except (
         ValueError,

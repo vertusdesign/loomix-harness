@@ -11,7 +11,7 @@ from pathlib import Path
 
 from profiles import CATALOG, LEVELS, discover, obligations
 
-VERSION = "3.0.0"
+VERSION = "3.1.0"
 HOME = Path(__file__).resolve().parents[1]
 IGNORE = {
     ".git",
@@ -182,11 +182,24 @@ def binding(root):
     return override if f.exists() and f.read_bytes().strip() else "AGENTS.md"
 
 
+def checkout(root):
+    """A copy, including a copied receipt cache, must qualify independently."""
+    location = root.resolve(strict=True)
+    st = location.stat()
+    return digest([os.path.normcase(str(location)), st.st_dev, st.st_ino])
+
+
 @contextmanager
 def lease(root):
     need(safe(root, CONFIG).is_file(), "Run init first")
     lock = safe(root, CACHE + "operation.lock")
     lock.parent.mkdir(parents=True, exist_ok=True)
+    with file_lock(lock):
+        yield
+
+
+@contextmanager
+def file_lock(lock):
     with lock.open("a+b") as stream:
         stream.seek(0)
         try:
@@ -329,7 +342,7 @@ def plan(root, requested=None):
         profiles=profiles,
         obligations=required,
         missing=gaps,
-        candidate=digest([files, expected["engine"], level, required]),
+        candidate=digest([files, expected["engine"], level, required, checkout(root)]),
         files=len(files),
         checks=[c["id"] for c in checks],
         models=[c["id"] for c in cfg["models"]],

@@ -1,0 +1,359 @@
+"""Profile discovery, local skill installation and optional project guidance."""
+
+import hashlib
+import os
+from pathlib import Path
+import re
+import sys
+import uuid
+from contextlib import nullcontext
+
+import flow
+import workspace as ws
+from workspace import need, safe
+
+# CLI names, session hints, destination group, default project instructions.
+AGENTS = {
+    "codex": (("codex",), ("CODEX_THREAD_ID",), "shared", "AGENTS.md"),
+    "claude": (("claude",), ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"), "claude", "CLAUDE.md"),
+    "gemini": (("gemini",), ("GEMINI_CLI",), "shared", "GEMINI.md"),
+    "antigravity": (("agy", "antigravity"), (), "antigravity", "AGENTS.md"),
+    "opencode": (("opencode",), ("OPENCODE",), "opencode", "AGENTS.md"),
+    "orca": (("orca-ide", "orca"), ("ORCA_WORKTREE_PATH", "ORCA_WORKSPACE_NAME", "ORCA_CLI_COMMAND"),
+             "shared", None),
+}
+TARGETS = {
+    "shared": ".agents/skills/loom-lite",
+    "claude": ".claude/skills/loom-lite",
+    "antigravity": ".gemini/config/skills/loom-lite",
+    "opencode": ".config/opencode/skills/loom-lite",
+}
+STORE = ".loom-lite-installs"
+STAMP = ".loom-lite-install.json"
+PENDING = "pending.json"
+
+# Do not read arbitrary files from a checkout, even if they have a familiar extension.
+FILES = set("SKILL.md README.md PROFILES.md SOURCES.md ATTRIBUTION.md CHANGELOG.md LICENSE "
+            "agents/openai.yaml scripts/probe.js examples/capture_ui.py".split())
+FILES.update(f"scripts/{stem}.py" for stem in (
+    "adapter agents benchmark bridges dashboard design flow gate journal loom models orca profiles "
+    "relay tokens workspace yamleer"
+).split())
+FILES.update(f"references/{stem}.md" for stem in (
+    "acceptance agents benchmark bootstrap bridges design engineering handoff macos memory orca "
+    "plan product-design release research tokens transfer visual wff workflow writing yamleer"
+).split())
+FILES.update(f"examples/workshop/{name}" for name in (
+    "design.json exports/notes.json exports/selection.json exports/targets.json palette/after.json "
+    "palette/before.json palette/dark.json palette/light.css palette/plan.json palette/spec.json "
+    "ui/catalog.json ui/index.html ui/observations.json ui/storyboard.json"
+).split())
+FOLDERS = {p.as_posix() for name in FILES for p in Path(name).parents if p != Path(".")}
+
+
+def register(sub):
+    sub.add_parser("host", help="Середовище й доступні інструменти без запуску агентів")
+    cmd = sub.add_parser("agents", allow_abbrev=False, help="Підключення Loom Lite до агентів")
+    cmd.add_argument("--agent", choices=sorted(AGENTS), action="append", default=[])
+    cmd.add_argument("--apply", action="store_true", help="Виконати зміни")
+    group = cmd.add_mutually_exclusive_group()
+    group.add_argument("--bind", action="store_true", help="Додати вказівки до ініціалізованого проєкту")
+    group.add_argument("--rollback", action="store_true", help="Повернути попередні копії навички")
+    group.add_argument("--recover", action="store_true", help="Скасувати перервану зміну профілів")
+
+
+def _on_path(name, suffixes=None):
+    # Do not let a Windows current-directory shim or a relative PATH entry pick the agents.
+    if suffixes is None:
+        suffixes = (".exe", ".cmd", ".bat", ".com") if os.name == "nt" else ("",)
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        path = Path(folder.strip('"'))
+        if not path.is_absolute() or path.drive.startswith("\\\\") or path == Path.cwd():
+            continue
+        for suffix in suffixes:
+            candidate = path / (name + suffix)
+            if candidate.is_file() and os.access(candidate, os.X_OK):
+                return True
+    return False
+
+
+def _capabilities(embedded):
+    try:
+        import sqlite3
+    except (ImportError, OSError, RuntimeError):
+        sqlite = False
+    else:
+        try:
+            db = sqlite3.connect(":memory:")
+            try:
+                sqlite = db.execute("select 1").fetchone() == (1,)
+            finally:
+                db.close()
+        except (sqlite3.Error, OSError):
+            sqlite = False
+    try:
+        if os.name == "nt":
+            from msvcrt import locking as lock
+        else:
+            from fcntl import flock as lock
+    except ImportError:
+        lock = None
+    spawn = hasattr(os, "fork") or hasattr(os, "posix_spawn") or os.name == "nt"
+    return dict(python=sys.version_info >= (3, 9), sqlite=sqlite, locking=callable(lock),
+                subprocess=spawn and not embedded)
+
+
+def host():
+    env = os.environ
+    termux = bool(env.get("TERMUX_VERSION")) or "/com.termux/" in env.get("PREFIX", "")
+    android = sys.platform == "android" or hasattr(sys, "getandroidapilevel") or termux
+    system = "android" if android else {"win32": "windows", "darwin": "macos"}.get(
+        sys.platform, sys.platform
+    )
+    found = {}
+    for key, (names, hints, group, rules) in AGENTS.items():
+        cli = any(_on_path(name) for name in names)
+        session = any(bool(env.get(flag)) for flag in hints)
+        # Bare "orca" may be a GNOME screen reader or an unrelated Windows executable.
+        detected = session or cli
+        if key == "orca" and system != "macos":
+            detected = session or _on_path("orca-ide") or (
+                system == "windows" and _on_path("orca", (".cmd",))
+            )
+        found[key] = dict(cli=cli, session=session, detected=detected,
+                          target="~/" + TARGETS[group], rules=rules)
+    return dict(
+        platform=system, termux=termux, wsl=system == "linux" and bool(env.get("WSL_DISTRO_NAME")),
+        python=sys.version.split()[0], capabilities=_capabilities(android and not termux),
+        tools={name: _on_path(name) for name in ("git", "node", "java", "adb", "gradle", "xcodebuild")},
+        agents=found, detected=[key for key, entry in found.items() if entry["detected"]],
+    )
+
+
+def _rules(root, name):
+    path = safe(root, name)
+    if not path.exists():
+        return None
+    need(path.is_file() and path.stat().st_size <= 4 * 1024 * 1024, "Перевірте розмір файлу правил")
+    data = path.read_bytes()
+    need(b"\0" not in data, "Потрібні текстові правила UTF-8")
+    data.decode("utf-8-sig")
+    return data
+
+
+def _bind(root, selected, apply):
+    need(not flow.active(root), "Спочатку завершіть активну задачу")
+    ws.config(root)
+    primary = ws.binding(root)
+    contents = (_rules(root, primary) or b"").replace(b"\r\n", b"\n")
+    need(contents.count(ws.NOTICE.encode()) == 1, "Відновіть первинну прив’язку Loom Lite")
+    names = {primary if key == "codex" else AGENTS[key][3] for key in selected} - {None}
+    need(names, "Для правил проєкту виберіть провайдера сесії Orca")
+    existing = [child.name for child in root.iterdir()]
+    changes = {}
+    for name in sorted(names - {primary}):
+        need(not any(n.casefold() == name.casefold() and n != name for n in existing),
+             "Узгодьте регістр імен файлів правил")
+        before = _rules(root, name)
+        original = before or b""
+        block = (
+            "<!-- loom-lite:agent-start -->\n"
+            f"Для цього проєкту відкрий {primary} і виконай місцеві та вкладені правила. "
+            "Застосовуй довірену встановлену навичку loom-lite. Перед змінами перевір "
+            ".loom/project.json і запусти plan з установленого scripts/loom.py. "
+            "Дотримуйся суворіших перевірок проєкту. Окремо перевір дозволи на зовнішні дії.\n"
+            "<!-- loom-lite:agent-end -->"
+        ).encode()
+        normalized = original.replace(b"\r\n", b"\n")
+        if b"<!-- loom-lite:" in normalized:
+            need(normalized.count(b"<!-- loom-lite:") == 2 and block in normalized,
+                 "Перевірте наявний блок Loom Lite у " + name)
+            continue
+        nl = b"\r\n" if b"\r\n" in original else b"\n"
+        after = original + (nl * 2 if original else b"") + block.replace(b"\n", nl) + nl
+        changes[name] = (before, after)
+    if apply:
+        written = []
+        try:
+            for name, (before, after) in changes.items():
+                need(_rules(root, name) == before, "Правила змінилися під час запису")
+                ws.replace(root, name, after)
+                written.append(name)
+        except BaseException:
+            for name in reversed(written):
+                before, after = changes[name]
+                if _rules(root, name) == after:
+                    if before is None:
+                        safe(root, name).unlink()
+                    else:
+                        ws.replace(root, name, before)
+            raise
+    return dict(action="bind", primary=primary, selected=selected, rules=sorted(names),
+                changed=list(changes), applied=apply and bool(changes), next=["adapt", "plan"])
+
+
+def _source():
+    for folder, suffixes in (("scripts", (".py", ".js")), ("references", (".md",))):
+        for path in safe(ws.HOME, folder).iterdir():
+            if path.suffix.lower() in suffixes:
+                need(f"{folder}/{path.name}" in FILES, "Звірте склад довіреної версії Loom Lite")
+    files = {name: safe(ws.HOME, name).read_bytes() for name in sorted(FILES)}
+    signature = ws.digest({key: hashlib.sha256(data).hexdigest() for key, data in files.items()})
+    return files, signature
+
+
+def _valid_id(key):
+    return type(key) is str and bool(re.fullmatch("[0-9a-f]{64}", key))
+
+
+def _inspect(path, group):
+    """Validate the whole managed tree before moving it, including unexpected files."""
+    if not path.exists():
+        return None, None
+    error = "Чужа або змінена копія. Збережіть і перевірте локальні правки в " + group
+    stamp = safe(path, STAMP)
+    need(stamp.is_file() and stamp.stat().st_size < 2048, error)
+    record = ws.read(path, STAMP)
+    need(type(record) is dict and set(record) == {"group", "previous", "nonce", "package", "id"}
+         and record["group"] == group and _valid_id(record["package"])
+         and (record["previous"] is None or _valid_id(record["previous"]))
+         and type(record["nonce"]) is str and re.fullmatch("[0-9a-f]{32}", record["nonce"]), error)
+    identifier = record.pop("id")
+    need(identifier == ws.digest(record), error)
+    hashes = {}
+
+    def walk(folder):
+        for item in folder.iterdir():
+            name = item.relative_to(path).as_posix()
+            if name == STAMP:
+                continue
+            need(name in FILES or name in FOLDERS, error)
+            item = safe(path, name)
+            if name in FOLDERS:
+                need(item.is_dir(), error)
+                walk(item)
+            else:
+                need(item.is_file(), error)
+                hashes[name] = ws.checksum(item)
+
+    walk(path)
+    need("SKILL.md" in hashes and "scripts/loom.py" in hashes
+         and ws.digest(hashes) == record["package"], error)
+    return identifier, record
+
+
+def _move(src, dst, group, expected):
+    need(_inspect(src, group)[0] == expected and not dst.exists(),
+         "Копія змінилася під час встановлення")
+    src.rename(dst)
+
+
+def _recover(home, store, apply):
+    pending = safe(store, PENDING)
+    need(pending.is_file() and pending.stat().st_size < 4096, "Немає коректного журналу відновлення")
+    changes = ws.read(store, PENDING)
+    error = "Перевірте журнал і резервні копії перед відновленням"
+    need(type(changes) is dict and changes and set(changes) <= set(TARGETS), error)
+    steps = []
+    for group, pair in changes.items():
+        need(type(pair) is list and len(pair) == 2 and pair[0] != pair[1]
+             and all(key is None or _valid_id(key) for key in pair), error)
+        old, new = pair
+        target = safe(home, TARGETS[group])
+        current, _ = _inspect(target, group)
+        need(current in (old, new, None), error)
+        if current == old:
+            continue
+        if current:
+            stage = safe(store, new)
+            need(not stage.exists(), error)
+            steps.append((target, stage, group, new))
+        if old:
+            previous = safe(store, old)
+            need(_inspect(previous, group)[0] == old, error)
+            steps.append((previous, target, group, old))
+    if apply:
+        for step in steps:
+            _move(*step)
+        pending.unlink()
+    return dict(action="recover", groups=sorted(changes), applied=apply)
+
+
+def _install(home, store, selected, apply, rollback):
+    need(not safe(store, PENDING).exists(), "Перевірте незавершену операцію через agents --recover")
+    files, package = (None, None) if rollback else _source()
+    changes, destinations, stages = {}, {}, {}
+    for group in sorted({AGENTS[key][2] for key in selected}):
+        target = safe(home, TARGETS[group])
+        current, record = _inspect(target, group)
+        action = "current"
+        if rollback:
+            need(current, "Немає керованої копії для відкату в " + group)
+            new = record["previous"]
+            if new:
+                need(_inspect(safe(store, new), group)[0] == new, "Перевірте резервну копію")
+            action = "restore" if new else "deactivate"
+        elif record is None or record["package"] != package:
+            action = "update" if current else "install"
+            if apply:
+                stamp = dict(group=group, previous=current, nonce=uuid.uuid4().hex, package=package)
+                new = ws.digest(stamp)
+                stages[group] = dict(stamp, id=new)
+        if action != "current":
+            if current:
+                need(not safe(store, current).exists(), "Конфлікт резервних копій")
+            if apply:
+                changes[group] = [current, new]
+        destinations[group] = dict(path="~/" + TARGETS[group], action=action,
+                                   agents=[key for key in selected if AGENTS[key][2] == group])
+    if changes:
+        for group, stamp in stages.items():
+            safe(home, TARGETS[group]).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            stage = safe(store, stamp["id"])
+            stage.mkdir(mode=0o700)
+            for name, content in files.items():
+                path = safe(stage, name)
+                path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                with path.open("xb") as stream:
+                    stream.write(content)
+            ws.save(stage, STAMP, stamp)
+            need(_inspect(stage, group)[0] == stamp["id"], "Неповна копія")
+        ws.save(store, PENDING, changes)
+        try:
+            for group, (old, new) in changes.items():
+                target = safe(home, TARGETS[group])
+                if old:
+                    _move(target, safe(store, old), group, old)
+                if new:
+                    _move(safe(store, new), target, group, new)
+            safe(store, PENDING).unlink()
+        except BaseException:
+            _recover(home, store, True)
+            raise
+    return dict(action="rollback" if rollback else "install", selected=selected, package=package,
+                destinations=destinations, applied=bool(changes))
+
+
+def command(root, a):
+    status = host()
+    if a.command == "host":
+        return status
+    selected = sorted(set(a.agent or status["detected"]))
+    if a.bind:
+        with ws.lease(root) if a.apply else nullcontext():
+            return _bind(root, selected, a.apply)
+    if a.recover:
+        need(not a.agent, "Відновлення охоплює всі перервані зміни разом")
+    elif not selected:
+        need(not a.apply, "Виберіть агентів через --agent")
+        return dict(detected=[], agents=status["agents"], destinations={}, applied=False)
+    home = Path.home()
+    need(home.is_absolute() and not home.drive.startswith("\\\\") and home.is_dir()
+         and not ws.link(home.lstat()), "Перевірте локальний домашній каталог")
+    store = safe(home, STORE)
+    from journal import check_private
+    check_private(store, True, a.apply)
+    with ws.file_lock(safe(store, "install.lock")) if a.apply else nullcontext():
+        if a.recover:
+            return _recover(home, store, a.apply)
+        return dict(_install(home, store, selected, a.apply, a.rollback), detected=status["detected"])

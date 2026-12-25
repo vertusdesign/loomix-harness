@@ -38,7 +38,7 @@ LANG = {".swift":"Swift", ".m":"Objective-C", ".mm":"Objective-C++", ".py":"Pyth
         ".php":"PHP", ".kt":"Kotlin", ".rs":"Rust", ".go":"Go", ".cs":"C#", ".java":"Java",
         ".c":"C", ".cpp":"C++", ".ps1":"PowerShell", ".html":"HTML", ".css":"CSS",
         ".rb":"Ruby", ".dart":"Dart", ".sh":"Shell", ".jsx":"JavaScript"}
-RULES = {"agents.md","agents.override.md","claude.md","skill.md"}
+RULES = {"agents.md","agents.override.md","claude.md","claude.local.md","gemini.md","skill.md"}
 EXAMPLES = {"docs","archive","archives","examples","fixtures","samples","testdata","tests","test"}
 MARKERS = {"package.swift", "build.gradle.kts", "build.gradle", "package.json", "pyproject.toml",
            "go.mod", "cargo.toml", "project.pbxproj", "composer.json", "pubspec.yaml", "requirements.txt"}

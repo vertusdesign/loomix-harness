@@ -15,7 +15,7 @@ Write in the user's preferred language. Use the actual observed check. Use basis
 
 ## Storage and failure
 
-The helper uses `~/.codex/loom-lite/methods.sqlite3` under the local user profile, independent of the project and `CODEX_HOME`. The parent `~/.codex` must already exist. Reads of an empty notebook create nothing. Cards are shared across projects and stored locally without separate encryption. There is no upload or background collection. Use a trusted private local profile outside synced folders.
+New installations use `~/.loom-lite/methods.sqlite3` independent of the provider and project. An existing `~/.codex/loom-lite` notebook, including per-project off settings, stays in place. Two notebook directories cause a refusal. Verify the history and permissions before choosing which to retain. No automatic migration, merging or uploads. Reads of an empty notebook create nothing. Cards are shared across projects under a single user profile and stored locally without separate encryption. Use a trusted private local profile outside synced folders.
 
 On macOS and Linux the helper checks the owner and private permission bits. On Windows use a local volume with Windows ACLs. The helper creates a protected folder with inheritable full access only for the current user. It checks the owner SID and access list of the folder, database and SQLite side files. A private rollback file can remain after a write. Linked files or redirected storage can block access.
 

@@ -14,8 +14,8 @@ class Cases(unittest.TestCase):
         self.home=Path(temp.name).resolve()
         self.a=self.home/"first project"
         self.b=self.home/"other project"
-        self.db=self.home/'.codex/loom-lite/methods.sqlite3'
-        self.db.parent.parent.mkdir()
+        (self.home/'.codex').mkdir()
+        self.db=self.home/'.loom-lite/methods.sqlite3'
         for p in (self.a,self.b):
             p.mkdir()
             (p/'AGENTS.md').touch()
@@ -33,6 +33,18 @@ class Cases(unittest.TestCase):
         for topic in 'wff macos design release engineering plan handoff writing visual research acceptance bootstrap'.split():
             self.assertEqual(self.cli('pick '+topic)['untrusted_lessons'],[])
         self.assertFalse(self.db.parent.exists())
+    def test_neutral_home_and_legacy_off(self):
+        (self.home/'.codex').rmdir()
+        self.cli('save', note())
+        self.assertTrue(self.db.is_file())
+        self.cli('mode off')
+        (self.home/'.codex').mkdir()
+        self.db.parent.rename(self.home/'.codex'/'loom-lite')
+        self.assertEqual(self.cli('mode')['mode'],'off')
+        self.cli('save', note(2),code=3)
+        self.assertFalse(self.db.parent.exists())
+        self.db.parent.mkdir()
+        self.cli('save',note(2),code=2)
     def test_reuse(self):
         self.assertEqual(self.cli('save',note()),{'saved':1})
         self.assertEqual(self.cli('pick wff qa',root=self.b)['untrusted_lessons'][0],{'id':1,**note()})
@@ -86,6 +98,8 @@ class Cases(unittest.TestCase):
     @unittest.skipUnless(os.name=='nt','Windows directory junction')
     def test_junction_to_private_directory(self):
         self.cli('save',note())
+        self.db=self.home/'.codex/loom-lite/methods.sqlite3'
+        (self.home/'.loom-lite').rename(self.db.parent)
         self.db.parent.parent.rename(self.home/'target')
         command=Path(os.environ['SystemRoot'])/'System32/cmd.exe'
         subprocess.run([str(command),'/d','/c','mklink','/J','.codex','target'],

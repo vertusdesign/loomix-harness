@@ -7,6 +7,7 @@ from pathlib import PurePosixPath
 from workspace import (
     CACHE,
     LOCK,
+    checkout,
     config,
     digest,
     engine,
@@ -62,16 +63,25 @@ def active(root):
 
 
 def book(root, t):
+    if "relay" in t:
+        import relay
+        return relay.ledger(root, t)
     if safe(root, BOOK).exists():
         data = read(root, BOOK)
         need(data["id"] == t["id"], "Task ID changed. Restore original or use start")
+        need(data.get("tree", checkout(root)) == checkout(root), "Use relay take in this worktree")
         return data
     return dict(id=t["id"], history=[], issues={})
 
 
 def note(root, b, action):
     b["history"].append([datetime.now(timezone.utc).isoformat(), action])
-    save(root, BOOK, b)
+    b["tree"] = checkout(root)
+    if "relay" in b:
+        import relay
+        relay.update(root, b)
+    else:
+        save(root, BOOK, b)
 
 
 def start(root, a):
@@ -170,7 +180,7 @@ def packet(root):
 def facts(root, t, files, cfg):
     identifier(t["id"])
     need(
-        set(t)
+        set(t) - {"relay"}
         == {
             "id",
             "owner",
@@ -236,6 +246,8 @@ def facts(root, t, files, cfg):
             "agents.md",
             "agents.override.md",
             "claude.md",
+            "claude.local.md",
+            "gemini.md",
             "skill.md",
         }:
             sources[name] = files[name]
@@ -316,13 +328,17 @@ def scope(files):
     return {k: v for k, v in files.items() if not k.startswith(".loom/")}
 
 
+def plan_stamp(e, t, baseline):
+    return digest([e, {k:v for k,v in t.items() if k != "relay"}, baseline])
+
+
 def revision(root, t, b, files, cfg):
     e, ids, protected = facts(root, t, files, cfg)
     need(e == b.get("E1"), "STALE E1. Recheck facts")
     if t["recipient"]:
         need(b.get("I1") == digest([e, packet(root)]), "Local I1 required")
     workplan(t, ids, protected)
-    need(b.get("W1") == digest([e, t, b["baseline"]]), "STALE W1. Recheck scope")
+    need(b.get("W1") == plan_stamp(e, t, b["baseline"]), "STALE W1. Recheck scope")
     latest = scope(files)
     revised = {k for k in b["documents"] if k in protected}
     changed = {
@@ -364,6 +380,9 @@ def attach(root, p, files, cfg):
     t = read(root, TASK)
     b = book(root, t)
     changed = revision(root, t, b, files, cfg)
+    if "relay" in t:
+        import relay
+        relay.check_plan(root, t)
     need(not b.get("pause"), "Paused. Resolve the cause and resume")
     info = dict(
         id=t["id"],
@@ -389,7 +408,7 @@ def attach(root, p, files, cfg):
             p["missing"].append("TWO_PASS checkpoint and presentation change")
         else:
             need(
-                guard(files, t, cfg) == base["guard"],
+                base.get("tree") == checkout(root) and guard(files, t, cfg) == base["guard"],
                 "TWO_PASS changed tests or non-presentation inputs",
             )
             info["behavior"] = base
@@ -419,6 +438,9 @@ def command(root, a):
             need(read(root, path) == data, "Archive exists")
         else:
             save(root, path, data)
+        if "relay" in t:
+            import relay
+            relay.close(root, t, a.reason)
         safe(root, BOOK).unlink(missing_ok=True)
         safe(root, TASK).unlink()
         return {"archived": t["id"]}
@@ -462,10 +484,13 @@ def command(root, a):
                 "Check E1/I1 first",
             )
             workplan(t, ids, protected)
+            if "relay" in t:
+                import relay
+                relay.check_plan(root, t)
             if not b.get("started"):
                 need(scope(files) == b["baseline"], "Reconcile early changes before first W1")
             b["started"] = True
-            value = digest([e, t, b["baseline"]])
+            value = plan_stamp(e, t, b["baseline"])
             if value == b.get("W1"):
                 return {"W1": value}
             b["W1"] = value
@@ -615,6 +640,7 @@ def checkpoint(root, p, cfg, candidate):
     validate(obj["record"], p, cfg)
     r = obj["record"]
     b["behavior"] = dict(
+        tree=checkout(root),
         w1=b["W1"],
         source=digest(scope(inventory(root))),
         guard=guard(inventory(root), t, cfg),
@@ -654,6 +680,9 @@ def approvals(root, p, obj, command, candidate, reviewer, finding, role):
             "Check review role, status and candidate",
         )
         reviews[role] = dict(reviewer=reviewer, finding=finding, record=digest(obj["record"]))
+    if "relay" in t:
+        import relay
+        relay.check_reviews(root, t, reviews, role if command == "review" else None)
     used = {w["worker"].casefold() for w in t["packages"]}
     if t["mode"] != "MICRO":
         used.update(author(u) for u in t["plans"] + [t["technical"]])

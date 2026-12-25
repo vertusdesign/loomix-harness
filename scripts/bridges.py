@@ -3,7 +3,7 @@
 from urllib.parse import urlsplit
 
 from flow import PHASES, identifier, string
-from workspace import CACHE, digest, need, parse, read, safe
+from workspace import CACHE, checkout, digest, need, parse, read, safe
 
 MANIFEST = ".loom/design.json"
 MAX_INPUT = 8 * 1024 * 1024
@@ -238,7 +238,7 @@ def observe(root, a):
             root,
             CACHE + "observation.json",
             dict(
-                files=digest(files),
+                files=digest([checkout(root), files]),
                 evidence=digest(result),
                 observer=a.observer,
                 environment=a.environment,
@@ -253,7 +253,7 @@ def confirmed(root, files, t, level):
     need(safe(root, name).is_file(), "Verify observations then use design --record")
     proof = read(root, name)
     need(
-        proof["files"] == digest(files)
+        proof["files"] == digest([checkout(root), files])
         and proof["evidence"] == digest(result)
         and string(proof["observer"])
         and string(proof["environment"]),

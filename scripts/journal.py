@@ -14,9 +14,10 @@ TOPICS = "wff macos release design visual research writing engineering plan hand
 TAGS = TOPICS + "qa localization performance evidence privacy web desktop mobile backend automation data windows linux".split()
 MODES = ("auto", "read", "off")
 METHODS = Path(__file__).resolve().parents[1] / "references"
-# Fixed user location independent of the current project.
-HOME = Path.home() / ".codex"
-DATA = HOME / "loom-lite"
+# Preserve an existing 1.x–3.0 notebook in place. Never merge or copy histories.
+HOME = Path.home()
+LEGACY = HOME / ".codex" / "loom-lite"
+DATA = HOME / ".loom-lite"
 DB = DATA / "methods.sqlite3"
 REJECT = re.compile(
     r"(?i)(?:[/\\@<>{}`$=]|https?:|www\.|\b[\w-]+\.[\w-]+\b|\d{4,}|"
@@ -156,6 +157,18 @@ def check_private(path, directory, create=False):
 
 
 def connect(write):
+    global HOME, DATA, DB
+    home = Path.home()
+    _metadata(home)
+    # Existing profiles take precedence, including disabled projects and unsafe
+    # legacy storage. A failed check must never silently reset memory to auto.
+    if _metadata(home / ".codex") and _metadata(LEGACY):
+        HOME, DATA = home / ".codex", LEGACY
+        if _metadata(home / ".loom-lite"):
+            raise ValueError("ambiguous notebook")
+    else:
+        HOME, DATA = home, home / ".loom-lite"
+    DB = DATA / "methods.sqlite3"
     _metadata(HOME)
     if not check_private(DATA, True, write):
         return None
