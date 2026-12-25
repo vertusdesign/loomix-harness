@@ -22,8 +22,20 @@ for attempt in {1..40}; do
   if "$cli" status --json >/dev/null 2>&1; then break; fi
   sleep 1
 done
-"$cli" status --json >/dev/null
-"$cli" repo add --path "$work/project" --json >/dev/null
+echo "Checking the isolated runtime"
+"$cli" status --json >status.json
+echo "Registering temporary checkout"
+if ! "$cli" repo add --path "$work/project" --json >repo.json; then
+  python3 - <<'PY'
+import json,re
+packet=json.load(open("repo.json"))
+err=packet.get("error", {})
+print("Orca error", re.sub("[^a-zA-Z0-9_-]", "", str(err.get("code","unknown")))[:60])
+print("Category", [k for k in ["trust","desktop","permission","not running","confirm","already","invalid","path","timeout","unavailable","default branch","git","connection","add","local"] if k in str(err).lower()])
+PY
+  exit 1
+fi
 for tree in project second; do
+  echo "Checking $tree"
   python3 -I -B "$kit" --root "$work/$tree" orca probe --bin "$cli"
 done

@@ -146,13 +146,19 @@ def _bind(root, selected, apply):
     ws.config(root)
     primary = ws.binding(root)
     contents = (_rules(root, primary) or b"").replace(b"\r\n", b"\n")
-    need(contents.count(ws.NOTICE.encode()) == 1, "Відновіть первинну прив’язку Loom Lite")
+    need(contents.count(b"<!-- loom-lite:") == 2 and ws.NOTICE.encode() in contents,
+         "Відновіть первинну прив’язку Loom Lite")
     names = {primary if key == "codex" else AGENTS[key][3] for key in selected} - {None}
     need(names, "Для правил проєкту виберіть провайдера сесії Orca")
-    existing = [child.name for child in root.iterdir()]
+    if ("CLAUDE.md" in names and not safe(root, "CLAUDE.md").exists()
+            and safe(root, ".claude/CLAUDE.md").is_file()):
+        names.remove("CLAUDE.md")
+        names.add(".claude/CLAUDE.md")
     changes = {}
     for name in sorted(names - {primary}):
-        need(not any(n.casefold() == name.casefold() and n != name for n in existing),
+        path = safe(root, name)
+        need(not any(child.name.casefold() == path.name.casefold() and child.name != path.name
+                     for child in path.parent.iterdir()),
              "Узгодьте регістр імен файлів правил")
         before = _rules(root, name)
         original = before or b""
@@ -193,12 +199,17 @@ def _bind(root, selected, apply):
 
 
 def _source():
+    managed = safe(ws.HOME, STAMP).exists()
+    if managed:
+        _, record = _inspect(ws.HOME, None)
     for folder, suffixes in (("scripts", (".py", ".js")), ("references", (".md",))):
         for path in safe(ws.HOME, folder).iterdir():
             if path.suffix.lower() in suffixes:
                 need(f"{folder}/{path.name}" in FILES, "Звірте склад довіреної версії Loom Lite")
     files = {name: safe(ws.HOME, name).read_bytes() for name in sorted(FILES)}
     signature = ws.digest({key: hashlib.sha256(data).hexdigest() for key, data in files.items()})
+    if managed:
+        need(record["package"] == signature, "Джерело змінилося під час підготовки")
     return files, signature
 
 
@@ -210,12 +221,13 @@ def _inspect(path, group):
     """Validate the whole managed tree before moving it, including unexpected files."""
     if not path.exists():
         return None, None
-    error = "Чужа або змінена копія. Збережіть і перевірте локальні правки в " + group
+    error = "Чужа або змінена копія. Збережіть і перевірте локальні правки в " + (group or "джерелі")
     stamp = safe(path, STAMP)
     need(stamp.is_file() and stamp.stat().st_size < 2048, error)
     record = ws.read(path, STAMP)
     need(type(record) is dict and set(record) == {"group", "previous", "nonce", "package", "id"}
-         and record["group"] == group and _valid_id(record["package"])
+         and record["group"] in TARGETS and (group is None or record["group"] == group)
+         and _valid_id(record["package"])
          and (record["previous"] is None or _valid_id(record["previous"]))
          and type(record["nonce"]) is str and re.fullmatch("[0-9a-f]{32}", record["nonce"]), error)
     identifier = record.pop("id")
