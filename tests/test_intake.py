@@ -129,6 +129,7 @@ class IntakeTests(unittest.TestCase):
 
     def test_archive_namespace(self):
         for items in (
+            ("pack/SKILL.md", "pack/.GiT/config"),
             ("../SENSITIVE",),
             ("/x",),
             ("D:/x",),
@@ -178,3 +179,17 @@ class IntakeTests(unittest.TestCase):
             self.check(expected=2)
         (self.sample / ".git").mkdir()
         self.check(expected=2)
+        (self.sample / ".git/SKILL.md").write_bytes(b"title")
+        self.check("проба/.git", 2)
+
+    def test_argument_parser_hides_input(self):
+        for command, extra in [("intake", ["pack.zip"]), ("prose", ["draft"]), ("presence", [])]:
+            err = io.StringIO()
+            with (
+                patch.object(sys, "argv", ["loom", command, *extra, "--SENSITIVE"]),
+                contextlib.redirect_stderr(err),
+                self.assertRaises(SystemExit) as result,
+            ):
+                loom.main()
+            self.assertEqual(result.exception.code, 2)
+            self.assertNotIn("SENSITIVE", err.getvalue())

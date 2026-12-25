@@ -27,6 +27,7 @@ def _parts(name):
     for s in parts:
         need(
             s
+            and s.casefold() != ".git"
             and s[-1] not in " ."
             and not re.search(r'[<>:"\\|?*\x00-\x1f]', s)
             and not re.match(
@@ -79,7 +80,6 @@ def _tree(root, source):
         with os.scandir(folder) as entries:
             for f in entries:
                 name = (folder / f.name).relative_to(source).as_posix()
-                need(f.name.casefold() != ".git", BAD)
                 info = safe(source, name).lstat()
                 directory = stat.S_ISDIR(info.st_mode)
                 limits.add(name, directory, 0 if directory else info.st_size)

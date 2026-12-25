@@ -41,7 +41,12 @@ def register(sub):
 
 def address(value, base=""):
     """Conservative comparison key. Never request, resolve DNS or print a URL."""
-    if not value or len(value) > 4096 or re.search(r"[\s\x00-\x1f\x7f\\]", value):
+    if (
+        not value
+        or value.startswith("///")
+        or len(value) > 4096
+        or re.search(r"[\s\x00-\x1f\x7f\\]", value)
+    ):
         return None
     try:
         if base and re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", value) and not urlsplit(value).netloc:
@@ -107,10 +112,8 @@ class Snapshot(HTMLParser):
                     or name.endswith("bot")
                     or name in ("googlebot-news", "googlebot-image")
                 ):
-                    self.restricted |= bool(
-                        {"none", "noindex", "nofollow", "nosnippet"}
-                        & set(re.split(r"[,\s]+", value.lower()))
-                    )
+                    directives = set(re.split(r"[,\s]+", value.lower()))
+                    self.restricted |= bool(directives - {"", "all", "index", "follow"})
             elif (
                 tag == "script"
                 and a.get("type", "").lower().split(";")[0].strip() == "application/ld+json"
@@ -232,7 +235,9 @@ def command(root, a):
         if key and key[:3] == target[:3]:
             base = urljoin(a.url, page.bases[0])
             base_ok = len(base) <= 4096
-    links = (address(href, base) for href in page.links)
+    # A fragment can identify a section on a different page. It is not part
+    # of that page's retrieval address. Keep canonical comparison strict.
+    links = (address(href.partition("#")[0], base) for href in page.links)
     checks = {
         "title": page.titles == 1,
         "language": page.lang,

@@ -163,8 +163,15 @@ def execute(a):
     )
 
 
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        if any(arg in LOCAL for arg in sys.argv[1:]):
+            message = "Перевірте аргументи локальної команди. Довідка доступна через --help."
+        super().error(message)
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = Parser(description=__doc__)
     parser.add_argument("--version", action="version", version=VERSION)
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--session", help="Current writer / reviewer session in shared mode")

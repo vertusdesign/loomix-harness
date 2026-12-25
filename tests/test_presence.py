@@ -105,13 +105,33 @@ class Presence(unittest.TestCase):
         for html, robots in (
             (HEAD + '<meta name="robots" content="index,NOFOLLOW">' + BODY, None),
             (HEAD + '<meta name="googlebot" content="noindex">' + BODY, None),
+            (HEAD + '<meta name="robots" content="noimageindex">' + BODY, None),
+            (HEAD + '<meta name="robots" content="max-snippet:0">' + BODY, None),
+            (HEAD + '<meta name="googlebot-news" content="unavailable_after: 2026">' + BODY, None),
             (PAGE, "User-agent: *\nDisallow: /PRIVATE"),
         ):
             result = self.run_check(html, robots=robots)
             self.assertTrue(result["review_privacy"])
             self.assertTrue(result["attention"])
 
+    def test_ambiguous_remote(self):
+        for bad in ("///other.org/", "////other.org/"):
+            self.assertFalse(
+                self.run_check(PAGE.replace("../more/", bad))["checks"]["internal_link"]
+            )
+
     def test_visibility_and_metadata(self):
+        self.assertFalse(
+            self.run_check(HEAD + '<meta name="robots" content="index, FOLLOW">' + BODY)[
+                "review_privacy"
+            ]
+        )
+        self.assertTrue(
+            self.run_check(PAGE.replace("../more/", "/about#team"))["checks"]["internal_link"]
+        )
+        self.assertFalse(
+            self.run_check(PAGE.replace("../more/", "/guide/#team"))["checks"]["internal_link"]
+        )
         for wrapper in (
             "script",
             "style",

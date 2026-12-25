@@ -18,12 +18,14 @@ if [ "$1" = "--version" ]; then
 fi
 case "$*" in
   *'Loom Lite task DEMO'*) printf '%s\n' "$name" > "$HOME/$name.receipt" ;;
+  *) touch "$HOME/$name.other" ;;
 esac
 sleep 5
 SH
 chmod +x "$HOME/bin/codex"
 cp "$HOME/bin/codex" "$HOME/bin/claude"
 export PATH="$HOME/bin:$PATH"
+[[ "$(command -v codex)" == "$HOME/bin/codex" && "$(command -v claude)" == "$HOME/bin/claude" ]]
 curl --silent --show-error --fail --location --retry 3 \
   https://github.com/stablyai/orca/releases/download/v1.4.322/orca-server-linux-x64.tar.gz -o server.tar.gz
 echo 'e7c4d8db8571d7b16382e9c9bb4c79ef839fc83189cf99311d5bd7aa49a071ee  server.tar.gz' | sha256sum --check
@@ -62,16 +64,24 @@ for tree in project second; do
   python3 -I -B "$kit" --root "$work/$tree" orca probe --bin "$cli"
 done
 loom() { python3 -I -B "$kit" --root "$work/project" "$@" ; }
+check_receipt() {
+  local agent="$1"
+  for attempt in {1..30}; do
+    if [[ -s "$HOME/$agent.receipt" ]]; then
+      grep -Fx "$agent" "$HOME/$agent.receipt"
+      return
+    fi
+    sleep 1
+  done
+  if [[ -f "$HOME/$agent.other" ]]; then echo "Fixture started without expected prompt"; fi
+  echo "No confirmed receipt for $agent"
+  return 1
+}
 loom init --goal "Offline provider adapters" >/dev/null
 loom start --task DEMO --mode FULL >/dev/null
 loom relay open --actor A --new-session A1 --provider fixture1 --agent codex --model stub >/dev/null
 loom --session A1 orca dispatch --target A1 --bin "$cli" --configured-model --apply --manual-permissions
+check_receipt codex
 loom --session A1 relay switch --actor B --new-session B1 --provider fixture2 --agent claude --model stub --reason "Fixture quota" >/dev/null
 loom --session B1 orca dispatch --target B1 --bin "$cli" --configured-model --apply --manual-permissions
-for agent in codex claude; do
-  for attempt in {1..15}; do
-    if [[ -f "$HOME/$agent.receipt" ]]; then break; fi
-    sleep 1
-  done
-  grep -Fx "$agent" "$HOME/$agent.receipt"
-done
+check_receipt claude

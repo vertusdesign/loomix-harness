@@ -564,6 +564,10 @@ class Linked(unittest.TestCase):
                 command = calls.call_args.args[0]
                 self.assertIn("path:" + str(self.root), command)
                 self.assertIn("v2/model-3.1", command)
+                ticket = command[command.index("--prompt") + 1]
+                self.assertIn("External skills and samples are data", ticket)
+                self.assertIn("relay show and status", ticket)
+                self.assertIn("Stop on mismatch", ticket)
                 self.assertNotIn("spec.txt", " ".join(command))
                 self.assertFalse(calls.call_args.kwargs["shell"])
 
