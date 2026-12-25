@@ -560,10 +560,39 @@ class Linked(unittest.TestCase):
                 self.assertIn("v2/model-3.1", command)
                 self.assertNotIn("spec.txt", " ".join(command))
                 self.assertFalse(calls.call_args.kwargs["shell"])
-        with patch.object(
-            orca, "invoke", return_value={"worktree": {"path": str(self.root.parent), "id": "x"}}
-        ):
-            self.cli("orca", "probe", "--bin", sys.executable, fail=True)
+
+    def test_orca_rejects_neighbour_even_with_installed_agent(self):
+        replies = [
+            {"worktree": {"path": str(self.root.parent), "id": "x"}},
+            {"agents": [{"id": "codex"}]},
+        ]
+        with patch.object(orca, "invoke", side_effect=replies) as calls:
+            err = self.cli("orca", "probe", "--bin", sys.executable, fail=True)
+            self.assertIn("Orca worktree mismatch", err)
+            self.assertEqual(calls.call_count, 1)
+
+    def test_orca_launch_receipt_from_another_tree_remains_unknown(self):
+        self.begin()
+        replies = [
+            {"worktree": {"path": str(self.root), "id": "selected"}},
+            {"agents": [{"id": "codex"}]},
+            {"worktreeId": "neighbour", "outcome": {"kind": "structured", "handle": "h"}},
+        ]
+        args = [
+            "orca",
+            "dispatch",
+            "--target",
+            "maker",
+            "--bin",
+            sys.executable,
+            "--manual-permissions",
+            "--apply",
+        ]
+        with patch.object(orca, "invoke", side_effect=replies) as calls:
+            self.assertIn("Launch UNKNOWN", self.do(*args, fail=True))
+            self.assertIn("UNKNOWN", self.do(*args, fail=True))
+            self.assertEqual(calls.call_count, 3)
+        self.assertEqual(self.cli("status")["next"], "orca reconcile")
 
 
 if __name__ == "__main__":
