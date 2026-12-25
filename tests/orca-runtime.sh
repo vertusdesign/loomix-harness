@@ -19,11 +19,16 @@ git -C project worktree add -q -b second "$work/second"
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 for attempt in {1..40}; do
-  if "$cli" status --json >/dev/null 2>&1; then break; fi
+  if "$cli" repo list --json >/dev/null 2>&1; then break; fi
+  if ! kill -0 "$pid" 2>/dev/null; then
+    echo "Runtime exited"
+    grep -Eio 'E[A-Z]{3,12}|invalid argument|not supported|pairing address|permission denied|missing dependency|bind address|unknown option' server.log | sort -u | head -20
+    exit 1
+  fi
   sleep 1
 done
 echo "Checking the isolated runtime"
-"$cli" status --json >status.json
+"$cli" repo list --json >/dev/null
 echo "Registering temporary checkout"
 if ! "$cli" repo add --path "$work/project" --json >repo.json; then
   python3 - <<'PY'
