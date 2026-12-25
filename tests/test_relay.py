@@ -1,8 +1,8 @@
 """Real linked worktrees, offline providers, fresh CLI invocations and simulated failures."""
+
 import contextlib
 import io
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import flow
 import loom
 import orca
@@ -20,8 +20,18 @@ import workspace as ws
 
 
 def who(actor="maker", provider="v1", session=None):
-    return ["--actor", actor, "--new-session", session or actor, "--agent", "codex",
-            "--provider", provider, "--model", provider+"/model-3.1"]
+    return [
+        "--actor",
+        actor,
+        "--new-session",
+        session or actor,
+        "--agent",
+        "codex",
+        "--provider",
+        provider,
+        "--model",
+        provider + "/model-3.1",
+    ]
 
 
 class Linked(unittest.TestCase):
@@ -29,239 +39,476 @@ class Linked(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         base = Path(tmp.name).resolve()
-        self.root, self.b = base/"збірка one", base/"linked"
+        self.root, self.b = base / "збірка one", base / "linked"
         self.root.mkdir()
-        self.git("init","-q")
+        self.git("init", "-q")
         self.write("spec.txt", "Return one")
         self.write("app.py", "def unit():return 0")
-        self.write("tests/test_unit.py",
-            "import unittest, app\nclass Unit(unittest.TestCase):\n def test_value(self): self.assertEqual(app.unit(),1)\n")
-        self.cli("init","--goal","return one")
-        self.cli("start","--task","T1","--mode","FULL")
+        self.write(
+            "tests/test_unit.py",
+            "import unittest, app\nclass Unit(unittest.TestCase):\n def test_value(self): self.assertEqual(app.unit(),1)\n",
+        )
+        self.cli("init", "--goal", "return one")
+        self.cli("start", "--task", "T1", "--mode", "FULL")
         t = ws.read(self.root, flow.TASK)
-        def author(k,v):
-            return dict(actor=k, session=k, provider=v, summary="Check "+k)
-        t.update(owner="owner", packages=[dict(worker="maker",paths=["app.py"],components=["core"])],
-                 plans=[author("first","v1"),author("second","v2")],technical=author("third","v1"),
-                 decisions={"R-1":"add one"}, requirements=[dict(id="R-1",source="spec.txt",
-                 text="one",expect="exactly one",check="unit")])
+
+        def author(k, v):
+            return dict(actor=k, session=k, provider=v, summary="Check " + k)
+
+        t.update(
+            owner="owner",
+            packages=[dict(worker="maker", paths=["app.py"], components=["core"])],
+            plans=[author("first", "v1"), author("second", "v2")],
+            technical=author("third", "v1"),
+            decisions={"R-1": "add one"},
+            requirements=[
+                dict(id="R-1", source="spec.txt", text="one", expect="exactly one", check="unit")
+            ],
+        )
         ws.save(self.root, flow.TASK, t)
         self.session = "maker"
 
     def write(self, name, text):
-        f = self.root/name
+        f = self.root / name
         f.parent.mkdir(exist_ok=True, parents=True)
         f.write_bytes(text.encode("utf8"))
 
     def git(self, *args):
-        subprocess.run(["git","-c","user.name=fixture","-c","user.email=local@example.invalid",
-                        "-c","core.autocrlf=false","-c","commit.gpgsign=false",*args],
-                       cwd=self.root, capture_output=True,check=True)
+        subprocess.run(
+            [
+                "git",
+                "-c",
+                "user.name=fixture",
+                "-c",
+                "user.email=local@example.invalid",
+                "-c",
+                "core.autocrlf=false",
+                "-c",
+                "commit.gpgsign=false",
+                *args,
+            ],
+            cwd=self.root,
+            capture_output=True,
+            check=True,
+        )
 
-    def cli(self,*args,fail=False,root=None,session=None):
-        argv=["loom","--root",str(root or self.root)]
+    def cli(self, *args, fail=False, root=None, session=None):
+        argv = ["loom", "--root", str(root or self.root)]
         if session is not None:
-            argv+=["--session",session]
-        with patch.object(sys,"argv",[*argv,*map(str,args)]), \
-                contextlib.redirect_stdout(io.StringIO()) as out, \
-                contextlib.redirect_stderr(io.StringIO()) as err:
-            rc=loom.main()
-        self.assertEqual(rc, 2 if fail else 0,(args,err.getvalue(),out.getvalue()[:80]))
+            argv += ["--session", session]
+        with (
+            patch.object(sys, "argv", [*argv, *map(str, args)]),
+            contextlib.redirect_stdout(io.StringIO()) as out,
+            contextlib.redirect_stderr(io.StringIO()) as err,
+        ):
+            rc = loom.main()
+        self.assertEqual(rc, 2 if fail else 0, (args, err.getvalue(), out.getvalue()[:80]))
         return err.getvalue() if fail else json.loads(out.getvalue())
 
-    def do(self,*args,**kwargs):
-        return self.cli(*args,session=self.session,**kwargs)
+    def do(self, *args, **kwargs):
+        return self.cli(*args, session=self.session, **kwargs)
 
-    def assign(self, actor, role, provider="v1",**opts):
-        return self.do("relay","assign","--role",role,*who(actor,provider),**opts)
+    def assign(self, actor, role, provider="v1", **opts):
+        return self.do("relay", "assign", "--role", role, *who(actor, provider), **opts)
 
     def begin(self):
-        self.cli("relay","open",*who(),"--diverse")
+        self.cli("relay", "open", *who(), "--diverse")
         self.do("e1")
-        self.do("w1",fail=True)
-        self.assign("first","planner")
-        self.assign("second","planner","v2")
-        self.assign("third","advisor")
+        self.do("w1", fail=True)
+        self.assign("first", "planner")
+        self.assign("second", "planner", "v2")
+        self.assign("third", "advisor")
         self.do("w1")
         self.write("app.py", "def unit():return 1")
 
     def link(self):
-        self.git("add","-A")
-        self.git("commit","-qm","fixture")
-        self.git("worktree","add","-q","--detach",str(self.b),"HEAD")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "fixture")
+        self.git("worktree", "add", "-q", "--detach", str(self.b), "HEAD")
 
     def concern(self):
-        self.do("raise-issue","--issue","I1","--requirement","R-1","--severity","major",
-                "--reason","zero not specified")
+        self.do(
+            "raise-issue",
+            "--issue",
+            "I1",
+            "--requirement",
+            "R-1",
+            "--severity",
+            "major",
+            "--reason",
+            "zero not specified",
+        )
 
     def offer(self):
-        return self.do("relay","offer","--reason","quota")["revision"]
+        return self.do("relay", "offer", "--reason", "quota")["revision"]
 
-    def take(self,version,**opts):
-        return self.cli("relay","take","--task","T1","--revision",version,"--reason","provider switch",
-                        *who("other","v2"),root=self.b,**opts)
+    def take(self, version, **opts):
+        return self.cli(
+            "relay",
+            "take",
+            "--task",
+            "T1",
+            "--revision",
+            version,
+            "--reason",
+            "provider switch",
+            *who("other", "v2"),
+            root=self.b,
+            **opts,
+        )
 
     def test_open_issue_pause_and_transfer(self):
         self.begin()
         self.concern()
-        self.do("pause","--reason","operator decision")
+        self.do("pause", "--reason", "operator decision")
         self.link()
-        self.cli("status",root=self.b,fail=True)
-        self.cli("relay","take","--task","T1","--revision",1,"--reason","x",
-                 *who("other"),root=self.b,fail=True)
-        v=self.offer()
-        self.do("resume","--reason","stale",fail=True)
-        self.assertEqual(self.cli("relay","show",root=self.b)["issues"]["I1"]["status"],"open")
-        self.take(v-1,fail=True)
-        saved=(self.b/"app.py").read_bytes()
-        (self.b/"app.py").write_bytes(b"# wrong")
-        self.take(v,fail=True)
-        (self.b/"app.py").write_bytes(saved)
+        self.cli("status", root=self.b, fail=True)
+        self.cli(
+            "relay",
+            "take",
+            "--task",
+            "T1",
+            "--revision",
+            1,
+            "--reason",
+            "x",
+            *who("other"),
+            root=self.b,
+            fail=True,
+        )
+        v = self.offer()
+        self.do("resume", "--reason", "stale", fail=True)
+        self.assertEqual(self.cli("relay", "show", root=self.b)["issues"]["I1"]["status"], "open")
+        self.take(v - 1, fail=True)
+        saved = (self.b / "app.py").read_bytes()
+        (self.b / "app.py").write_bytes(b"# wrong")
+        self.take(v, fail=True)
+        (self.b / "app.py").write_bytes(saved)
         self.take(v)
-        self.take(v,fail=True)
-        self.cli("status",fail=True)
-        self.do("relay","cancel","--revision",v,"--reason","late",fail=True)
-        a=self.root
-        self.root=self.b
-        self.session="other"
-        self.assertEqual(self.cli("status")["reason"],"operator decision")
-        self.cli("resume","--reason","wrong",session="maker",fail=True)
-        self.do("resume","--reason","reviewed decision")
-        self.assertEqual(self.cli("status")["next"],"e1")
+        self.take(v, fail=True)
+        self.cli("status", fail=True)
+        self.do("relay", "cancel", "--revision", v, "--reason", "late", fail=True)
+        a = self.root
+        self.root = self.b
+        self.session = "other"
+        self.assertEqual(self.cli("status")["reason"], "operator decision")
+        self.cli("resume", "--reason", "wrong", session="maker", fail=True)
+        self.do("resume", "--reason", "reviewed decision")
+        self.assertEqual(self.cli("status")["next"], "e1")
         self.do("e1")
         self.do("w1")
         self.assertIn("open findings", self.cli("plan")["missing"])
-        self.do("resolve","--issue","I1","--reason","no fix",fail=True)
-        self.write("app.py","def unit():return +1")
-        self.do("resolve","--issue","I1","--reason","fixed")
-        self.assertNotIn("open findings",self.cli("plan")["missing"])
-        self.write("app.py",saved.decode())
-        self.assertEqual(self.cli("status")["issues"]["I1"]["status"],"open")
-        s=self.cli("relay","show")
-        self.cli("relay","detach","--revision",s["revision"],"--reason","retired",root=a)
-        self.assertFalse((a/flow.TASK).exists())
+        self.do("resolve", "--issue", "I1", "--reason", "no fix", fail=True)
+        self.write("app.py", "def unit():return +1")
+        self.do("resolve", "--issue", "I1", "--reason", "fixed")
+        self.assertNotIn("open findings", self.cli("plan")["missing"])
+        self.write("app.py", saved.decode())
+        self.assertEqual(self.cli("status")["issues"]["I1"]["status"], "open")
+        s = self.cli("relay", "show")
+        self.cli("relay", "detach", "--revision", s["revision"], "--reason", "retired", root=a)
+        self.assertFalse((a / flow.TASK).exists())
 
     def test_cancel_recovery_and_replay(self):
         self.begin()
         self.link()
-        v=self.offer()
-        self.do("relay","cancel","--revision",v,"--reason","stay")
-        self.take(v,fail=True)
-        self.assertEqual(self.cli("status")["next"],"qualify")
-        v=self.offer()
+        v = self.offer()
+        self.do("relay", "cancel", "--revision", v, "--reason", "stay")
+        self.take(v, fail=True)
+        self.assertEqual(self.cli("status")["next"], "qualify")
+        v = self.offer()
         with patch.object(relay, "attach", side_effect=OSError):
-            self.take(v,fail=True)
-        self.assertTrue(self.cli("relay","show",root=self.b)["here"])
-        self.cli("relay","repair","--task","T1",session="other",root=self.b)
-        self.assertEqual(self.cli("status",root=self.b)["next"],"e1")
-        self.cli("status",fail=True)
+            self.take(v, fail=True)
+        self.assertTrue(self.cli("relay", "show", root=self.b)["here"])
+        self.cli("relay", "repair", "--task", "T1", session="other", root=self.b)
+        self.assertEqual(self.cli("status", root=self.b)["next"], "e1")
+        self.cli("status", fail=True)
 
     def test_separation_and_seal(self):
         self.begin()
-        key=self.cli("plan")["candidate"]
-        self.do("qualify","--trust",key)
-        self.assign("maker","product",fail=True)
-        self.assign("first","technical",fail=True)
-        self.do("relay","assign","--role","product",*who("alias",session="THIRD"),fail=True)
-        self.assign("p","product")
-        self.assign("q","technical","v2")
-        def review(actor,role,session,fail=False):
-            return self.cli("review","--role",role,"--reviewer",actor,"--candidate",key,
-                            "--finding","independent counterexample",session=session,fail=fail)
-        review("p","product","maker",True)
-        review("p","product","p")
-        review("q","technical","q")
+        key = self.cli("plan")["candidate"]
+        self.do("qualify", "--trust", key)
+        self.assign("maker", "product", fail=True)
+        self.assign("first", "technical", fail=True)
+        self.do("relay", "assign", "--role", "product", *who("alias", session="THIRD"), fail=True)
+        self.assign("p", "product")
+        self.assign("q", "technical", "v2")
+
+        def review(actor, role, session, fail=False):
+            return self.cli(
+                "review",
+                "--role",
+                role,
+                "--reviewer",
+                actor,
+                "--candidate",
+                key,
+                "--finding",
+                "independent counterexample",
+                session=session,
+                fail=fail,
+            )
+
+        review("p", "product", "maker", True)
+        review("p", "product", "p")
+        review("q", "technical", "q")
         self.do("seal")
-        self.assertEqual(self.cli("verify")["review"]["technical"]["identity"]["provider"],"v2")
-        self.do("relay","switch",*who("workerB","v2"),"--reason","quota")
-        self.cli("verify",fail=True)
-        self.do("relay","switch",*who("workerC"),"--reason","old",fail=True)
-        self.session="workerB"
-        self.do("relay","switch",*who(),"--reason","reuse",fail=True)
-        self.do("relay","switch",*who("workerC"),"--reason","return")
-        self.assertNotEqual(self.cli("plan")["candidate"],key)
-        self.cli("verify",fail=True)
-        self.cli("archive","--task","T1","--reason","closed",session="workerC")
-        self.assertEqual(self.cli("relay","show","--task","T1")["phase"],"closed")
-        self.cli("start","--task","T1",fail=True)
+        self.assertEqual(self.cli("verify")["review"]["technical"]["identity"]["provider"], "v2")
+        self.do("relay", "switch", *who("workerB", "v2"), "--reason", "quota")
+        self.cli("verify", fail=True)
+        self.do("relay", "switch", *who("workerC"), "--reason", "old", fail=True)
+        self.session = "workerB"
+        self.do("relay", "switch", *who(), "--reason", "reuse", fail=True)
+        self.do("relay", "switch", *who("workerC"), "--reason", "return")
+        self.assertNotEqual(self.cli("plan")["candidate"], key)
+        self.cli("verify", fail=True)
+        self.cli("archive", "--task", "T1", "--reason", "closed", session="workerC")
+        self.assertEqual(self.cli("relay", "show", "--task", "T1")["phase"], "closed")
+        self.cli("start", "--task", "T1", fail=True)
 
     def test_local_3_0_scenario_can_enable_relay_midway(self):
         self.cli("e1")
         self.cli("w1")
-        self.write("app.py","def unit():return 1")
+        self.write("app.py", "def unit():return 1")
         self.concern()
-        self.cli("relay","open",*who())
-        self.assertEqual(self.cli("status")["issues"]["I1"]["status"],"open")
-        self.assign("first","planner")
-        self.assign("second","planner","v2")
-        self.assign("third","advisor")
-        self.assertIn("open findings",self.cli("plan")["missing"])
+        self.cli("relay", "open", *who())
+        self.assertEqual(self.cli("status")["issues"]["I1"]["status"], "open")
+        self.assign("first", "planner")
+        self.assign("second", "planner", "v2")
+        self.assign("third", "advisor")
+        self.assertIn("open findings", self.cli("plan")["missing"])
 
     def test_copied_evidence(self):
-        (self.root/flow.TASK).unlink()
-        self.write("app.py","def unit():return 1")
-        key=self.cli("plan")["candidate"]
-        self.cli("qualify","--trust",key)
+        (self.root / flow.TASK).unlink()
+        self.write("app.py", "def unit():return 1")
+        key = self.cli("plan")["candidate"]
+        self.cli("qualify", "--trust", key)
         self.cli("seal")
         self.cli("verify")
-        shutil.copytree(self.root,self.b,ignore=shutil.ignore_patterns(".git"))
-        self.assertNotEqual(key,self.cli("plan",root=self.b)["candidate"])
-        self.cli("verify",root=self.b,fail=True)
+        shutil.copytree(self.root, self.b, ignore=shutil.ignore_patterns(".git"))
+        self.assertNotEqual(key, self.cli("plan", root=self.b)["candidate"])
+        self.cli("verify", root=self.b, fail=True)
+
+    def test_old_checkout_cannot_fork_task(self):
+        self.link()
+        self.begin()
+        self.concern()
+        self.cli("e1", root=self.b, fail=True)
+        self.cli("status", root=self.b, fail=True)
+        self.assertIn("I1", self.cli("relay", "show", root=self.b)["issues"])
+        (self.b / flow.TASK).unlink()
+        self.cli("start", "--task", "t1", root=self.b, fail=True)
+        self.cli("start", "--task", "independent", root=self.b)
+        self.assertEqual(self.cli("status", root=self.b)["task"], "independent")
+
+    def test_interrupted_open_and_close(self):
+        self.cli("e1")
+        self.cli("w1")
+        with patch.object(relay, "attach", side_effect=OSError):
+            self.cli("relay", "open", *who(), fail=True)
+        self.do("pause", "--reason", "lost", fail=True)
+        path = self.root / flow.BOOK
+        old = path.read_bytes()
+        changed = ws.read(self.root, flow.BOOK)
+        changed["issues"]["I1"] = {"status": "open"}
+        ws.save(self.root, flow.BOOK, changed)
+        self.do("relay", "repair", "--task", "T1", fail=True)
+        self.assertIn("I1", ws.read(self.root, flow.BOOK)["issues"])
+        path.write_bytes(old)
+        self.do("relay", "repair", "--task", "T1")
+        original = Path.unlink
+
+        def stop(path, *args, **kwargs):
+            if path == self.root / flow.TASK:
+                raise OSError
+            return original(path, *args, **kwargs)
+
+        with patch.object(Path, "unlink", stop):
+            self.do("archive", "--task", "T1", "--reason", "done", fail=True)
+        self.do("relay", "repair", "--task", "T1")
+        self.cli("start", "--task", "T2")
+
+    def test_untracked_take_and_interrupted_detach(self):
+        self.begin()
+        self.link()
+        (self.b / flow.TASK).unlink()
+        v = self.offer()
+        with patch.object(relay, "attach", side_effect=OSError):
+            self.take(v, fail=True)
+        self.cli("start", "--task", "T2", root=self.b, fail=True)
+        self.cli("relay", "repair", "--task", "T1", root=self.b, session="other")
+        self.assertEqual(self.cli("status", root=self.b)["next"], "e1")
+        # Reproduce an interruption between the two cleanup writes.
+        (self.root / flow.TASK).unlink()
+        self.do("relay", "detach", "--task", "T1", "--revision", v + 1, "--reason", "retired")
+        self.cli("start", "--task", "T1", fail=True)
+        self.cli("start", "--task", "T2")
+
+    def test_relay_regression_is_sticky(self):
+        self.begin()
+        self.concern()
+        self.write("app.py", "def unit():return +1")
+        self.do("resolve", "--issue", "I1", "--reason", "fixed")
+        self.write("app.py", "def unit():return 1")
+        self.assertEqual(self.cli("relay", "show")["issues"]["I1"]["status"], "open")
+        self.do("relay", "switch", *who("next"), "--reason", "quota")
+        self.write("app.py", "def unit():return 1+0")
+        self.assertIn("open findings", self.cli("plan")["missing"])
+
+    def test_suggest_with_quota_roles_and_budget(self):
+        self.begin()
+
+        def model(p, cost, quota, score, available=True):
+            return dict(
+                agent="opencode",
+                model=p,
+                provider=p,
+                cost=cost,
+                remaining=quota,
+                scores={"planner": score, "worker": score},
+                available=available,
+            )
+
+        rows = [
+            model("v1", 1, 1, 90),
+            model("v2", 2, 3, 90),
+            model("empty", 0, 0, 100),
+            model("costly", 4, 1, 98),
+            model("offline", 0, 2, 100, False),
+        ]
+        ws.save(self.root, ws.CACHE + "providers.json", rows)
+
+        def pick(role):
+            return [
+                i["model"]
+                for i in self.cli("relay", "suggest", "--role", role, "--max-cost", 3)["choices"]
+            ]
+
+        self.assertEqual(pick("worker"), ["v2", "v1"])
+        self.assertEqual(pick("planner"), ["v1"])
+        self.assertFalse(pick("advisor"))
+        ws.save(self.root, ws.CACHE + "providers.json", rows + [rows[0]])
+        self.cli("relay", "suggest", "--role", "worker", fail=True)
 
     def test_busy_and_broken_ledger(self):
         self.begin()
-        d,name=relay.store(self.root,"T1")
-        with ws.file_lock(d/(name+".lock")):
-            self.do("pause","--reason","racing",fail=True)
-        s=ws.read(d,name)
-        s["state"]["book"]["issues"]={"lost":{}}
-        ws.save(d,name,s)
-        self.cli("status",fail=True)
-        self.do("e1",fail=True)
+        d, name = relay.store(self.root, "T1")
+        with ws.file_lock(d / (name + ".lock")):
+            self.do("pause", "--reason", "racing", fail=True)
+        s = ws.read(d, name)
+        s["state"]["book"]["issues"] = {"lost": {}}
+        ws.save(d, name, s)
+        self.cli("status", fail=True)
+        self.do("e1", fail=True)
 
     def test_orca_unknown_and_restart(self):
         self.begin()
+        key = self.cli("plan")["candidate"]
+        self.do("qualify", "--trust", key)
+        self.assign("product", "product")
+        self.assign("technical", "technical", "v2")
+        for role in ("product", "technical"):
+            self.cli(
+                "review",
+                "--candidate",
+                key,
+                "--role",
+                role,
+                "--reviewer",
+                role,
+                "--finding",
+                "independent verification",
+                session=role,
+            )
+        self.do("seal")
+
         def response(*args):
             if "show" in args:
-                return {"worktree":{"path":str(self.root),"id":"id1"}}
+                return {"worktree": {"path": str(self.root), "id": "id1"}}
             if "installed" in args:
-                return {"agents":[dict(id="codex")]}
+                return {"agents": [dict(id="codex")]}
             raise ValueError("timeout")
-        args=["orca","dispatch","--bin",sys.executable,"--target","maker"]
-        with patch.object(orca,"invoke",side_effect=response) as invoke:
-            self.assertEqual(self.do(*args)["status"],"preview")
-            self.do(*args,"--apply",fail=True)
-            self.do(*args,"--apply","--manual-permissions",fail=True)
-            self.do(*args,"--apply","--manual-permissions",fail=True)
-            self.assertEqual(sum("launch" in x.args for x in invoke.call_args_list),1)
-        self.assertEqual(self.cli("relay","show")["dispatches"]["maker"]["status"],"unknown")
-        self.do("relay","switch",*who("workerB","v2"),"--reason","quota",fail=True)
-        self.do("pause","--reason","pending",fail=True)
-        self.do("orca","reconcile","--target","maker","--outcome","stopped","--reason","checked host")
-        self.do(*args,"--apply","--manual-permissions",fail=True)
-        self.do("relay","switch",*who("workerB","v2"),"--reason","quota")
+
+        args = ["orca", "dispatch", "--bin", sys.executable, "--target", "maker"]
+        with patch.object(orca, "invoke", side_effect=response) as invoke:
+            self.assertEqual(self.do(*args)["status"], "preview")
+            self.do(*args, "--apply", fail=True)
+            self.do(*args, "--apply", "--manual-permissions", fail=True)
+            self.do(*args, "--apply", "--manual-permissions", fail=True)
+            self.assertEqual(sum("launch" in x.args for x in invoke.call_args_list), 1)
+        self.assertEqual(self.cli("relay", "show")["dispatches"]["maker"]["status"], "unknown")
+        self.do("handoff", fail=True)
+        self.cli("verify", fail=True)
+        self.write(".env.synthetic", "")
+        self.assertIn("snapshot-only", self.cli("relay", "show")["issue_view"])
+        (self.root / ".env.synthetic").unlink()
+        self.do("relay", "switch", *who("workerB", "v2"), "--reason", "quota", fail=True)
+        self.do("pause", "--reason", "pending", fail=True)
+        self.do(
+            "orca",
+            "reconcile",
+            "--target",
+            "maker",
+            "--outcome",
+            "stopped",
+            "--reason",
+            "checked host",
+        )
+        self.cli("handoff", session="bogus", fail=True)
+        self.do(*args, "--apply", "--manual-permissions", fail=True)
+        self.do("relay", "switch", *who("workerB", "v2"), "--reason", "quota")
+        self.cli("pause", "--reason", "hold", session="workerB")
+        with patch.object(orca, "invoke") as call:
+            self.cli(
+                "orca",
+                "dispatch",
+                "--bin",
+                sys.executable,
+                "--target",
+                "workerB",
+                "--apply",
+                "--manual-permissions",
+                session="workerB",
+                fail=True,
+            )
+            call.assert_not_called()
 
     def test_orca_argv_and_rpc(self):
         self.begin()
-        for surface in ("structured","terminal","chat"):
-            self.do("relay","switch",*who(surface,"v2"),"--reason","new model")
-            self.session=surface
+        for surface in ("structured", "terminal", "chat"):
+            self.do("relay", "switch", *who(surface, "v2"), "--reason", "new model")
+            self.session = surface
+
             def envelope(**data):
-                return subprocess.CompletedProcess([],0,json.dumps(dict(ok=True,result=data)).encode())
-            replies=[envelope(worktree=dict(path=str(self.root),id="id1")),
-                     envelope(agents=[dict(id="codex")]),
-                     envelope(worktreeId="id1",outcome=dict(kind=surface,handle="h1"))]
-            with patch.object(orca.subprocess, "run",side_effect=replies) as calls:
-                r=self.do("orca","dispatch","--target",surface,"--bin",sys.executable,
-                          "--manual-permissions","--apply")
-                self.assertEqual(r["surface"],surface)
-                command=calls.call_args.args[0]
-                self.assertIn("path:"+str(self.root),command)
-                self.assertIn("v2/model-3.1",command)
-                self.assertNotIn("spec.txt"," ".join(command))
+                return subprocess.CompletedProcess(
+                    [], 0, json.dumps(dict(ok=True, result=data)).encode()
+                )
+
+            replies = [
+                envelope(worktree=dict(path=str(self.root), id="id1")),
+                envelope(agents=[dict(id="codex")]),
+                envelope(worktreeId="id1", outcome=dict(kind=surface, handle="h1")),
+            ]
+            with patch.object(orca.subprocess, "run", side_effect=replies) as calls:
+                r = self.do(
+                    "orca",
+                    "dispatch",
+                    "--target",
+                    surface,
+                    "--bin",
+                    sys.executable,
+                    "--manual-permissions",
+                    "--apply",
+                )
+                self.assertEqual(r["surface"], surface)
+                command = calls.call_args.args[0]
+                self.assertIn("path:" + str(self.root), command)
+                self.assertIn("v2/model-3.1", command)
+                self.assertNotIn("spec.txt", " ".join(command))
                 self.assertFalse(calls.call_args.kwargs["shell"])
-        with patch.object(orca,"invoke",return_value={"worktree":{"path":str(self.root.parent),"id":"x"}}):
-            self.cli("orca","probe","--bin",sys.executable,fail=True)
+        with patch.object(
+            orca, "invoke", return_value={"worktree": {"path": str(self.root.parent), "id": "x"}}
+        ):
+            self.cli("orca", "probe", "--bin", sys.executable, fail=True)
 
 
 if __name__ == "__main__":

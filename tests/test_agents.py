@@ -60,14 +60,17 @@ class Agents(unittest.TestCase):
     def test_host_no_commands_no_user_values(self):
         for name in ("codex", "gemini", "orca", "opencode", "agy", "adb"):
             self.executable(name)
-        with patch.object(sys, "platform", "linux"), patch.object(
-            subprocess, "Popen", side_effect=AssertionError
-        ), patch.dict(
-            os.environ, CLAUDECODE="private", ORCA_API_KEY="secret", GEMINI_API_KEY="secret"
+        with (
+            patch.object(sys, "platform", "linux"),
+            patch.object(subprocess, "Popen", side_effect=AssertionError),
+            patch.dict(
+                os.environ, CLAUDECODE="private", ORCA_API_KEY="secret", GEMINI_API_KEY="secret"
+            ),
         ):
             result = agents.command(self.root, self.parser.parse_args(["host"]))
-            self.assertEqual(set(result["detected"]),
-                             {"codex", "claude", "gemini", "antigravity", "opencode"})
+            self.assertEqual(
+                set(result["detected"]), {"codex", "claude", "gemini", "antigravity", "opencode"}
+            )
             self.assertTrue(result["agents"]["orca"]["cli"])
             self.assertTrue(result["tools"]["adb"])
             self.assertFalse(result["tools"]["xcodebuild"])
@@ -81,8 +84,12 @@ class Agents(unittest.TestCase):
         self.assertFalse(list(self.root.iterdir()))
 
     def test_platform_capabilities(self):
-        for native, expected in (("win32", "windows"), ("darwin", "macos"), ("linux", "linux"),
-                                 ("android", "android")):
+        for native, expected in (
+            ("win32", "windows"),
+            ("darwin", "macos"),
+            ("linux", "linux"),
+            ("android", "android"),
+        ):
             with patch.object(sys, "platform", native), patch.dict(sys.modules, sqlite3=None):
                 result = agents.host()
                 self.assertEqual(result["platform"], expected)
@@ -119,8 +126,17 @@ class Agents(unittest.TestCase):
         dry = self.run_agents()
         self.assertEqual(set(dry["destinations"]), {"shared", "claude"})
         self.assertFalse(list(self.home.iterdir()))
-        result = self.run_agents("--agent", "orca", "--agent", "codex", "--agent", "gemini",
-                                 "--agent", "codex", "--apply")
+        result = self.run_agents(
+            "--agent",
+            "orca",
+            "--agent",
+            "codex",
+            "--agent",
+            "gemini",
+            "--agent",
+            "codex",
+            "--apply",
+        )
         self.assertEqual(result["destinations"]["shared"]["agents"], ["codex", "gemini", "orca"])
         self.assertTrue((self.shared / "SKILL.md").is_file())
         self.assertFalse(self.claude.exists())
@@ -131,9 +147,18 @@ class Agents(unittest.TestCase):
 
     def test_real_cli_and_portable_payload(self):
         def cli(script, *args):
-            command = [sys.executable, "-I", "-B", "-X", "utf8", str(script / "scripts/loom.py"),
-                       "--root", str(self.root), *args]
-            result = subprocess.run(command, env=self.env, capture_output=True, timeout=30)
+            command = [
+                sys.executable,
+                "-I",
+                "-B",
+                "-X",
+                "utf8",
+                str(script / "scripts/loom.py"),
+                "--root",
+                str(self.root),
+                *args,
+            ]
+            result = subprocess.run(command, env=self.env, capture_output=True, timeout=30, check=False)
             self.assertEqual(result.returncode, 0, result.stderr)
             return json.loads(result.stdout)
 
@@ -166,7 +191,9 @@ class Agents(unittest.TestCase):
         self.assertEqual((self.shared / "SKILL.md").read_bytes(), b"one")
         for generation in range(2, 12):
             source.write_text(str(generation))
-            self.assertEqual(self.run_agents(*options)["destinations"]["shared"]["action"], "update")
+            self.assertEqual(
+                self.run_agents(*options)["destinations"]["shared"]["action"], "update"
+            )
             self.run_agents(*options, "--apply")
             self.assertFalse(self.run_agents(*options, "--apply")["applied"])
         for generation in reversed(range(2, 12)):
@@ -175,8 +202,10 @@ class Agents(unittest.TestCase):
             self.assertEqual((self.shared / "SKILL.md").read_text(), str(generation))
             self.run_agents(*options, "--rollback", "--apply")
         self.assertEqual((self.shared / "SKILL.md").read_text(), "one")
-        self.assertEqual(self.run_agents(*options, "--rollback")["destinations"]["shared"]["action"],
-                         "deactivate")
+        self.assertEqual(
+            self.run_agents(*options, "--rollback")["destinations"]["shared"]["action"],
+            "deactivate",
+        )
         self.run_agents(*options, "--rollback", "--apply")
         self.assertFalse(self.shared.exists())
         with self.assertRaises(ValueError):
@@ -231,8 +260,13 @@ class Agents(unittest.TestCase):
         if os.name == "nt":
             # A directory junction needs no developer-mode privilege.
             cmd = Path(os.environ["SYSTEMROOT"]) / "System32/cmd.exe"
-            subprocess.run([str(cmd), "/d", "/c", "mklink", "/J", ".claude", str(self.root)],
-                           cwd=self.home, check=True, capture_output=True, timeout=10)
+            subprocess.run(
+                [str(cmd), "/d", "/c", "mklink", "/J", ".claude", str(self.root)],
+                cwd=self.home,
+                check=True,
+                capture_output=True,
+                timeout=10,
+            )
         else:
             (self.home / ".claude").symlink_to(self.root, target_is_directory=True)
         with self.assertRaises(ValueError):
@@ -247,7 +281,6 @@ class Agents(unittest.TestCase):
             self.run_agents("--agent", "gemini", "--apply")
         self.assertFalse(self.shared.exists())
 
-
     def test_transaction_compensates_each_boundary(self):
         source = self.bundle()
         args = ("--agent", "claude", "--agent", "gemini", "--apply")
@@ -257,7 +290,7 @@ class Agents(unittest.TestCase):
         for index in range(4):
             calls = []
 
-            def interrupt(*step):
+            def interrupt(*step, calls=calls, index=index):
                 calls.append(step)
                 move(*step)
                 if len(calls) == index + 1:
@@ -285,9 +318,11 @@ class Agents(unittest.TestCase):
             if step[2] == "opencode":
                 raise OSError()
 
-        with patch.object(agents, "_move", side_effect=interrupt), patch.object(
-            agents, "_recover", side_effect=RuntimeError
-        ), self.assertRaises(RuntimeError):
+        with (
+            patch.object(agents, "_move", side_effect=interrupt),
+            patch.object(agents, "_recover", side_effect=RuntimeError),
+            self.assertRaises(RuntimeError),
+        ):
             self.run_agents(*args)
         self.assertEqual((self.claude / "SKILL.md").read_bytes(), b"two")
         pending = self.store / agents.PENDING
@@ -314,8 +349,19 @@ class Agents(unittest.TestCase):
         ws.init(self.root, [], "Код", None)
         original = primary.read_bytes()
         lock = (self.root / ws.LOCK).read_bytes()
-        args = ("--bind", "--agent", "claude", "--agent", "antigravity", "--agent", "gemini",
-                "--agent", "codex", "--agent", "opencode")
+        args = (
+            "--bind",
+            "--agent",
+            "claude",
+            "--agent",
+            "antigravity",
+            "--agent",
+            "gemini",
+            "--agent",
+            "codex",
+            "--agent",
+            "opencode",
+        )
         dry = self.run_agents(*args)
         self.assertEqual(dry["changed"], ["AGENTS.md", "CLAUDE.md", "GEMINI.md"])
         self.assertEqual(local.read_bytes(), before)

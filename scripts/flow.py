@@ -63,9 +63,11 @@ def active(root):
 
 
 def book(root, t):
+    import relay
+
     if "relay" in t:
-        import relay
         return relay.ledger(root, t)
+    need(not relay.conflict(root, t["id"]), "Shared task. Use relay show or repair")
     if safe(root, BOOK).exists():
         data = read(root, BOOK)
         need(data["id"] == t["id"], "Task ID changed. Restore original or use start")
@@ -79,6 +81,7 @@ def note(root, b, action):
     b["tree"] = checkout(root)
     if "relay" in b:
         import relay
+
         relay.update(root, b)
     else:
         save(root, BOOK, b)
@@ -260,7 +263,8 @@ def facts(root, t, files, cfg):
 
 def author(a):
     need(
-        set(a) == {"actor", "session", "provider", "summary"} and all(string(v) for v in a.values()),
+        set(a) == {"actor", "session", "provider", "summary"}
+        and all(string(v) for v in a.values()),
         "Record author, provider, clean session and conclusion",
     )
     identifier(a["actor"])
@@ -329,7 +333,7 @@ def scope(files):
 
 
 def plan_stamp(e, t, baseline):
-    return digest([e, {k:v for k,v in t.items() if k != "relay"}, baseline])
+    return digest([e, {k: v for k, v in t.items() if k != "relay"}, baseline])
 
 
 def revision(root, t, b, files, cfg):
@@ -382,6 +386,7 @@ def attach(root, p, files, cfg):
     changed = revision(root, t, b, files, cfg)
     if "relay" in t:
         import relay
+
         relay.check_plan(root, t)
     need(not b.get("pause"), "Paused. Resolve the cause and resume")
     info = dict(
@@ -440,9 +445,12 @@ def command(root, a):
             save(root, path, data)
         if "relay" in t:
             import relay
+
             relay.close(root, t, a.reason)
         safe(root, BOOK).unlink(missing_ok=True)
         safe(root, TASK).unlink()
+        if "relay" in t:
+            safe(root, relay.REF).unlink(missing_ok=True)
         return {"archived": t["id"]}
     if cmd == "pause":
         need(string(a.reason) and not b.get("pause"), "Record one reason")
@@ -466,7 +474,9 @@ def command(root, a):
                 <= set(k for k in ("two_pass", "recipient", "design") if t[k]),
                 "Required gates cannot be removed",
             )
-            adapters = sorted(read(root, ".loom/design.json")) if ".loom/design.json" in files else []
+            adapters = (
+                sorted(read(root, ".loom/design.json")) if ".loom/design.json" in files else []
+            )
             need(set(b.get("adapters", [])) <= set(adapters), "Do not drop active design checks")
             b["adapters"] = adapters
             b["policies"] = [k for k in ("two_pass", "recipient", "design") if t[k]]
@@ -480,12 +490,14 @@ def command(root, a):
             b["I1"] = digest([e, packet(root)])
         elif cmd == "w1":
             need(
-                b.get("E1") == e and (not t["recipient"] or b.get("I1") == digest([e, packet(root)])),
+                b.get("E1") == e
+                and (not t["recipient"] or b.get("I1") == digest([e, packet(root)])),
                 "Check E1/I1 first",
             )
             workplan(t, ids, protected)
             if "relay" in t:
                 import relay
+
                 relay.check_plan(root, t)
             if not b.get("started"):
                 need(scope(files) == b["baseline"], "Reconcile early changes before first W1")
@@ -579,7 +591,9 @@ def status(root, t, b, files, cfg, a):
                         obj = read(root, path)
                         if obj["status"] in ("qualified", "reviewing", "reviewed", "sealed"):
                             state, step = "DUAL_REVIEW", "review"
-                            result["pending"] = sorted(set(reviewers(t)) - set(obj.get("reviews", {})))
+                            result["pending"] = sorted(
+                                set(reviewers(t)) - set(obj.get("reviews", {}))
+                            )
                             if obj["status"] == "reviewed":
                                 state, step = "REVIEWED", "seal"
                             if obj["status"] == "sealed":
@@ -682,6 +696,7 @@ def approvals(root, p, obj, command, candidate, reviewer, finding, role):
         reviews[role] = dict(reviewer=reviewer, finding=finding, record=digest(obj["record"]))
     if "relay" in t:
         import relay
+
         relay.check_reviews(root, t, reviews, role if command == "review" else None)
     used = {w["worker"].casefold() for w in t["packages"]}
     if t["mode"] != "MICRO":

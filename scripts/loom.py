@@ -41,7 +41,9 @@ def report(root, a):
     data = dict(plan={}, audit={}, evidence={"status": "unverified"})
     try:
         if flow.active(root):
-            data["workflow"] = flow.command(root, argparse.Namespace(command="status", level=a.level))
+            data["workflow"] = flow.command(
+                root, argparse.Namespace(command="status", level=a.level)
+            )
         p, cfg = plan(root, a.level)
         data["plan"] = p
         data["audit"] = dict(
@@ -207,7 +209,8 @@ def main():
         need(__debug__, "Do not run with optimization")
         if (
             (a.command == "design" and not a.record)
-            or a.command in ("inspect", "init", "plan", "doctor", "audit", "agents", "host", "benchmark")
+            or a.command
+            in ("inspect", "init", "plan", "doctor", "audit", "agents", "host", "benchmark")
             or (a.command == "orca" and a.action == "probe")
             or (a.command in ("adapt", "upgrade", "rollback") and not a.apply)
         ):
