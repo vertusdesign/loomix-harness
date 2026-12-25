@@ -13,6 +13,9 @@ import agents
 import benchmark
 import relay
 import orca
+import intake
+import presence
+import prose
 from gate import evidence, run
 from profiles import CATALOG, LEVELS, discover
 from workspace import (
@@ -33,6 +36,7 @@ from workspace import (
 )
 
 ACTIONS = "start status e1 i1 w1 pause resume raise-issue resolve archive".split()
+LOCAL = {"intake": intake, "presence": presence, "prose": prose}
 
 
 def report(root, a):
@@ -87,6 +91,8 @@ def execute(a):
     root = a.root.resolve(strict=True)
     need(root.is_dir(), "Select project root")
     cmd = a.command
+    if cmd in LOCAL:
+        return LOCAL[cmd].command(root, a)
     if cmd in ("host", "agents"):
         return agents.command(root, a)
     if cmd == "benchmark":
@@ -163,7 +169,7 @@ def main():
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--session", help="Current writer / reviewer session in shared mode")
     sub = parser.add_subparsers(dest="command", required=True)
-    for module in (agents, benchmark, relay, orca):
+    for module in (agents, benchmark, relay, orca, *LOCAL.values()):
         module.register(sub)
     for cmd in (
         "inspect init plan audit doctor adapt upgrade rollback test qualify review seal verify release report checkpoint handoff design".split()
@@ -209,6 +215,7 @@ def main():
         need(__debug__, "Do not run with optimization")
         if (
             (a.command == "design" and not a.record)
+            or a.command in LOCAL
             or a.command
             in ("inspect", "init", "plan", "doctor", "audit", "agents", "host", "benchmark")
             or (a.command == "orca" and a.action == "probe")
@@ -223,6 +230,8 @@ def main():
             return 1
         if result is not None:
             print(json.dumps(result, indent=2, ensure_ascii=False))
+            if a.command in LOCAL and result["attention"]:
+                return 1
             if a.command == "benchmark" and result.get("complete") is False:
                 return 1
         return 0
@@ -236,6 +245,8 @@ def main():
         RecursionError,
     ) as err:
         text = str(err) if type(err) is ValueError else "Check root, files, schema and evidence"
+        if a.command in LOCAL:
+            text = "Перевірте локальні файли, формат, розмір та обов’язкові параметри."
         print("Loom: " + text, file=sys.stderr)
         return 2
 

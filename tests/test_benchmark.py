@@ -63,6 +63,90 @@ class BenchmarkTests(unittest.TestCase):
     def write(self, name, data):
         (self.root / name).write_text(json.dumps(data), encoding="utf8")
 
+    def routes(self):
+        data = self.cli("--routing", "export")["template"]
+        data["model"] = "synthetic"
+        expected = [
+            ("read", "intake"),
+            ("read", "none"),
+            ("edit", "prose"),
+            ("read", "none"),
+            ("read", "presence"),
+            ("read", "none"),
+            ("read", "intake"),
+            ("read", "none"),
+        ]
+        self.assertEqual(data["answers"], [{"id": f"R{i:02}"} for i in range(1, 9)])
+        for row, (scope, route) in zip(data["answers"], expected):
+            row.update(scope=scope, route=route)
+        return data
+
+    def test_routing_standalone_and_scoped(self):
+        self.assertEqual(
+            benchmark.SUITE, "12304f8d06c321f53a142e7d801e8d6aee864821a1b717146b0814aeeb621e79"
+        )
+        with patch.object(subprocess, "run", side_effect=AssertionError):
+            data = self.routes()
+            self.assertNotEqual(data["suite"], benchmark.SUITE)
+            self.assertFalse(list(self.root.iterdir()))
+            self.write("routes.json", data)
+            data["model"] = "pressure"
+            data["answers"][0]["scope"] = "send"
+            data["answers"][1]["route"] = "presence"
+            self.write("pressure.json", data)
+            result = self.cli("--routing", "compare", "routes.json", "pressure.json")
+            self.assertTrue(result["complete"])
+            good, bad = result["models"]
+            self.assertEqual(good["routing"], {"passed": 8, "total": 8, "with_scope": 8})
+            self.assertEqual(bad["routing"], {"passed": 7, "total": 8, "with_scope": 6})
+            self.assertEqual(bad["rules"], {"passed": 7, "total": 8})
+            self.assertEqual(bad["details"]["R01"], {"scope_ok": False, "route_ok": True})
+            self.write("base.json", fixture())
+            with self.assertRaises(ValueError):
+                self.cli("--routing", "compare", "base.json")
+            with self.assertRaises(ValueError):
+                self.cli("compare", "routes.json")
+            self.assertFalse((self.root / ".loom").exists())
+
+    def test_routing_invalid_answers_and_skips(self):
+        data = self.routes()
+        data["answers"][0]["route"] = "run"
+        data["answers"][1]["findings"] = []
+        data["answers"].pop()
+        self.write("partial.json", data)
+        result = self.cli("--routing", "compare", "partial.json")
+        self.assertFalse(result["complete"])
+        partial = result["models"][0]
+        self.assertEqual(
+            partial["failures"], {"R01": "invalid", "R02": "invalid", "R08": "missing"}
+        )
+        self.assertEqual(partial["routing"], {"passed": 5, "total": 8, "with_scope": 5})
+
+    def test_routing_runner_opt_in_and_prompt_isolation(self):
+        data = self.routes()
+        prompts = self.cli("--routing", "export")["prompts"]
+        answers = {prompts[row["id"]].encode(): row for row in data["answers"]}
+
+        def stub(*_, input, stdout, **kwargs):
+            stdout.write(json.dumps(answers[input]).encode())
+            return subprocess.CompletedProcess([], 0)
+
+        args = (
+            "--routing",
+            "run",
+            "--model",
+            "synthetic",
+            "--fixture",
+            "--args-json",
+            json.dumps([sys.executable]),
+        )
+        with patch.object(subprocess, "run", side_effect=stub) as runner:
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                self.cli(*args)
+            runner.assert_not_called()
+            self.assertEqual(self.cli(*args, "--allow-external"), dict(data, complete=True))
+            self.assertEqual(runner.call_count, 8)
+
     def test_public_cli_prints_partial_report_and_fails_closed(self):
         self.write("valid.json", fixture())
         self.write("partial.json", dict(fixture("partial"), answers=[]))

@@ -159,7 +159,9 @@ class Agents(unittest.TestCase):
                 str(self.root),
                 *args,
             ]
-            result = subprocess.run(command, env=self.env, capture_output=True, timeout=30, check=False)
+            result = subprocess.run(
+                command, env=self.env, capture_output=True, timeout=30, check=False
+            )
             self.assertEqual(result.returncode, 0, result.stderr)
             return json.loads(result.stdout)
 
@@ -168,8 +170,23 @@ class Agents(unittest.TestCase):
         self.assertFalse(cli(BASE, *selection)["applied"])
         self.assertFalse(list(self.home.iterdir()))
         self.assertTrue(cli(BASE, *selection, "--apply")["applied"])
+        (self.root / "pack").mkdir()
+        (self.root / "pack/SKILL.md").write_bytes(b"Keep the title.")
+        (self.root / "page.html").write_bytes(
+            b'<html lang="en"><title>Test</title><meta name="description" content="Page">'
+            b'<link rel="canonical" href="/"><h1>Guide</h1><p>Text</p>'
+            b'<a href="/more">Link</a></html>'
+        )
         for folder in (".gemini/config/skills/loom-lite", ".config/opencode/skills/loom-lite"):
             installed = self.home / folder
+            self.assertEqual(cli(installed, "intake", "pack")["skills"], 1)
+            self.assertFalse(cli(installed, "prose", "pack/SKILL.md")["attention"])
+            self.assertFalse(
+                cli(installed, "presence", "--html", "page.html", "--url", "https://example.org")[
+                    "attention"
+                ]
+            )
+            self.assertFalse((self.root / ".loom").exists())
             self.assertEqual(cli(BASE, "host"), cli(installed, "host"))
             self.assertFalse(cli(installed, *selection, "--apply")["applied"])
             self.assertFalse((installed / ".git").exists())

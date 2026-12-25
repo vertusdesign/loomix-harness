@@ -1,4 +1,4 @@
-# Loom Lite 3.1.0
+# Loom Lite 3.2.0
 
 Loom Lite допомагає агенту вести задачу від вимоги й продуктового рішення до доказів на конкретній версії коду. Зберігає правила проєкту, розрізняє масштаб задачі та ризик і перевіряє, що після зміни фактів рішення переглянули. Ядро працює локально на Python 3.9+ зі стандартним SQLite.
 
@@ -11,6 +11,26 @@ Loom Lite допомагає агенту вести задачу від вим�
 | Перевірити дизайн і прототип | [Loom Design](references/bridges.md), [інтерфейс](references/product-design.md), [токени](references/tokens.md), [Yamleer](references/yamleer.md) |
 | Налаштувати команди й моделі | [Профілі та протокол](PROFILES.md) |
 | Переглянути зміни | [Історія](CHANGELOG.md) і [походження](SOURCES.md) |
+
+## Локальні перевірки у 3.2
+
+Агент обирає метод за завданням. Ці три команди доступні також вручну, без `init`. Запускайте перевірений скрипт з окремого клону. У прикладі `quarantine`, `snapshot` і `texts` — ваші локальні каталоги. Використовуйте відносні імена файлів із роздільником `/`.
+
+~~~sh
+python -I -B -X utf8 scripts/loom.py --root quarantine intake candidate.zip
+python -I -B -X utf8 scripts/loom.py --root snapshot presence --html index.html --url https://example.org/
+python -I -B -X utf8 scripts/loom.py --root texts prose draft.md --original source.md
+~~~
+
+| Коли використовувати | Результат |
+|---|---|
+| До встановлення або оновлення [сторонньої навички](references/intake.md) | Відбиток пакета, ознаки спроб змінити правила, автоматичних дій, підозрілих адрес і передачі даних |
+| Для [публічної сторінки](references/presence.md) | Перевірка локального HTML, за наявності також robots.txt і карти сайту. Обмеження доступу потребують окремого розгляду |
+| Після [редагування тексту](references/writing.md) | Зміни чисел, одиниць, умов, коду, підстановок та посилань. За власними зразками доступне окреме порівняння стилю |
+
+Команди повертають JSON і не змінюють файлів. Код 0 означає відсутність помічених ознак, 1 вказує на потребу перевірки людиною, 2 означає помилку вводу або читання. Жоден код не дає допуску на встановлення чи публікацію.
+
+У [джерелах](SOURCES.md#джерела-для-32) наведено рішення щодо кожного запозичення. Розширено [перевірку коду](references/engineering.md), [вибір дизайн-орієнтирів](references/product-design.md) та [вправи для різних моделей](references/benchmark.md). Вісім додаткових вправ перевіряють також відмову від недоречного запуску. Базовий набір залишився сумісним.
 
 ## Що змінилося у 3.1
 
@@ -35,9 +55,9 @@ python -I -B -X utf8 scripts/loom.py --root examples/workshop design
 
 Друга команда лише читає [приклад](examples/workshop/design.json). У ньому є три стани, дві ширини, зразки експорту Figma, коментаря й перенесення палітри. Щоб повторити браузерну частину, дивіться [інструкцію](references/product-design.md). Playwright і PyYAML потрібні лише для додаткових сценаріїв.
 
-## Оновлення з 2.0 або 3.0
+## Оновлення з 2.0, 3.0 або 3.1
 
-Збережіть попередній перевірений клон та локальні зміни. В окремій папці отримайте v3.1.0, виконайте з її scripts/loom.py команди upgrade і після перегляду upgrade --apply у копії проєкту. Повторіть перевірки. Конфігурація project.json та особистий журнал сумісні. Старі допуски не поширюються на нову версію. Для повернення запустіть rollback --apply і виберіть попередню інсталяцію.
+Збережіть попередній перевірений клон та локальні зміни. В окремій папці отримайте v3.2.0, виконайте з її scripts/loom.py команди upgrade і після перегляду upgrade --apply у копії проєкту. Повторіть перевірки. Конфігурація project.json та особистий журнал сумісні. Старі допуски не поширюються на нову версію. Для повернення запустіть rollback --apply і виберіть попередню інсталяцію.
 
 Базові команди залишаються доступними для робочих копій без активної задачі. Для суттєвої зміни після init навичка застосовує керований процес. Його можна почати й прямо через `loom start --task D17 --mode FULL --design --two-pass`. Виконайте `loom status` для відновлення контексту, `loom report` для локального звіту. Команда init не створює вигаданих планів і рецензій. Відсутність незалежного висновку залишає допуск відкритим.
 
@@ -48,9 +68,9 @@ python -I -B -X utf8 scripts/loom.py --root examples/workshop design
 **Windows, PowerShell**
 
 ~~~powershell
-$dir = Join-Path $HOME 'loom-lite-3.1.0'
+$dir = Join-Path $HOME 'loom-lite-3.2.0'
 if (Test-Path -LiteralPath $dir) { throw 'Каталог уже існує' }
-git clone --branch v3.1.0 https://github.com/vertusdesign/loom-lite.git $dir
+git clone --branch v3.2.0 https://github.com/vertusdesign/loom-lite.git $dir
 if ($LASTEXITCODE) { throw 'Не отримано навичку' }
 function Invoke-Loom { py -3 -I -B -X utf8 "$dir/scripts/loom.py" @args }
 Invoke-Loom host
@@ -60,8 +80,8 @@ Invoke-Loom agents
 **macOS і Linux**
 
 ~~~sh
-dir="$HOME/loom-lite-3.1.0"
-test ! -e "$dir" && git clone --branch v3.1.0 https://github.com/vertusdesign/loom-lite.git "$dir" &&
+dir="$HOME/loom-lite-3.2.0"
+test ! -e "$dir" && git clone --branch v3.2.0 https://github.com/vertusdesign/loom-lite.git "$dir" &&
   python3 -I -B -X utf8 "$dir/scripts/loom.py" --version
 ~~~
 
