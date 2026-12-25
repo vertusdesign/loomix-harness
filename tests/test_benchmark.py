@@ -248,7 +248,7 @@ class BenchmarkTests(unittest.TestCase):
         )
         expected = {prompts[row["id"]]: row for row in fixture()["answers"]}
         argv = [sys.executable, "-I", "-B", "-c", stub, json.dumps(expected, ensure_ascii=False)]
-        with patch.dict(os.environ, {"LOOM_TEST_CANARY": "dummy"}):
+        with patch.object(os, "environ", dict(os.environ, LOOM_TEST_CANARY="dummy")):
             got = self.cli(
                 "run",
                 "--model",

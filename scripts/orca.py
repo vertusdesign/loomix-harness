@@ -135,6 +135,7 @@ def command(root, a):
         return dict(status="preview", member=m, prompt=prompt, configured=a.configured_model)
     need(a.manual_permissions, "Confirm Orca permission settings and launch arguments first")
     item = log[a.target] = dict(member=m, status="unknown", configured=a.configured_model)
+    s["task"] = t
     relay.write(root, s, "launch-intent", member=m)
     try:
         response = invoke(root, a.bin, *argv)

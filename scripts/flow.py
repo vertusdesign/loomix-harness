@@ -463,12 +463,12 @@ def command(root, a):
         data = dict(task=t, ledger=b, reason=a.reason)
         if safe(root, path).exists():
             need(read(root, path) == data, "Archive exists")
-        else:
-            save(root, path, data)
         if "relay" in t:
             import relay
 
             relay.close(root, t, a.reason)
+        if not safe(root, path).exists():
+            save(root, path, data)
         safe(root, BOOK).unlink(missing_ok=True)
         safe(root, TASK).unlink()
         if "relay" in t:

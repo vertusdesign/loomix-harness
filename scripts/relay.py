@@ -128,6 +128,16 @@ def close(root, t, reason):
     write(root, s, "archive", reason)
 
 
+def restore_archive(root, state):
+    task = state["task"]
+    path = CACHE + "archive/" + flow.identifier(task["id"]) + ".json"
+    payload = dict(task=task, ledger=state["book"], reason=state["events"][-1]["reason"])
+    if safe(root, path).exists():
+        need(read(root, path) == payload, "Archive exists")
+    else:
+        save(root, path, payload)
+
+
 def owner(s, a):
     need(
         a.session == s["owner"]["session"],
@@ -423,7 +433,7 @@ def command(root, a):
         before = digest(b)
         token = secrets.token_hex(16)
         t = dict(current, relay=token)
-        b.update(tree=tree, relay=token)
+        b.update(tree=tree, relay=token, visit=token)
         s = dict(
             schema=1,
             phase="active",
@@ -446,6 +456,14 @@ def command(root, a):
     t, b = s["task"], s["book"]
     if action == "show":
         return describe(root, s)
+    if action == "repair" and s["phase"] != "closed":
+        # Recover a lost pointer even when a launch receipt is missing. This
+        # changes no shared authority and cannot settle or replay that launch.
+        owner(s, a)
+        need(tree == s["tree"], "Only the recorded owner may repair")
+        compatible(root, t, current)
+        attach(root, s)
+        return describe(root, s)
     settled(s)
     if action == "suggest":
         need(s["phase"] == "active" and tree == s["tree"], "Not the active worktree")
@@ -454,6 +472,8 @@ def command(root, a):
         if action == "repair":
             owner(s, a)
             need(tree == s["tree"], "Use detach to clean up a retired worktree")
+        if s["phase"] == "closed" and s["tree"] == tree:
+            restore_archive(root, s)
         need(
             (action == "repair" or s["revision"] == a.revision)
             and (s["phase"] == "closed" or s["tree"] != tree),
@@ -475,12 +495,6 @@ def command(root, a):
         safe(root, REF).unlink(missing_ok=True)
         return dict(detached=key)
     need(s["phase"] != "closed", "Task was archived")
-    if action == "repair":
-        owner(s, a)
-        need(tree == s["tree"], "Only the recorded owner may repair")
-        compatible(root, t, current)
-        attach(root, s)
-        return describe(root, s)
     if action == "take":
         need(
             s["phase"] == "offered" and a.revision == s["revision"] and s["tree"] != tree,
@@ -492,6 +506,7 @@ def command(root, a):
         s.update(tree=tree, phase="active", owner=member(a, s))
         s.pop("before", None)
         b["tree"] = tree
+        b["visit"] = secrets.token_hex(16)
         for k in ("behavior", "E1", "W1", "I1"):
             b.pop(k, None)
         transition(s, action)

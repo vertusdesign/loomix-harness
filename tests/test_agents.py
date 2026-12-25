@@ -26,7 +26,8 @@ class Agents(unittest.TestCase):
             path.mkdir()
         self.env = {key: os.environ[key] for key in ("SYSTEMROOT", "WINDIR") if key in os.environ}
         self.env.update(HOME=str(self.home), USERPROFILE=str(self.home), PATH=str(self.tools))
-        env = patch.dict(os.environ, self.env, clear=True)
+        # A Windows putenv round trip can erase legitimate empty settings.
+        env = patch.object(os, "environ", self.env.copy())
         env.start()
         self.addCleanup(env.stop)
         self.assertEqual(Path.home(), self.home)

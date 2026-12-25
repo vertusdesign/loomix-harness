@@ -223,6 +223,13 @@ def audit(root, files, t, level, preview=False):
     return result
 
 
+def observation_scope(root, files, t):
+    # A return to a previous tree is a new visit even if all bytes match.
+    from flow import book
+    visit = book(root, t).get("visit") if t and "relay" in t else None
+    return digest([checkout(root), files, visit])
+
+
 def observe(root, a):
     from flow import TASK, active
     from workspace import config, inventory, save
@@ -238,7 +245,7 @@ def observe(root, a):
             root,
             CACHE + "observation.json",
             dict(
-                files=digest([checkout(root), files]),
+                files=observation_scope(root, files, t),
                 evidence=digest(result),
                 observer=a.observer,
                 environment=a.environment,
@@ -253,7 +260,7 @@ def confirmed(root, files, t, level):
     need(safe(root, name).is_file(), "Verify observations then use design --record")
     proof = read(root, name)
     need(
-        proof["files"] == digest([checkout(root), files])
+        proof["files"] == observation_scope(root, files, t)
         and proof["evidence"] == digest(result)
         and string(proof["observer"])
         and string(proof["environment"]),

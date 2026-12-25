@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -74,6 +75,8 @@ class Linked(unittest.TestCase):
         f.write_bytes(text.encode("utf8"))
 
     def git(self, *args):
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
         subprocess.run(
             [
                 "git",
@@ -88,6 +91,7 @@ class Linked(unittest.TestCase):
                 *args,
             ],
             cwd=self.root,
+            env=env,
             capture_output=True,
             check=True,
         )
@@ -288,6 +292,47 @@ class Linked(unittest.TestCase):
         self.assertNotEqual(key, self.cli("plan", root=self.b)["candidate"])
         self.cli("verify", root=self.b, fail=True)
 
+    def test_observation_rejected_on_roundtrip(self):
+        example = Path(__file__).resolve().parents[1] / "examples/workshop/exports/notes.json"
+        self.write("notes.json", example.read_text(encoding="utf8"))
+        ws.save(
+            self.root,
+            ".loom/design.json",
+            dict(comments=dict(notes="notes.json", links={"n-demo": "R-1"})),
+        )
+        self.cli("adapt", "--apply")
+        self.begin()
+        self.do("design", "--record", "--observer", "one", "--environment", "synthetic")
+        self.cli("plan")
+        self.link()
+        self.take(self.offer())
+        back = self.cli("relay", "offer", "--reason", "return", root=self.b, session="other")
+        self.cli(
+            "relay",
+            "take",
+            "--task",
+            "T1",
+            "--revision",
+            back["revision"],
+            "--reason",
+            "resume",
+            *who("back"),
+        )
+        self.session = "back"
+        self.do("e1")
+        self.do("w1")
+        self.assertIn("Stale design observation", self.cli("plan", fail=True))
+        self.do("design", "--record", "--observer", "two", "--environment", "rechecked")
+        self.assertEqual(self.cli("status")["next"], "qualify")
+
+    def test_archive_transaction(self):
+        self.begin()
+        with patch.object(relay, "close", side_effect=OSError):
+            self.do("archive", "--task", "T1", "--reason", "interrupted", fail=True)
+        self.concern()
+        self.do("archive", "--task", "T1", "--reason", "cancel")
+        self.assertIn("I1", ws.read(self.root, ws.CACHE + "archive/T1.json")["ledger"]["issues"])
+
     def test_old_checkout_cannot_fork_task(self):
         self.link()
         self.begin()
@@ -438,6 +483,10 @@ class Linked(unittest.TestCase):
         self.assertEqual(self.cli("relay", "show")["dispatches"]["maker"]["status"], "unknown")
         self.do("handoff", fail=True)
         self.cli("verify", fail=True)
+        (self.root / relay.REF).unlink()
+        self.cli("relay", "repair", "--task", "T1", session="stale", fail=True)
+        self.do("relay", "repair", "--task", "T1")
+        self.do(*args, "--apply", "--manual-permissions", fail=True)
         self.assertEqual(self.cli("status")["next"], "orca reconcile")
         self.assertEqual(self.cli("report")["status"], "unverified")
         html = (self.root / ws.CACHE / "report.html").read_text(encoding="utf8")
