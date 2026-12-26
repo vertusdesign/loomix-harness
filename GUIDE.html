@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-OzkwkruCZ8fgyNOucWzgtMZDxTJCdl82LK4z7Z9Jk9I='; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Loomix Harness 4.2 · User guide</title>
+  <title>Loomix Harness 4.3 · User guide</title>
   <style>
 :root {
   color-scheme: light;
@@ -236,7 +236,7 @@ footer { border-top: 1px solid var(--ink); color: var(--muted); }
     <svg aria-hidden="true" focusable="false" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4.5">
       <path d="M7 4v18a11 11 0 0 0 11 11h18M16 4v15a5 5 0 0 0 5 5h15M25 4v9a2 2 0 0 0 2 2h9"/>
     </svg>
-    User guide <span class="version">4.2</span>
+    User guide <span class="version">4.3</span>
   </div>
   <nav class="shortcuts" aria-label="Shortcuts">
     <a href="#examples">Examples</a>
@@ -354,6 +354,11 @@ footer { border-top: 1px solid var(--ink); color: var(--muted); }
           <p><strong>What if a test keeps running after a session ends?</strong> If you asked to wait for other sessions, the agent checks which ones are still active. When only an isolated test remains, the agent can start in a separate copy without a reminder. If you asked to wait for the result, it waits for that result. Before combining changes, it checks the destination again.</p>
           <p><strong>Compare the two results.</strong> Have the product reviewer reopen the article and the technical reviewer interrupt the save. A correct message can still hide a stale draft. Repeat both reviews after a fix.</p>
         </details>
+        <details>
+          <summary>Engineering · Will analytics fit our hosting plan?</summary>
+          <p>Give the assistant your hosting limits, price schedule and expected growth. Ask it to compare indexed reads and incremental summaries using synthetic orders. Check totals, stale data, peak load, connections, backups and storage through the agreed horizon. Treat missing limits as open questions.</p>
+          <p>Use <code>capacity</code> to check measured scenarios. For a refactor, compare the old and new behavior, recovery and effects with <code>assurance</code>. Use <code>architecture</code> to detect unexpected dependencies between Python modules. Native checks still apply.</p>
+        </details>
         <h3>Other ways to use Loomix</h3>
         <p>Ask for a research plan, an accessibility audit or a guide to your design system. Loomix also supports writing, code changes, checks on supplied files and release preparation. Share only material you have permission to use.</p>
         <p>For example, give the assistant two approved translations of “We couldn’t confirm the save.” Ask which one accidentally says the save failed. A local check can flag wording changes. A fluent reviewer still needs to judge the meaning.</p>
@@ -364,6 +369,11 @@ footer { border-top: 1px solid var(--ink); color: var(--muted); }
         <h2>When is another model useful?</h2>
         <p>Keep routine edits with the current assistant. If two people can save the same draft at once, ask a specialist to challenge the design. A second opinion is useful only when the reviewer can examine the right version and has permission to see it.</p>
         <p><strong>The default is the current session only.</strong> Extra model selection requires an explicit, trusted policy for this project. Ask which provider would receive the task, what it could read, how it bills and who can stop the work.</p>
+        <details>
+          <summary>Can a smaller model coordinate a difficult task?</summary>
+          <p>Yes. Look at the risk and effort in <code>models assess</code>. A change to login permissions can require a specialist even if someone calls it a small edit. An independent reviewer should check the decision and its evidence. If the right model is unavailable, that decision stays open.</p>
+          <p>Native Codex and Claude Code recommendations need confirmation in the client. Approved Orca setups can launch a separate specialist. Use <code>model-trials</code> to compare the same tasks and check for new mistakes before assuming a cheaper choice is adequate.</p>
+        </details>
         <h3>Choose how to weigh cost and skill</h3>
         <dl>
           <dt>Economy</dt>
@@ -506,7 +516,7 @@ loomix models choose --role technical --skill architecture</code></pre>
   </div>
 </main>
 <footer class="frame">
-  <span>Loomix Harness 4.2 &nbsp;·&nbsp; Offline user guide</span>
+  <span>Loomix Harness 4.3 &nbsp;·&nbsp; Offline user guide</span>
   <a href="#top">Back to the top <span aria-hidden="true">&nbsp;↑</span></a>
 </footer>
 </body>

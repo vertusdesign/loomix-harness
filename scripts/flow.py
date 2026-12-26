@@ -254,6 +254,12 @@ def facts(root, t, files, cfg):
             "skill.md",
         }:
             sources[name] = files[name]
+    if "engineering" in cfg:
+        for key in ("architecture", "contract"):
+            path = cfg["engineering"].get(key)
+            if path:
+                need(path in files, "Pin engineering rules before E1")
+                sources[path] = files[path]
     selected = {
         k: t[k]
         for k in ("id", "owner", "mode", "risks", "recipient", "design", "two_pass", "requirements")
@@ -405,6 +411,11 @@ def attach(root, p, files, cfg):
         ledger=digest(b),
         issues={k: v["status"] for k, v in current_issues(b, files).items()},
     )
+    if t["mode"] != "FULL":
+        from escalation import assess
+        scope_need = assess(task=t, changed=changed, engineering=cfg.get("engineering", {}))
+        if scope_need["risk"] == "critical":
+            p["missing"].append("FULL scope review")
     if not changed:
         p["missing"].append("implementation")
     if any(v != "resolved" for v in info["issues"].values()):
@@ -498,7 +509,7 @@ def brief(t, b, result, a, shared=None, unknown=()):
         )
         if state != "current" and not unknown:
             return dict(out, state="BLOCKED", next="relay show, confirm --session")
-    return dict(out, **{k: result[k] for k in ("candidate", "pending", "W2") if k in result})
+    return dict(out, **{k: result[k] for k in ("candidate", "pending", "W2", "escalation", "engineering") if k in result})
 
 
 def command(root, a):
@@ -588,6 +599,11 @@ def command(root, a):
                 sorted(read(root, ".loom/design.json")) if ".loom/design.json" in files else []
             )
             need(set(b.get("adapters", [])) <= set(adapters), "Do not drop active design checks")
+            engineering = sorted(cfg.get("engineering", {}))
+            need(set(b.get("engineering", [])) <= set(engineering),
+                 "Do not remove active engineering checks")
+            if engineering:
+                b["engineering"] = engineering
             b["adapters"] = adapters
             b["policies"] = [k for k in ("two_pass", "recipient", "design") if t[k]]
             b.setdefault("documents", [k for k in protected if k.endswith((".txt", ".md"))])
@@ -653,6 +669,7 @@ def status(root, t, b, files, cfg, a):
     from workspace import plan
 
     state, step = "INTAKE", "e1"
+    changed = []
     result = dict(
         task=t["id"],
         mode=t["mode"],
@@ -688,9 +705,16 @@ def status(root, t, b, files, cfg, a):
                 state, step = "PLAN_APPROVED", "design --record" if t["design"] else "plan"
                 p, _ = plan(root, a.level)
                 key = p["candidate"]
+                changed = p["task"]["changed"]
                 result.update(candidate=key, missing=p["missing"])
+                if "engineering" in p:
+                    result["engineering"] = p["engineering"]
                 if p["missing"]:
                     step = "implement"
+                    if "FULL scope review" in p["missing"]:
+                        step = "rescope to FULL and repeat e1 and w1"
+                    if all(gap.startswith("engineering/") for gap in p["missing"]):
+                        step = "plan and refresh engineering evidence"
                     if "open findings" in p["missing"] and any(
                         item["status"] == "open" for item in b["issues"].values()
                     ):
@@ -716,6 +740,14 @@ def status(root, t, b, files, cfg, a):
     except (ValueError, OSError, KeyError, TypeError, AttributeError) as exc:
         state = "STALE" if state == "STALE" else "BLOCKED"
         result["reason"] = str(exc) if type(exc) is ValueError else "Check project files"
+    if state not in ("BLOCKED", "STALE"):
+        from escalation import assess
+        from workspace import policy
+        profiles, level, _ = policy(read(root, LOCK)["discovery"], cfg, a.level)
+        result["escalation"] = assess(root=root, task=t, issues=result["issues"], level=level,
+                                      profiles=profiles, candidate=result.get("candidate"),
+                                      e1=b.get("E1"), changed=changed,
+                                      engineering=cfg.get("engineering", {}))
     return dict(state=state, next=step, **result)
 
 

@@ -4,6 +4,11 @@ The host agent selects intents from the actual request. The CLI maps them to tru
 
 | Need | Example |
 |---|---|
+| Compare a store with a read model | `loomix route data-architecture infrastructure --input --read` |
+| Optimize application performance | `loomix route change optimize --read` |
+| Preserve behavior across a refactor | `loomix route change refactor --input --read` |
+| Check access and recovery | `loomix route audit security --input --read` |
+| Compare model and effort combinations | `loomix route model-trials --input --read` |
 | Diagnose a slow task | `loomix route performance --read` |
 | Trace a component or token | `loomix route impact --input --read` |
 | Specialist choice, quotas or setup | `loomix route models --read` |

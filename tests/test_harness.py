@@ -59,6 +59,42 @@ class Decisions(unittest.TestCase):
         with self.assertRaises(ValueError):
             mp.validate(self.policy)
 
+    def test_claude_code_native_inventory_and_conflicting_model_or_owner(self):
+        self.policy.update(host="claude", transport="native", executable="", sha256="", permissions="suggest")
+        row = self.policy["models"][1]
+        mp.validate(self.policy)
+
+        def choose(agent="claude", provider="anthropic"):
+            return mp.choose(self.policy, "claude", "claude", (), dict(agent=agent, provider=provider),
+                             "advisor", "architecture", "critical", (), lambda r: True, lambda r: 95)
+
+        self.assertEqual(choose()["choice"]["provider"], "anthropic")
+        self.assertEqual(choose()["status"], "recommend")
+        self.assertNotIn("choice", choose("codex", "openai"))
+        row["model"] = "gpt-example"
+        self.assertNotIn("choice", choose())
+        with self.assertRaises(ValueError):
+            mp.validate(self.policy)
+
+    def test_effort_is_an_independent_floor_in_every_mode(self):
+        model = self.policy["models"][0]
+        self.policy["models"] = [model]
+        self.policy["executable"] = str(TOP.parent / "orca")
+        model["scores"]["architecture"] = 100
+        for mode in mp.MODES:
+            self.policy["mode"] = mode
+            for effort, specialist, critical in [
+                ("default", False, False), ("low", False, False),
+                ("medium", True, False), ("high", True, True), ("xhigh", True, True)
+            ]:
+                with self.subTest(mode=mode, effort=effort):
+                    model["effort"] = effort
+                    mp.validate(self.policy)
+                    self.assertEqual("choice" in self.pick(), specialist)
+                    self.assertEqual("choice" in self.pick(risk="critical"), critical)
+        model["scores"]["architecture"] = 84
+        self.assertNotIn("choice", self.pick(risk="critical"))
+
     def test_modes_freshness_diversity_and_floors(self):
         self.assertEqual(self.pick()["choice"]["agent"], "claude")
         self.assertEqual(self.pick(risk="routine")["choice"]["agent"], "codex")
@@ -246,6 +282,104 @@ class RoutingCLI(unittest.TestCase):
                 self.assertEqual(answer["status"], "eligible")
                 self.assertEqual(checks.call_count, count)
         self.assertEqual(self.cli("models", "report")["attempts"], 0)
+
+    def test_legacy_alias_remains_readable_and_settleable_only(self):
+        self.install()
+        work = self.do(*self.args)
+        home = harness.base(self.root)
+        path = harness.project_id(self.root) + ".json"
+        item = ws.read(home, path)
+        policy = item["policy"]
+        for model in policy["models"]:
+            if model["agent"] == "claude":
+                model["model"] = "opusplan"
+        with self.assertRaises(ValueError):
+            mp.validate(policy)
+        item["digest"] = ws.digest(policy)
+        ws.save(home, path, item)
+        self.assertTrue(self.do("models", "status")["bound"])
+        self.assertIn(work["operation"], self.do("models", "report")["unresolved"])
+        self.finish(work["operation"])
+        self.assertNotIn(work["operation"], self.do("models", "report")["unresolved"])
+        self.assertFalse(any(m["available"] for m in harness.get_profile(home, item["project"])["models"]
+                             if m["agent"] == "claude"))
+
+    def test_auto_requires_the_requested_skill_across_different_domains(self):
+        task = ws.read(self.root, test_relay.flow.TASK)
+        task["packages"][0]["paths"] = ["schema.sql", "a.py", "b.py", "c.py", "d.py", "e.py"]
+        ws.save(self.root, test_relay.flow.TASK, task)
+        self.do("e1")
+        self.policy["models"] = self.policy["models"][:1]
+        self.install()
+        result = self.do("models", "auto", "--skill", "data-architecture")
+        self.assertEqual(result["status"], "pending")
+        self.assertEqual(result["skill"], "data-architecture")
+        self.assertFalse(any(args[1] == "launch" for args in self.calls))
+
+    def test_automatic_skill_and_effort_on_mislabeled_scope(self):
+        task = ws.read(self.root, test_relay.flow.TASK)
+        task["packages"][0]["paths"] = ["access/permissions.py"]
+        ws.save(self.root, test_relay.flow.TASK, task)
+        self.do("e1")
+        self.install()
+        args = ["--skill", "documentation", "--signal", "routine"]
+        assessed = self.do("models", "assess", *args)
+        self.assertEqual(assessed, self.do("status", "--brief")["escalation"])
+        self.assertEqual(assessed["risk"], "critical")
+        self.assertEqual(assessed["skill"], "security")
+        self.assertEqual(assessed["min_effort"], "high")
+        self.invoke.assert_not_called()
+        self.assertEqual(self.do("models", "auto", *args, "--min-effort", "ultra")["status"], "pending")
+        self.assertFalse(any(args[1] == "launch" for args in self.calls))
+        work = self.do("models", "auto", *args)
+        self.assertEqual(work["status"], "launched")
+        self.assertEqual(work["choice"]["provider"], "anthropic")
+        self.assertIn("--effort", self.calls[-1])
+        self.assertEqual(self.calls[-1][self.calls[-1].index("--effort") + 1], "xhigh")
+        brief = self.cli("models", "brief", session=work["session"])
+        self.assertEqual(brief["packet"]["skill"], "security")
+        self.assertNotIn("permissions.py", json.dumps(brief))
+
+    def test_research_assessment_matches_selection_and_bounded_request(self):
+        self.install()
+        name = ws.CACHE + "study.json"
+        ws.save(self.root, name, json.loads((TOP / "examples/study.json").read_bytes()))
+        args = ["--research", name, "--skill", "documentation", "--signal", "routine"]
+        assessment = self.do("models", "assess", *args)
+        self.invoke.assert_not_called()
+        for command in ("choose", "auto"):
+            response = self.do("models", command, *args)
+            self.assertEqual(assessment, {k: response[k] for k in assessment})
+            self.assertEqual(response["choice"]["agent"], "claude")
+        packet = self.cli("models", "brief", session=response["session"])["packet"]
+        self.assertEqual((packet["risk"], packet["skill"]), ("critical", "research"))
+        self.assertNotIn("study.json", json.dumps(packet))
+        self.assertNotIn("Synthetic exercise", json.dumps(self.calls))
+
+    def test_routine_default_and_environment_repair_cause_no_probe_or_launch(self):
+        self.install()
+        self.assertEqual(self.do("models", "auto")["reason"], "routine")
+        reply = self.do(*self.args, "--signal", "invariant", "--signal", "environment")
+        self.assertEqual((reply["reason"], reply["risk"]), ("repair-environment", "critical"))
+        self.assertEqual(self.cli("models", "report")["attempts"], 0)
+        self.invoke.assert_not_called()
+
+    def test_wrong_effective_provider_keeps_hold_and_no_repeat(self):
+        self.install()
+
+        def replies(*args):
+            data = self.rpc(*args)
+            if args[3] == "launch":
+                data["launch"] = {"effective": dict(model="claude-example", agent="claude",
+                                                     provider="openai", effort="xhigh")}
+            return data
+
+        self.invoke.side_effect = replies
+        self.assertIn("UNKNOWN", self.do(*self.args, fail=True))
+        self.assertEqual(self.cli("models", "report")["usage"]["task_held_count"], 1)
+        self.do("models", "assess", fail=True)
+        self.do(*self.args, fail=True)
+        self.assertEqual(sum(args[1] == "launch" for args in self.calls), 1)
 
     def test_bounded_launch_brief_no_repeat_and_cost_accounting(self):
         self.install()

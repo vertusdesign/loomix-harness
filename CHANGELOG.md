@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.3.0 · Engineering decisions and specialist review
+
+- Scope evidence raises model capability and effort requirements. [Check the policy](references/models.md) on upgrade. A default effort cannot prove a specialist floor. A new client or effort always needs verified access.
+- New on-demand engineering guides cover architecture, refactoring, security, product optimization, data and hosting. [Optional project gates](references/assurance.md) bind boundaries, behavior and resource evidence without replacing native checks.
+- Compare paired model trials on the same benchmark, including failures. No additional provider permissions or automatic billing.
+- Review the upgrade preview, retain the previous trusted installation and rerun acceptance on the new engine. Existing projects retain their profiles and adapters.
+
 ## 4.2.0 · Measured workflows and design systems
 
 - Added private task intervals, repeat and delay reports, and paired [performance comparisons](references/performance.md). Incomplete, failed and lower-quality trials cannot support a speed claim.

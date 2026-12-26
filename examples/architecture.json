@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "decision": {
+    "id": "offline-capture",
+    "domain": "A reviewer replays the Harbor editor locally to test keyboard recovery.",
+    "constraints": [
+      "Capture observations without contacting a design service.",
+      "The reviewer can inspect the observations before sharing them."
+    ],
+    "options": {
+      "local-browser": "A real browser observes focus changes but needs an installed engine.",
+      "static-markup": "Static analysis has fewer dependencies but misses focus changes after a retry."
+    },
+    "chosen": "local-browser",
+    "rationale": "The result depends on the tab sequence after Save and Retry.",
+    "consequences": "Keep browser automation in the example driver. Review network isolation separately.",
+    "rollback": "Stop automated capture and restore manual keyboard observation.",
+    "verify": "Replay the approved offline page and compare focus order after Save and Retry."
+  },
+  "source": "examples",
+  "layers": {
+    "driver": {
+      "modules": ["capture_ui"],
+      "allows": [],
+      "external": ["argparse", "json", "pathlib", "playwright", "re", "sys"]
+    }
+  },
+  "requires": [["capture_ui", "playwright"]]
+}

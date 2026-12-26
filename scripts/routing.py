@@ -11,6 +11,15 @@ from workspace import need
 TEXT = {"write", "proofread", "translate"}
 BUILD = {"change", "debug", "feature", "ui"}
 METHODS = {
+    "architecture": ("architecture",),
+    "security": ("security", "assurance"),
+    "refactor": ("refactor", "assurance"),
+    "optimize": ("optimize", "capacity", "assurance"),
+    "capacity": ("capacity",),
+    "assurance": ("assurance",),
+    "infrastructure": ("infrastructure", "capacity"),
+    "data-architecture": ("data-architecture", "architecture", "capacity"),
+    "model-trials": ("model-trials",),
     "audit": ("engineering",),
     "debug": ("engineering",),
     "change": ("engineering",),
@@ -66,6 +75,8 @@ def register(sub):
 def brief_plan(p):
     """Only trim display, never the underlying plan, its gaps, or its binding."""
     result = {k: p[k] for k in ("candidate", "level", "profiles", "missing", "review")}
+    if "engineering" in p:
+        result["engineering"] = p["engineering"]
     result["counts"] = {k: len(p[k]) for k in ("checks", "models", "obligations", "artifacts")}
     if "task" in p:
         result["task"] = {k: p["task"][k] for k in ("id", "mode", "reviewers", "two_pass")}
@@ -156,6 +167,7 @@ def _select(a, d, cfg, active, bound):
     stopped = active.get("state") in ("BLOCKED", "STALE")
     if shared:
         add("orca", "shared-session")
+    assessment = None
     if not stopped:
         for intent in dict.fromkeys(a.intent):
             for method in ("writing",) if intent in TEXT else METHODS.get(intent, ()):
@@ -176,6 +188,41 @@ def _select(a, d, cfg, active, bound):
                 tools.append("impact")
             if intents & TEXT:
                 tools.append("prose")
+        if intents & (BUILD | {"research", "architecture", "refactor", "security", "audit",
+                                "optimize", "infrastructure", "data-architecture", "capacity",
+                                "release", "resume", "models", "switch"}) or active:
+            from escalation import assess
+            assessment = assess(level=level, profiles=profiles, risks=risks, intents=intents,
+                                prior=active.get("escalation"), engineering=cfg.get("engineering", {}))
+            if assessment["risk"] in ("specialist", "critical") and (active or building):
+                mode, why = "FULL", "specialist"
+            if "permission" in risks or "destructive" in profiles and building:
+                add("security", "access-boundary")
+            if "data" in risks or "migration" in profiles and "feature" in intents:
+                add("data-architecture", "data-contract")
+            if "feature" in intents:
+                add("architecture", "design-decision")
+            domains = {assessment["skill"], *assessment["required_skills"], *reasons}
+            if active or building:
+                for key in sorted(cfg.get("engineering", {})):
+                    if key in METHODS:
+                        add(key, "mandatory-contract")
+            evidence = set(assessment["reasons"])
+            for signal, method in (("scope-access", "security"), ("scope-data", "data-architecture"),
+                                   ("scope-migration", "data-architecture"),
+                                   ("protected-data", "data-architecture"),
+                                   ("scope-infrastructure", "infrastructure")):
+                if signal in evidence:
+                    domains.add(method)
+            for domain in ("security", "data-architecture", "infrastructure",
+                           "refactor", "optimize", "capacity", "architecture"):
+                if domain in domains and (active or building or risks):
+                    for guide in METHODS[domain]:
+                        if guide not in reasons:
+                            add(guide, "scope-evidence")
+        if a.input:
+            tools.extend(key for key in ("architecture", "assurance", "capacity", "model-trials")
+                         if key in reasons)
         if active.get("design"):
             add("design", "active-design")
             add("product-design", "active-design")
@@ -197,6 +244,8 @@ def _select(a, d, cfg, active, bound):
     elif not shared or active.get("state") == "STALE":
         add("workflow", "restore-gates")
     result = dict(mode=mode, level=level, profiles=profiles, use=list(reasons), tools=tools)
+    if assessment:
+        result["escalation"] = assessment
     if hints:
         result["hints"] = sorted(hints)
     if active:

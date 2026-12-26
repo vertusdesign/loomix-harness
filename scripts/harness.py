@@ -29,14 +29,18 @@ def register(sub):
     s.add_argument("--approve", help="Exact setup preview digest")
     m = sub.add_parser("models", allow_abbrev=False, help="Route a specialist or inspect local costs")
     actions = m.add_subparsers(dest="action", required=True)
-    for key in ("status", "report", "choose", "auto", "finish", "brief", "calibrate"):
+    for key in ("status", "report", "assess", "choose", "auto", "finish", "brief", "calibrate"):
         p = actions.add_parser(key, allow_abbrev=False)
-        if key in ("choose", "auto"):
+        if key in ("assess", "choose", "auto"):
             p.add_argument("--role", choices=mp.ROLES, default="advisor")
-            p.add_argument("--skill", choices=mp.SKILLS, required=True)
+            p.add_argument("--skill", choices=mp.SKILLS, help="A specialization, subject to task evidence")
+            p.add_argument("--min-effort", choices=mp.EFFORTS, default="default",
+                           help="Raise the minimum effort within the approved inventory")
+            p.add_argument("--research", metavar="FILE", help="Local de-identified study summary")
             p.add_argument("--signal", choices=mp.SIGNALS, action="append", default=[])
             p.add_argument("--level", choices=ws.LEVELS)
-            p.add_argument("--part", default="main", help="Stable subtask identifier")
+            if key != "assess":
+                p.add_argument("--part", default="main", help="Stable subtask identifier")
         if key == "finish":
             p.add_argument("--operation", required=True)
             p.add_argument("--actual-cents", type=int, required=True)
@@ -82,7 +86,7 @@ def get_profile(home, project):
          "Review changed settings")
     if item["policy"] is None:
         return None
-    profile = mp.validate(item["policy"])
+    profile = mp.validate(item["policy"], stored=True)
     shared = ws.read(home, "ceilings.json")
     for key in ("user_daily_cents", "parallel_premium"):
         need(mp.number(shared[key]), "Check the shared ceilings")
@@ -239,31 +243,36 @@ def current_binding(root, level=None):
     lock = ws.read(root, ws.LOCK)
     names = ws.project_names(ws.inventory(root, False))
     need(lock == ws.view(names), "Review project or engine drift before delegation")
-    return ws.policy(lock["discovery"], config, level)[1]
+    profiles, level, _ = ws.policy(lock["discovery"], config, level)
+    return profiles, level, config.get("engineering", {})
+
+
+def assess(root, task, a, state):
+    import escalation
+    import flow
+
+    level = a.level or "standard"
+    prior, profiles, engineering = None, (), {}
+    if task or ws.safe(root, ws.CONFIG).exists():
+        profiles, level, engineering = current_binding(root, a.level)
+    if task:
+        # Use the same reopened issues, actual changed paths and exact candidate as status.
+        book = state["book"] if state else flow.book(root, task)
+        need(not book.get("pause"), "Resume after resolving the pause")
+        result = flow.status(root, task, book, ws.inventory(root), ws.config(root), a)
+        need(result["state"] not in ("BLOCKED", "STALE"), "Recheck current task and scope")
+        prior = result["escalation"]
+    name = getattr(a, "research", None)
+    summary = escalation.research_summary(root, name) if name is not None else None
+    return escalation.assess(level=level, profiles=profiles, engineering=engineering, prior=prior, role=a.role,
+                             skill=a.skill, signals=a.signal, research=summary,
+                             min_effort=getattr(a, "min_effort", "default"))
 
 
 def assessment(root, task, a, state):
-    signals = set(a.signal)
-    level = a.level or "standard"
-    if task or ws.safe(root, ws.CONFIG).exists():
-        level = current_binding(root, a.level)
-    failures = 0
-    if task:
-        from timing import history
-        hazards = set(task["risks"])
-        if hazards:
-            signals.add("shared")
-        if hazards & {"permission", "data"}:
-            signals.add("irreversible")
-        if state and any(v["status"] != "resolved" for v in state["book"]["issues"].values()):
-            signals.add("regression")
-        for attempt in reversed(history(root)):
-            if attempt["status"] != "failed" or attempt["reason"] == "environment":
-                break
-            failures += 1
-            if failures >= 2:
-                break
-    return mp.demand(a.role, a.skill, signals, failures, level)
+    """Compatibility view for callers of the previous risk-only helper."""
+    result = assess(root, task, a, state)
+    return result["next"] if result["next"] == "repair-environment" else result["risk"]
 
 
 def decide(root, home, project, task, state, a, policy):
@@ -273,27 +282,32 @@ def decide(root, home, project, task, state, a, policy):
 
     host, client = mp.context(root)
     owner = state["owner"] if state else None
-    role, skill = a.role, a.skill
     part = relay.flow.identifier(a.part)
-    risk = assessment(root, task, a, state)
+    if state:
+        relay.settled(state)
+        need(task == state["task"], "Reconcile local task changes with the shared journal")
+    details = assess(root, task, a, state)
+    role, skill, risk = a.role, details["skill"], details["risk"]
+    if details["next"] == "repair-environment":
+        return dict(details, status="pending", reason="repair-environment")
+    if role == "advisor" and risk == "routine" and a.action == "auto":
+        return dict(details, status="current", reason="routine")
     wid, installed = None, set()
     previous = records(home, project)
     excluded = set()
     if state:
-        relay.settled(state)
-        need(not state["book"].get("pause"), "Resume after resolving the pause")
         peer = {"technical": "product", "product": "technical", "planner": "planner"}.get(role)
         last = relay.assigned(state, peer) if peer else None
         if state["diverse"] and last:
             excluded.add(last["provider"].casefold())
         if any(r["task"] == task["relay"] and r["part"] == part and r["role"] == role
                and not r.get("outcome") for r in previous.values()):
-            return dict(status="pending", reason="prior-operation-open", risk=risk)
+            return dict(details, status="pending", reason="prior-operation-open")
     # No RPC, discovery or model use for the default or a mismatched/ambiguous host.
     if (policy and policy["host"] == host and policy["transport"] != "native" and owner
             and (not client or client == owner["agent"]) and role != "worker"
             and mp.NATIVE.get(owner["agent"], owner["provider"]) == owner["provider"]
-            and policy["expires"] > time.time() and risk != "repair-environment"):
+            and policy["expires"] > time.time()):
         wid, installed = escort.probe(root, policy)
 
     # A preview can share equal cost checks. The launch still reserves atomically.
@@ -314,17 +328,19 @@ def decide(root, home, project, task, state, a, policy):
 
     decision = mp.choose(policy, host, client, installed, owner, role, skill, risk, excluded, eligible,
                          lambda row: adjusted(row, previous, skill, role, risk, host),
-                         lambda row: outcomes(row, previous, skill, role, risk, host))
+                         lambda row: outcomes(row, previous, skill, role, risk, host),
+                         min_effort=details["min_effort"])
+    decision.update(details)
     if "choice" not in decision:
         return decision
     row = decision["choice"]
     decision["choice"] = public(row)
     if a.action == "choose" or decision["status"] != "eligible":
         return decision
-    return launch(root, home, project, task, state, a, policy, row, decision, previous, wid)
+    return launch(root, home, project, task, state, a, policy, row, decision, previous, wid, client)
 
 
-def launch(root, home, project, task, state, a, policy, row, decision, previous, wid):
+def launch(root, home, project, task, state, a, policy, row, decision, previous, wid, client):
     import escort
     import flow
     import relay
@@ -358,17 +374,17 @@ def launch(root, home, project, task, state, a, policy, row, decision, previous,
     requirements = [flow.identifier(r["id"]) for r in task["requirements"]]
     need(0 < len(requirements) <= 128, "Review the task scope")
     packet = dict(id=key, task=flow.identifier(task["id"]), part=a.part, role=a.role, session=session,
-                  skill=a.skill, risk=decision["risk"], revision=revision, requirements=requirements,
+                  skill=decision["skill"], risk=decision["risk"], revision=revision, requirements=requirements,
                   level=a.level)
     # Bounded instructions with no raw task/checkout text, executable fragments or user-provided links.
     prompt = (f"Loomix Harness. Read only. Use installed loomix-harness. "
               f"loomix --session {session} route resume. loomix --session {session} models brief. "
               f"Verify model, scope and pauses. Stop on mismatch or UNKNOWN. No delegation.")
-    run = dict(task=task["relay"], part=a.part, role=a.role, skill=a.skill, host=policy["host"],
+    run = dict(task=task["relay"], part=a.part, role=a.role, skill=decision["skill"], host=policy["host"],
                risk=decision["risk"], model_key=mp.identity(row), choice=public(row),
                session=session, started=int(time.time()), state="reserving")
     need(get_profile(home, project) == policy and time.time() < policy["expires"]
-         and mp.context(root)[0] == policy["host"], "Settings or environment changed")
+         and mp.context(root) == (policy["host"], client), "Settings or environment changed")
     previous[key] = run
     persist(home, project, previous)
     try:
@@ -436,6 +452,15 @@ def command(root, a):
     import spend
     if a.action == "calibrate":
         return calibrate(root, a)
+    if a.action == "assess":
+        # No private policy, spending ledger, executable probe or launch on this path.
+        if not flow.active(root):
+            need(not ws.safe(root, relay.REF).exists(), "Restore the shared task")
+            return assess(root, {}, a, None)
+        with ws.lease(root), relay.guard(root, a):
+            task = ws.read(root, flow.TASK)
+            state = relay.local(root, task) if "relay" in task else None
+            return assess(root, task, a, state)
     home, project = base(root), project_id(root)
     host, client = mp.context(root)
     policy = get_profile(home, project)

@@ -202,6 +202,9 @@ class Agents(unittest.TestCase):
                 "scripts/impact.py", "scripts/performance.py", "references/impact.md",
                 "references/performance.md", "examples/impact.json", "examples/impact-code.json",
                 "examples/performance-baseline.json", "examples/performance-loomix.json",
+                "examples/trials.json", "examples/assurance.json", "examples/architecture.json",
+                "examples/capacity.json", "references/refactor.md", "references/security.md",
+                "scripts/assurance.py", "scripts/escalation.py", "scripts/trials.py",
                 "references/models.md", "GUIDE.html", "examples/routing.json",
             ):
                 self.assertEqual((installed / name).read_bytes(), (BASE / name).read_bytes())

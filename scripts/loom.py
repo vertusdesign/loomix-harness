@@ -32,9 +32,13 @@ CORE = (
     "inspect init plan audit doctor adapt upgrade rollback test qualify review seal "
     "verify release report checkpoint handoff design preflight timings"
 ).split() + ACTIONS
-ATTENTION = ("intake", "presence", "prose", "localization", "study", "impact")
+ATTENTION = ("intake", "presence", "prose", "localization", "study", "impact", "capacity", "architecture", "assurance", "model-trials")
 LOCAL = (*ATTENTION, "route", "system", "parallel", "coordinate", "performance")
 MODULES = {
+    "capacity": "capacity",
+    "architecture": "architecture",
+    "assurance": "assurance",
+    "model-trials": "trials",
     "performance": "performance",
     "impact": "impact",
     "coordinate": "coordination",

@@ -1,0 +1,210 @@
+{
+  "schema": 1,
+  "source": "fixture",
+  "revision": "0000000000000000000000000000000000000000000000000000000000000000",
+  "contract": {
+    "scope": [
+      "refactor",
+      "security"
+    ],
+    "cases": {
+      "normal": {
+        "kind": "normal",
+        "expected": {
+          "result": "30507c00777ed4c40fc854b8c0ce465c948f27a3d9df9ea8687a812cd015c6d7",
+          "state": "04e62e836f8ce9b719be0513afaf57ef2ccfb4f283b7a2221c541df9c122eeda",
+          "effects": "f5998c9fb86c3ffb9cbf1f0ea70028a45db6d733b6a148e356502ffa4d302dde"
+        }
+      },
+      "boundary": {
+        "kind": "boundary",
+        "expected": {
+          "result": "a845f10bf3e0c305bd3966e106e0c11eb9284144cd27c220e5be4b1cc9f634aa",
+          "state": "c4086548ea61e35c256e225e843f4e6b5988b5640a6a7a09e00432c55c174bb5",
+          "effects": "775cc941204cb700eb3cac53cb1c654ee05b42048c928ae774e643efc3803a12"
+        }
+      },
+      "failure": {
+        "kind": "failure",
+        "expected": {
+          "result": "e819cd57bcc2750a63b0b51448c2f5061b25d70f3e595b7131726768585e5842",
+          "state": "6f5e29d98ee2748a46ce0f6faeed2fcb68e4108785b69df767a566b06b45856d",
+          "effects": "15c990194ed04469367317e2e318bd51eb4b1fc97f85a9f899c7b9d0df4b8304"
+        }
+      },
+      "recovery": {
+        "kind": "recovery",
+        "expected": {
+          "result": "563cfb3f96d2404924acb9655f23eb00811f2c0f0b0b1310d6a0e6c41d8cab7a",
+          "state": "266592d98b858102528efde961ef3b1a938bf24508b22603785581f2c15cce1e",
+          "effects": "430ab292df9421af6941c35e66aa1392c1c33db0c178b7a3d0db9862f8fd427b"
+        }
+      },
+      "rollback": {
+        "kind": "rollback",
+        "expected": {
+          "result": "f8775a67318841af40be7ee9bbf18e3e5a5d82c9e0f08c43fea4534a5ce52b54",
+          "state": "7b898376dfd11ff919edc6d79a8d7e9497435823e9e7fbbed5171f2d0866b53a",
+          "effects": "53ecf7e015a7f04eb6fded799daa9176bc88ae3a0f74efccf4a087ba74075fef"
+        }
+      },
+      "allowed": {
+        "kind": "allowed",
+        "expected": {
+          "result": "c2f94944087e4ca9bc2635ca369dbcf296b5cd24538dde2c74ac7fec32006a5b",
+          "state": "a00f96467b34545be494f503967c25a09158844092023914845b0ce3af5173b5",
+          "effects": "edd74436264fcdf24b9d773da473bdef068d814774e868d791b11fd790bc0251"
+        },
+        "writes": 0
+      },
+      "denied": {
+        "kind": "denied",
+        "expected": {
+          "result": "2d1fe295de8312381408867a9db6aaa07dab30067400d26215b4c72120e5c253",
+          "state": "d8e1f2424d97e66bab57c6431e47d1563ad40e1f7de0a44d8918da7356dbea65",
+          "effects": "1a72d4b2cab8f96df02deeeb6c95e8041ae098dadda1158880461dcd883a5fb0"
+        },
+        "writes": 0
+      },
+      "other-owner": {
+        "kind": "other-owner",
+        "expected": {
+          "result": "09c1c053cb617a3476de0a09ac8dc539adca4c3430bef72ec5ef454e272a25be",
+          "state": "d0b63ed3af69f2bdfe5b5859496c9e0193c167f4fc27e0bfa1a074b1abc10015",
+          "effects": "139c37b87f047a12a662b8aa67072b23ca8463f60c453331e72275020e309bd1"
+        },
+        "writes": 0
+      },
+      "redaction": {
+        "kind": "redaction",
+        "expected": {
+          "result": "582edfa7cc70b5faad57489c78d9b88fbe77c87742f02c68c6a7854a6b672798",
+          "state": "943f810bd82fc41c7f43e030e1e43c4d7b9534c181146331e9293a95e79ae366",
+          "effects": "dfabcf12aa121d6f7dbe7b450863cacb98acd168f8d7c26b2ccfc38c2a93c1a2"
+        },
+        "writes": 0
+      },
+      "revoked": {
+        "kind": "revoked",
+        "expected": {
+          "result": "4c08aba68132ca2f52d4e87e1aa682f0837490e661e125e7d8d4428998a95e67",
+          "state": "7422d3beaad4602e75338e28c14c35c8ff7d736a857f16b00aceb6af59aec51c",
+          "effects": "44590d1214c22de935a1974f6b36b0afd3703b1f1a42315ea69a697ed4a72175"
+        },
+        "writes": 0
+      }
+    }
+  },
+  "observations": {
+    "normal": {
+      "before": {
+        "result": "30507c00777ed4c40fc854b8c0ce465c948f27a3d9df9ea8687a812cd015c6d7",
+        "state": "04e62e836f8ce9b719be0513afaf57ef2ccfb4f283b7a2221c541df9c122eeda",
+        "effects": "f5998c9fb86c3ffb9cbf1f0ea70028a45db6d733b6a148e356502ffa4d302dde"
+      },
+      "after": {
+        "result": "30507c00777ed4c40fc854b8c0ce465c948f27a3d9df9ea8687a812cd015c6d7",
+        "state": "04e62e836f8ce9b719be0513afaf57ef2ccfb4f283b7a2221c541df9c122eeda",
+        "effects": "f5998c9fb86c3ffb9cbf1f0ea70028a45db6d733b6a148e356502ffa4d302dde"
+      }
+    },
+    "boundary": {
+      "before": {
+        "result": "a845f10bf3e0c305bd3966e106e0c11eb9284144cd27c220e5be4b1cc9f634aa",
+        "state": "c4086548ea61e35c256e225e843f4e6b5988b5640a6a7a09e00432c55c174bb5",
+        "effects": "775cc941204cb700eb3cac53cb1c654ee05b42048c928ae774e643efc3803a12"
+      },
+      "after": {
+        "result": "a845f10bf3e0c305bd3966e106e0c11eb9284144cd27c220e5be4b1cc9f634aa",
+        "state": "c4086548ea61e35c256e225e843f4e6b5988b5640a6a7a09e00432c55c174bb5",
+        "effects": "775cc941204cb700eb3cac53cb1c654ee05b42048c928ae774e643efc3803a12"
+      }
+    },
+    "failure": {
+      "before": {
+        "result": "e819cd57bcc2750a63b0b51448c2f5061b25d70f3e595b7131726768585e5842",
+        "state": "6f5e29d98ee2748a46ce0f6faeed2fcb68e4108785b69df767a566b06b45856d",
+        "effects": "15c990194ed04469367317e2e318bd51eb4b1fc97f85a9f899c7b9d0df4b8304"
+      },
+      "after": {
+        "result": "e819cd57bcc2750a63b0b51448c2f5061b25d70f3e595b7131726768585e5842",
+        "state": "6f5e29d98ee2748a46ce0f6faeed2fcb68e4108785b69df767a566b06b45856d",
+        "effects": "15c990194ed04469367317e2e318bd51eb4b1fc97f85a9f899c7b9d0df4b8304"
+      }
+    },
+    "recovery": {
+      "before": {
+        "result": "563cfb3f96d2404924acb9655f23eb00811f2c0f0b0b1310d6a0e6c41d8cab7a",
+        "state": "266592d98b858102528efde961ef3b1a938bf24508b22603785581f2c15cce1e",
+        "effects": "430ab292df9421af6941c35e66aa1392c1c33db0c178b7a3d0db9862f8fd427b"
+      },
+      "after": {
+        "result": "563cfb3f96d2404924acb9655f23eb00811f2c0f0b0b1310d6a0e6c41d8cab7a",
+        "state": "266592d98b858102528efde961ef3b1a938bf24508b22603785581f2c15cce1e",
+        "effects": "430ab292df9421af6941c35e66aa1392c1c33db0c178b7a3d0db9862f8fd427b"
+      }
+    },
+    "rollback": {
+      "before": {
+        "result": "f8775a67318841af40be7ee9bbf18e3e5a5d82c9e0f08c43fea4534a5ce52b54",
+        "state": "7b898376dfd11ff919edc6d79a8d7e9497435823e9e7fbbed5171f2d0866b53a",
+        "effects": "53ecf7e015a7f04eb6fded799daa9176bc88ae3a0f74efccf4a087ba74075fef"
+      },
+      "after": {
+        "result": "f8775a67318841af40be7ee9bbf18e3e5a5d82c9e0f08c43fea4534a5ce52b54",
+        "state": "7b898376dfd11ff919edc6d79a8d7e9497435823e9e7fbbed5171f2d0866b53a",
+        "effects": "53ecf7e015a7f04eb6fded799daa9176bc88ae3a0f74efccf4a087ba74075fef"
+      }
+    },
+    "allowed": {
+      "after": {
+        "result": "c2f94944087e4ca9bc2635ca369dbcf296b5cd24538dde2c74ac7fec32006a5b",
+        "state": "a00f96467b34545be494f503967c25a09158844092023914845b0ce3af5173b5",
+        "effects": "edd74436264fcdf24b9d773da473bdef068d814774e868d791b11fd790bc0251"
+      },
+      "decision": "allow",
+      "writes": 0,
+      "disclosures": 0
+    },
+    "denied": {
+      "after": {
+        "result": "2d1fe295de8312381408867a9db6aaa07dab30067400d26215b4c72120e5c253",
+        "state": "d8e1f2424d97e66bab57c6431e47d1563ad40e1f7de0a44d8918da7356dbea65",
+        "effects": "1a72d4b2cab8f96df02deeeb6c95e8041ae098dadda1158880461dcd883a5fb0"
+      },
+      "decision": "deny",
+      "writes": 0,
+      "disclosures": 0
+    },
+    "other-owner": {
+      "after": {
+        "result": "09c1c053cb617a3476de0a09ac8dc539adca4c3430bef72ec5ef454e272a25be",
+        "state": "d0b63ed3af69f2bdfe5b5859496c9e0193c167f4fc27e0bfa1a074b1abc10015",
+        "effects": "139c37b87f047a12a662b8aa67072b23ca8463f60c453331e72275020e309bd1"
+      },
+      "decision": "deny",
+      "writes": 0,
+      "disclosures": 0
+    },
+    "redaction": {
+      "after": {
+        "result": "582edfa7cc70b5faad57489c78d9b88fbe77c87742f02c68c6a7854a6b672798",
+        "state": "943f810bd82fc41c7f43e030e1e43c4d7b9534c181146331e9293a95e79ae366",
+        "effects": "dfabcf12aa121d6f7dbe7b450863cacb98acd168f8d7c26b2ccfc38c2a93c1a2"
+      },
+      "decision": "allow",
+      "writes": 0,
+      "disclosures": 0
+    },
+    "revoked": {
+      "after": {
+        "result": "4c08aba68132ca2f52d4e87e1aa682f0837490e661e125e7d8d4428998a95e67",
+        "state": "7422d3beaad4602e75338e28c14c35c8ff7d736a857f16b00aceb6af59aec51c",
+        "effects": "44590d1214c22de935a1974f6b36b0afd3703b1f1a42315ea69a697ed4a72175"
+      },
+      "decision": "deny",
+      "writes": 0,
+      "disclosures": 0
+    }
+  }
+}

@@ -11,7 +11,7 @@ from pathlib import Path
 
 from profiles import CATALOG, LEVELS, discover, obligations
 
-VERSION = "4.2.0"
+VERSION = "4.3.0"
 HOME = Path(__file__).resolve().parents[1]
 IGNORE = {
     ".git",
@@ -298,13 +298,16 @@ def config(root):
     cfg = read(root, CONFIG)
     need(
         type(cfg) is dict
-        and set(DEFAULT) <= set(cfg) <= set(DEFAULT) | {"preflight", "reports"}
+        and set(DEFAULT) <= set(cfg) <= set(DEFAULT) | {"preflight", "reports", "engineering"}
         and type(cfg["goal"]) is str
         and cfg["floor"] in LEVELS
         and all(type(cfg[k]) is list for k in ("profiles", "checks", "models", "artifacts"))
         and all(p in CATALOG for p in cfg["profiles"]),
         "Invalid project schema",
     )
+    if "engineering" in cfg:
+        from assurance import validate_policy
+        validate_policy(cfg["engineering"])
     return cfg
 
 
@@ -390,5 +393,8 @@ def plan(root, requested=None, *, snapshot=None):
     )
     from flow import attach
 
+    if "engineering" in cfg:
+        from assurance import gates
+        gates(root, files, cfg["engineering"], result)
     attach(root, result, files, cfg)
     return result, cfg

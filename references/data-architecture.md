@@ -1,0 +1,9 @@
+# Design the data path
+
+Start before selecting a database or changing a schema. Record the source of truth, reads, writes, consistency, retention, data classes, isolation boundaries, recovery objectives, query shapes, cardinality, skew and expected growth. Include imports, reporting, backups and deletes. Identify the smallest transaction that preserves each invariant.
+
+Compare viable stores on actual host support, access control, parallel writers, durability, lock behavior, indexing, operations, cost and recovery. For example, compare an embedded store for a single local writer with a managed relational service for concurrent transactions and a separate read model for expensive aggregates. A transfer to another system also creates reconciliation and operating costs. Use [architecture decisions](architecture.md) to document alternatives.
+
+For an analytics product, test raw indexed reads against incremental summaries with the same distribution of dates, products, users and sparse combinations. Inspect real query plans on synthetic data. Count rows scanned, round trips, sort spills, index size, write amplification and time holding locks. Test filters, pagination, time zones, late arrivals, duplicates, refresh lag and reprocessing. Compare totals to a separate direct calculation. The read model must rebuild from the source and resume safely after interruption.
+
+Check growth with indexes, temporary space, logs, backups and parallel versions during a migration. Use [capacity](capacity.md) to verify host headroom. Rehearse backup, restoration, expand, backfill, reconciliation, cutover and rollback on disposable copies. Verify old readers and writers, IDs, references, counts, exact aggregates, unacknowledged effects and adjacent records. No destructive cutover or live write without authorization.

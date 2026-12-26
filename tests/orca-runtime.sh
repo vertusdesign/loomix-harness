@@ -21,7 +21,10 @@ case "$*" in
   *'Loomix Harness task DEMO'*'route resume'*) printf '%s\n' "$name" > "$HOME/$name.receipt" ;;
   *'Loomix Harness. Read only.'*'models brief'*)
     case "$*" in
-      *claude-example*) printf '%s\n' "$name" > "$HOME/$name.auto" ;;
+      *claude-example*)
+        case "$*" in
+          *'--effort xhigh'*|*'--effort=xhigh'*) printf '%s\n' "$name" > "$HOME/$name.auto" ;;
+        esac ;;
     esac ;;
   *) touch "$HOME/$name.other" ;;
 esac
@@ -143,6 +146,7 @@ python3 -I - <<'PY'
 import json
 data = json.load(open("auto.json"))
 assert data["status"] == "launched" and data["choice"]["model"] == "claude-example"
+assert data["min_effort"] == "medium" and data["choice"]["effort"] == "xhigh"
 PY
 for attempt in {1..30}; do
   if [[ -s "$HOME/claude.auto" ]]; then break; fi

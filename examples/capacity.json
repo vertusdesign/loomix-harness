@@ -1,0 +1,69 @@
+{
+  "schema": "loomix-capacity-v1",
+  "source": "fixture",
+  "limits": {
+    "min_samples": 2000, "min_window_ms": 60000, "regression_percent": 5,
+    "reserve_percent": 20, "horizon_days": 180, "retention_days": 30,
+    "cpu_mcores": 2000, "memory_mib": 4096, "connections": 40, "iops": 1200,
+    "network_kib_s": 10000, "disk_mib": 20480, "monthly_micros": 50000000
+  },
+  "prices": {
+    "fixed_micros": 30000000, "storage_micros_gib": 500000,
+    "backup_copies": 2, "backup_micros_gib": 100000,
+    "egress_micros_gib": 200000, "operations_micros_million": 500000
+  },
+  "cases": [
+    {
+      "id": 1, "workload": 11, "environment": 21, "checks": 31, "expected": 41,
+      "offered": 12000, "min_rps": 120, "p95_ms": 150, "p99_ms": 300, "max_error_ppm": 1000
+    },
+    {
+      "id": 2, "workload": 12, "environment": 21, "checks": 32, "expected": 42,
+      "offered": 6000, "min_rps": 60, "p95_ms": 200, "p99_ms": 400, "max_error_ppm": 0
+    }
+  ],
+  "baseline": {
+    "usage": {
+      "existing_mib": 4096, "durable_mib_day": 24, "expiring_mib_day": 80,
+      "scratch_mib": 2048, "monthly_egress_mib": 12288, "monthly_operations": 8000000
+    },
+    "runs": [
+      {
+        "id": 1, "workload": 11, "environment": 21, "checks": 31,
+        "observed": 41, "checks_passed": true, "elapsed_ms": 96000,
+        "errors": 0, "dropped": 0, "unfinished": 0, "queue_start": 0, "queue_end": 0,
+        "latency_ms": [[60, 6000], [140, 5400], [270, 480], [400, 120]],
+        "peak": {"cpu_mcores": 1500, "memory_mib": 3000, "connections": 32, "iops": 880, "network_kib_s": 4000}
+      },
+      {
+        "id": 2, "workload": 12, "environment": 21, "checks": 32,
+        "observed": 42, "checks_passed": true, "elapsed_ms": 90000,
+        "errors": 0, "dropped": 0, "unfinished": 0, "queue_start": 0, "queue_end": 0,
+        "latency_ms": [[95, 3000], [180, 2700], [320, 240], [450, 60]],
+        "peak": {"cpu_mcores": 1200, "memory_mib": 2900, "connections": 24, "iops": 950, "network_kib_s": 5000}
+      }
+    ]
+  },
+  "candidate": {
+    "usage": {
+      "existing_mib": 4096, "durable_mib_day": 20, "expiring_mib_day": 60,
+      "scratch_mib": 1536, "monthly_egress_mib": 10240, "monthly_operations": 6000000
+    },
+    "runs": [
+      {
+        "id": 1, "workload": 11, "environment": 21, "checks": 31,
+        "observed": 41, "checks_passed": true, "elapsed_ms": 80000,
+        "errors": 0, "dropped": 0, "unfinished": 0, "queue_start": 0, "queue_end": 0,
+        "latency_ms": [[50, 6000], [110, 5400], [210, 480], [350, 120]],
+        "peak": {"cpu_mcores": 1300, "memory_mib": 2800, "connections": 26, "iops": 800, "network_kib_s": 3500}
+      },
+      {
+        "id": 2, "workload": 12, "environment": 21, "checks": 32,
+        "observed": 42, "checks_passed": true, "elapsed_ms": 75000,
+        "errors": 0, "dropped": 0, "unfinished": 0, "queue_start": 0, "queue_end": 0,
+        "latency_ms": [[85, 3000], [160, 2700], [290, 240], [400, 60]],
+        "peak": {"cpu_mcores": 1100, "memory_mib": 2700, "connections": 20, "iops": 860, "network_kib_s": 4400}
+      }
+    ]
+  }
+}

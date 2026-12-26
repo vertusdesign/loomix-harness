@@ -23,7 +23,7 @@
       "provider": "openai",
       "agent": "codex",
       "model": "gpt-example",
-      "effort": "default",
+      "effort": "medium",
       "available": false,
       "roles": [
         "planner",
@@ -49,7 +49,7 @@
       "provider": "anthropic",
       "agent": "claude",
       "model": "claude-example",
-      "effort": "default",
+      "effort": "xhigh",
       "available": false,
       "roles": [
         "planner",
@@ -60,6 +60,14 @@
       "scores": {
         "architecture": 90,
         "algorithms": 92,
+        "security": 88,
+        "refactor": 83,
+        "optimize": 79,
+        "capacity": 77,
+        "data-architecture": 88,
+        "infrastructure": 86,
+        "debugging": 88,
+        "research": 86,
         "review": 85
       },
       "premium": true,
@@ -74,7 +82,7 @@
       "provider": "google",
       "agent": "antigravity",
       "model": "gemini-example",
-      "effort": "default",
+      "effort": "medium",
       "available": false,
       "roles": [
         "planner",

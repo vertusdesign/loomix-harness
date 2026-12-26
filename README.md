@@ -1,14 +1,21 @@
-# Loomix Harness 4.2
+# Loomix Harness 4.3
 
 **Keep everyday work simple. Bring in a second opinion when the decision warrants it.**
 
-[Download the illustrated guide](https://github.com/vertusdesign/loomix-harness/releases/download/v4.2.0/GUIDE.html) · [Get version 4.2](https://github.com/vertusdesign/loomix-harness/releases/tag/v4.2.0) · [Changes](CHANGELOG.md) · [Upgrade from Loom Lite](#upgrade-an-adapted-project)
+[Illustrated offline guide](GUIDE.html) · [Public releases](https://github.com/vertusdesign/loomix-harness/releases) · [Changes](CHANGELOG.md) · [Upgrade from Loom Lite](#upgrade-an-adapted-project)
 
 Loomix Harness, formerly Loom Lite, gives coding agents a repeatable way to understand a project, pick the right checks and verify what will actually ship. A portable skill guides the conversation. A local Python CLI checks evidence. The core needs Python 3.9+ with the standard library and SQLite. Bring your own target SDKs, trusted host and independent reviewers.
 
 **First visit?** Open [GUIDE.html](GUIDE.html) from the download in any modern browser. It works offline. Then tell your agent “Connect Loomix to this project, keep our current checks and show me what is missing.” Choose defaults to keep working or guided setup to decide how much the agent may do.
 
-## What changed in 4.2?
+## What changed in 4.3?
+
+- **Challenge a difficult decision early.** [Model assessment](references/models.md) reads the scope of the current task, including protected paths, open findings and repeated failures. A small coordinating model can keep the conversation while a qualified specialist checks one decision. Verify the actual host, effort, approval and budget first. Compare [paired model trials](references/model-trials.md) before changing a policy.
+- **Design for actual constraints.** Compare [architectures](references/architecture.md), [data stores](references/data-architecture.md) and [hosting costs](references/infrastructure.md). Check Python imports against declared boundaries. Use native dependency checks for other languages.
+- **Protect behavior.** Plan a [refactor](references/refactor.md) or [security review](references/security.md). Freeze independent expected results, state and side effects. [Bind the checks](references/assurance.md) to the current candidate.
+- **Size the product.** Verify [performance](references/optimize.md), queues, retention, cost and headroom against a [capacity plan](references/capacity.md). A faster response that loses work fails the check.
+
+### More workflow tools
 
 - **Find out where time went.** [Task measurements](references/performance.md) separate declared waits, repeated checks and work between milestones. Compare matched trials with quality and cost data. An incomplete pair stays visible and blocks the speed comparison.
 - **Shorten the editing loop.** [Isolated diagnostics](references/preflight.md#optional-isolated-diagnostics) can run concurrently and reuse unchanged inputs when explicitly configured. The final qualification always runs fresh.
@@ -36,6 +43,10 @@ From a reviewed distribution, use a fresh output filename. These examples need n
 ~~~sh
 python -I -B -X utf8 scripts/loomix.py --version
 python -I -B -X utf8 scripts/loomix.py route ux-research --read
+python -I -B -X utf8 scripts/loomix.py architecture --input examples/architecture.json
+python -I -B -X utf8 scripts/loomix.py capacity --input examples/capacity.json
+python -I -B -X utf8 scripts/loomix.py assurance --input examples/assurance.json
+python -I -B -X utf8 scripts/loomix.py model-trials --input examples/trials.json
 python -I -B -X utf8 scripts/loomix.py --root examples/workshop design
 python -I -B -X utf8 scripts/loomix.py system --input examples/system.json --output index.html
 python -I -B -X utf8 scripts/loomix.py system --input examples/system.json --output index.html --check

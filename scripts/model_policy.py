@@ -9,10 +9,16 @@ from workspace import digest, need
 
 MODES = ("economy", "balanced", "quality", "manual")
 SKILLS = ("architecture", "implementation", "debugging", "algorithms", "tests", "review",
-          "design", "visual", "research", "localization", "documentation", "long-context")
+          "design", "visual", "research", "localization", "documentation", "long-context",
+          "refactor", "security", "optimize", "data-architecture", "infrastructure", "capacity")
+EFFORTS = ("default", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
+FLOORS = {"routine": (50, "default"), "specialist": (70, "medium"), "critical": (85, "high")}
+SPECIALTIES = {"architecture", "algorithms", "refactor", "optimize", "data-architecture",
+               "infrastructure", "capacity"}
 ROLES = ("worker", "planner", "advisor", "product", "technical")
 SIGNALS = ("routine", "shared", "architecture", "concurrency", "recovery", "irreversible",
-           "recurrence", "regression", "disagreement", "invariant", "mutation", "environment")
+           "recurrence", "regression", "disagreement", "invariant", "mutation", "environment",
+           "security", "refactor", "optimize", "data-architecture", "infrastructure", "capacity")
 LIMITS = ("run_cents", "task_cents", "project_daily_cents", "user_daily_cents",
           "premium_per_task", "parallel_premium")
 HOSTS = {
@@ -62,10 +68,14 @@ def native_match(client, row):
         name = row["model"].lower().removeprefix("openai/")
         return (row["provider"] == "openai" and "/" not in name
                 and re.fullmatch(r"(?:gpt|codex|o[1-9])(?:[.-][a-z0-9._-]+)?", name) is not None)
+    if client == "claude":
+        name = row["model"].lower().removeprefix("anthropic/")
+        return (row["provider"] == "anthropic" and
+                re.fullmatch(r"claude[.-][a-z0-9._-]+|opus|sonnet|haiku", name) is not None)
     return client in NATIVE and row["provider"] == NATIVE[client]
 
 
-def validate(p):
+def validate(p, *, stored=False):
     need(type(p) is dict and set(p) == set(
         "version mode host transport executable sha256 permissions allow_cross_vendor allow_paid "
         "limits reserve_percent expires models".split()), "Check policy fields")
@@ -93,8 +103,7 @@ def validate(p):
             "provider agent model effort available roles scores premium billing cents pool window "
             "units capacity".split()), "Invalid capability fields")
         need(all(LABEL.fullmatch(r[k]) for k in ("agent", "provider", "pool", "window"))
-             and MODEL.fullmatch(r["model"]) and r["effort"] in
-             ("default", "minimal", "low", "medium", "high", "xhigh", "max")
+             and MODEL.fullmatch(r["model"]) and r["effort"] in EFFORTS
              and all(type(r[k]) is bool for k in ("available", "premium"))
              and type(r["roles"]) is list and r["roles"] and set(r["roles"]) <= set(ROLES)
              and type(r["scores"]) is dict and r["scores"] and set(r["scores"]) <= set(SKILLS)
@@ -107,7 +116,12 @@ def validate(p):
         if method in ("launch", "orchestration"):
             need(r["agent"] in ORCA, "Agent cannot confirm a per-launch model")
         if r["agent"] in NATIVE:
-            need(native_match(r["agent"], r), "Provider does not match the client")
+            if stored and r["agent"] == "claude" and r["provider"] == "anthropic" and not native_match("claude", r):
+                # Preserve access to historical charges for aliases accepted in older v1 files.
+                # This object is an in-memory projection, never written back.
+                r["available"] = False
+            else:
+                need(native_match(r["agent"], r), "Provider does not match the client")
         key = identity(r)
         need(key not in seen, "Duplicate runtime model")
         seen.add(key)
@@ -130,17 +144,17 @@ def demand(role, skill, signals, failures=0, level="standard"):
     signals = set(signals)
     if "environment" in signals:
         return "repair-environment"
-    if (level in ("critical", "release") or
+    if (level in ("critical", "release") or skill == "security" or "security" in signals or
             signals & {"concurrency", "recovery", "irreversible", "mutation", "invariant"}):
         return "critical"
     if (failures >= 2 or signals - {"routine"} or level == "strict"
-            or skill in ("architecture", "algorithms") or role in ("technical", "product")):
+            or skill in SPECIALTIES or role in ("technical", "product")):
         return "specialist"
     return "routine"
 
 
 def choose(policy, host, client, installed, owner, role, skill, risk, excluded, usage, quality,
-           outcomes=None):
+           outcomes=None, *, min_effort="default"):
     """Intersect runtime facts, consent, capability, quality and budget, in that order."""
     def stop(why):
         return dict(status="pending" if role != "worker" else "current", reason=why, risk=risk)
@@ -156,14 +170,21 @@ def choose(policy, host, client, installed, owner, role, skill, risk, excluded, 
     if role == "worker":
         return stop("keep-writer")
     native = policy["transport"] == "native"
-    if not native and (not owner or (client and client != owner["agent"])
-                       or (owner["agent"] in NATIVE and NATIVE[owner["agent"]] != owner["provider"])):
+    if ((not owner and not native) or (owner and (
+            (client and client != owner["agent"])
+            or NATIVE.get(owner["agent"], owner["provider"]) != owner["provider"]))):
         return stop("unconfirmed-coordinator")
     mode = policy["mode"]
-    floor = {"routine": 50, "specialist": 70, "critical": 85}[risk]
+    floor, effort = FLOORS[risk]
+    required = max(EFFORTS.index(effort), EFFORTS.index(min_effort))
     candidates = []
     for r in policy["models"]:
         if not r["available"] or role not in r["roles"] or skill not in r["scores"]:
+            continue
+        # A previous policy may still say default. It proves no explicit level.
+        if EFFORTS.index(r["effort"]) < required:
+            continue
+        if r["agent"] == "claude" and r["effort"] in ("minimal", "ultra"):
             continue
         if native:
             if not native_match(client, r):

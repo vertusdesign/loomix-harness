@@ -15,6 +15,30 @@ Keep the writer in the current session. Delegate a bounded question when a decis
 
 Check `loomix models status` on arrival and after any environment change. In unconfigured projects stay in session, use the host's existing approved independent review process and leave missing evidence pending. Do not re-ask for optional upgrades. If blocked, group decisions in one message with the reason, exact access, maximum cost and a way to decline.
 
+## How the automatic assessment works
+
+Read `escalation` on applicable routes and on current task status. Recheck with `loomix models assess` after E1, when scope or evidence changes, after a failure and before independent review. In a relay run it as the owner with `--session OWNER`. Assessment works offline without reading a user policy, probing a host, launching a model or reserving quota. A pause, stale task or uncertain dispatch needs recovery first.
+
+| Observed need | Minimum skill score | Minimum explicit effort |
+| --- | ---: | --- |
+| Routine local work | 50 | The approved default is sufficient |
+| Specialist | 70 | `medium` |
+| Critical | 85 | `high` |
+
+* **Project and task.** A strict project, final reviewer, open finding, multiple packages or components, declared contract, handoff or two-pass task raises the floor to specialist. Bound architecture and capacity checks require a specialist, and a bound assurance check requires critical security review. So do five requirements, three distinct requirement source paths, six code paths or changes across three directories. Critical and release levels, blockers, protected data and permission changes require critical coverage.
+* **Scope.** The assessment checks planned paths, known changes, component and contract IDs. It recognizes interface, infrastructure and data work, and critical boundaries such as access, migration, recovery, concurrency and payments. For example, `auth/permissions.py` requires security expertise even with `--skill documentation --signal routine`. Simple `.md`, `.rst` and `.txt` edits do not trigger filename rules. These are conservative indicators. Never rely on them to find hidden effects inside a generically named file. Record additional risks explicitly and check each relevant discipline separately. Use a distinct stable part for each entry in `required_skills` and pass its exact `--skill`. All keep the highest applicable floor. If one is unavailable its review stays pending.
+* **Retries.** Two consecutive distinct failed checks on the same task and E1 require a specialist, three require critical coverage. A successful check breaks the streak. An interrupted check or latest failure labeled `environment` means repair and recheck first. Neither clears previous failures. Legacy Claude aliases that cannot be verified remain available for accounting only. Its presence never removes a safety floor. Earlier timing records without a task fingerprint count only for an exact current candidate. A missing history supplies no evidence. A malformed one needs reconciliation.
+* **Research.** Use `--research FILE` with an explicitly supplied [de-identified study](research.md#optional-traceability-check). Count distinct cited origin units across support and contrary observations. Several notes from one origin count once. Three cited origins or coverage gaps such as unresolved sources or unsupported claims require a specialist. Contrary findings require critical review. Verify independence, methods, scope and missing evidence separately. A larger model cannot supply an absent observation.
+
+~~~sh
+loomix models assess --research examples/study.json
+loomix --session OWNER models assess --role technical --min-effort high
+~~~
+
+The [synthetic study](../examples/study.json) has three observations from two origins and one contrary finding. It yields `critical` and `research` in a standalone assessment. Only counts and reason codes leave the local analysis. Pass the same evidence options to each decision. An earlier preview is never authority for a launch.
+
+The `next` field describes the needed expertise or repair. Only the decision's `status` can report a launch. Both `choose` and `auto` recompute the floors. `--skill` is optional. `--signal` and `--min-effort` can raise requirements. Never drop a requirement to fit a budget. Use the strongest applicable floor and resolve conflicting evidence before closing the decision. The writer stays in session.
+
 ## Set up once
 
 1. Start from a trusted installation outside the checkout. Use `loomix setup` for defaults or `loomix setup --guided` to discuss just the unknowns. The questions are for the agent to present in the user's language. The CLI returns structured output. It never prompts for credentials.
@@ -34,8 +58,11 @@ Use `setup --defaults` and the same preview/approval process to disable delegati
 
 ## Which models can run?
 
-* **Native client.** Use `transport: native`, the actual host (such as `codex`), empty executable and SHA-256 strings and `permissions: suggest`. Recommendations only. In Codex the candidate must be an approved OpenAI GPT, Codex or supported reasoning model for the Codex agent. Verify the host's actual model picker. No external client is launched. A command on PATH proves nothing.
-* **Orca.** Set `host: orca`, `permissions: restricted` and `transport: launch` for a direct session or `orchestration` for a ready orchestration context. Combine the verified catalog with the current installed agent list. The latter cannot prove a subscription, model entitlement or effort setting. Only per-launch selection is allowed. `allow_cross_vendor` must be true for a different provider. Never change global defaults. Check the effective launch receipt. If it says `check-in-host`, verify the model in the client before work. Use only confirmed subscription or local billing without automatic paid overflow.
+Native clients use `transport: native`, their actual host, empty executable and SHA-256 strings and `permissions: suggest`. Their recommendations require independent confirmation in the client. Loomix never launches an external client or edits a global preference in native mode.
+
+* **Codex.** Use `host: codex`, `agent: codex` and an approved OpenAI GPT, Codex or supported reasoning model in the actual model picker. Check [subagent settings](https://developers.openai.com/codex/subagents/) and the selected model's [supported reasoning effort](https://developers.openai.com/codex/config-reference/).
+* **Claude Code.** Use `host: claude`, `agent: claude` and a verified Anthropic Claude identifier. Check the effective model and effort in `/tasks` where available. Model aliases, allowlists and environment overrides can change the result. Follow the [Claude Code subagent guide](https://code.claude.com/docs/en/sub-agents).
+* **Orca.** Set `host: orca`, `permissions: restricted` and `transport: launch` for a direct session or `orchestration` for a ready orchestration context. Combine the verified catalog with the current installed agent list. The latter cannot prove a subscription, model entitlement or effort setting. Only [per-launch model and effort selection](https://orca.dev/docs/cli/reference) is allowed. `allow_cross_vendor` must be true for a different provider. Never change global defaults. Check the effective launch receipt. If it says `check-in-host`, verify the actual agent, model and effort in the client before work. Any conflicting receipt requires reconciliation. Use only confirmed subscription or local billing without automatic paid overflow.
 * **Capped broker.** For a separately trusted local broker use `host: terminal`, `transport: gateway` and restricted permissions. Paid API access also requires `allow_paid`, a positive per-model ceiling in cents, all applicable budgets and a hard limit enforced by the broker. No broker, vendor API implementation or API keys ship with Loomix.
 * **Unknown or conflicting environment.** Stay in session or leave the check pending. A host mismatch, unsupported client, paused task, stale catalog or unverified worktree cannot start a specialist. Never switch by guessing a model name.
 
@@ -48,11 +75,11 @@ The policy scores a capability from 0 to 100. Replace the example scores with ev
 | quality | Prefer the highest adequate score, then lower cost. |
 | manual | Return a recommendation only. |
 
-Routine, specialist and critical floors are 50, 70 and 85. Risk signals, local requirements, failures and open findings can raise the floor. A budget cannot lower it. A configured diversity requirement excludes the peer's provider. Missing coverage means pending. CLI help lists accepted roles, skills and repeatable `--signal` values.
+Version 1 policies remain readable. On upgrade, a row with `effort: default` cannot establish a specialist or critical floor. Verify each exact model and effort, then preview and approve any changed policy. Supported explicit labels in increasing order are `minimal`, `low`, `medium`, `high`, `xhigh`, `max` and `ultra`. Actual support depends on the model, client and adapter. Effort alone establishes no quality score. Each combination needs separate evidence. A configured diversity requirement excludes the peer's provider. Missing coverage means pending. CLI help lists accepted roles, skills and repeatable `--signal` values.
 
 ## One subtask from start to finish
 
-Use a stable part ID and a relevant skill. Use the current `--level` for elevated acceptance. An active relay requires its owner's session. `choose` may probe a configured host but starts no work. `auto` may launch immediately within the approved policy. Never create a new part just to retry.
+Use a stable part ID and check the inferred skill. Use the current `--level` for elevated acceptance. An active relay requires its owner's session. `choose` may probe a configured host but starts no work. `auto` may launch immediately within the approved policy. Never create a new part just to retry.
 
 ~~~sh
 loomix --session OWNER models choose --role advisor --skill architecture --signal shared --part retry-contract
@@ -74,7 +101,7 @@ Replace zero with the verified charge. Use `reworked`, `rejected` or `stopped` a
 
 When the existing quality and cost ranking ties, Loomix uses local outcomes only if every tied candidate has five or more comparable finished assessments. Among the last twenty per model, it prefers fewer runs with defects or rework, then fewer retries, then shorter median time from launch to settlement. Settlement can include human or queue delays. A missing sample keeps the deterministic tie order. This step cannot override the capability floor, vendor permissions, availability or budget.
 
-Compare matched tasks by capability and risk. Track first-pass acceptance, missed defects, revisions, elapsed time, quota and total cost including reviews. After five comparable outcomes, up to twenty recent results can reduce a prior score by at most a quarter. They cannot expand permissions or raise its ceiling. `models calibrate --input FILE` recomputes a suggestion from a complete [benchmark](benchmark.md), including scope. Add `--routing` for routing cases. Inspect recovery separately. Fixtures do not establish real model quality and suggestions never rewrite a policy.
+Compare [matched model and effort trials](model-trials.md) by capability and risk. Track first-pass acceptance, missed defects, revisions, elapsed time, quota and total cost including reviews. After five comparable outcomes, up to twenty recent results can reduce a prior score by at most a quarter. They cannot expand permissions or raise its ceiling. `models calibrate --input FILE` recomputes a suggestion from a complete [benchmark](benchmark.md), including scope. Add `--routing` for routing cases. Inspect recovery separately. Fixtures do not establish real model quality and suggestions never rewrite a policy.
 
 ## Optional broker protocol
 

@@ -122,7 +122,8 @@ def dispatch(root, policy, row, wid, packet, prompt):
             receipt["operation"] = receipt_id(result["operationId"])
         actual = result.get("launch", {}).get("effective")
     if actual is not None:
-        need(actual.get("agent", row["agent"]) == row["agent"] and actual["model"] == row["model"]
+        need(actual["model"] == row["model"]
+             and all(actual.get(k, row[k]) == row[k] for k in ("agent", "provider", "billing"))
              and (row["effort"] == "default" or actual.get("effort") == row["effort"]),
              "Unexpected effective model")
     receipt["model_receipt"] = "reported" if actual is not None else "check-in-host"

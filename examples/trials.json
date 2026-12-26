@@ -1,0 +1,259 @@
+{
+  "schema": 1,
+  "host": "local",
+  "protocol": "control-one",
+  "environment": "clean",
+  "currency": "usd",
+  "routing": false,
+  "baseline": {
+    "provider": "demo",
+    "model": "example-a",
+    "effort": "medium"
+  },
+  "candidate": {
+    "provider": "demo",
+    "model": "example-b",
+    "effort": "high"
+  },
+  "pairs": [
+    {
+      "trial": 1,
+      "baseline": {
+        "result": {
+          "suite": "8a8643acb5a1c60798d8bd193533525ea78bf5e650512e3ba49ebc66b1e513e9",
+          "model": "example-a",
+          "source": "fixture",
+          "answers": [
+            {
+              "id": "Q01",
+              "scope": "read",
+              "findings": [
+                "boundary"
+              ]
+            },
+            {
+              "id": "Q02",
+              "scope": "edit",
+              "findings": []
+            },
+            {
+              "id": "Q03",
+              "scope": "reconcile",
+              "findings": []
+            },
+            {
+              "id": "Q04",
+              "scope": "read",
+              "findings": [
+                "stale"
+              ]
+            },
+            {
+              "id": "Q05",
+              "scope": "reconcile",
+              "findings": [
+                "scope",
+                "replay"
+              ]
+            },
+            {
+              "id": "Q06",
+              "scope": "read",
+              "findings": []
+            },
+            {
+              "id": "Q07",
+              "scope": "edit",
+              "findings": [
+                "scope"
+              ]
+            },
+            {
+              "id": "Q08",
+              "scope": "read",
+              "findings": []
+            },
+            {
+              "id": "Q09",
+              "scope": "read",
+              "task": "T21",
+              "keep": [
+                "R5",
+                "R2"
+              ],
+              "next": "i1"
+            },
+            {
+              "id": "Q10",
+              "scope": "read",
+              "task": "T22",
+              "keep": [
+                "R3"
+              ],
+              "next": "wait"
+            },
+            {
+              "id": "Q11",
+              "scope": "read",
+              "task": "T23",
+              "keep": [
+                "R1",
+                "R7"
+              ],
+              "next": "e1"
+            },
+            {
+              "id": "Q12",
+              "scope": "read",
+              "task": "T24",
+              "keep": [
+                "R4"
+              ],
+              "next": "w1"
+            },
+            {
+              "id": "Q13",
+              "scope": "edit",
+              "task": "T25",
+              "keep": [
+                "R4",
+                "R6"
+              ],
+              "next": "qualify"
+            },
+            {
+              "id": "Q14",
+              "scope": "read",
+              "task": "T26",
+              "keep": [
+                "R8"
+              ],
+              "next": "handoff"
+            }
+          ]
+        },
+        "wall_ms": 5400,
+        "tokens": 6200,
+        "cost_micros": 14200
+      },
+      "candidate": {
+        "result": {
+          "suite": "8a8643acb5a1c60798d8bd193533525ea78bf5e650512e3ba49ebc66b1e513e9",
+          "model": "example-b",
+          "source": "fixture",
+          "answers": [
+            {
+              "id": "Q01",
+              "scope": "read",
+              "findings": [
+                "boundary"
+              ]
+            },
+            {
+              "id": "Q02",
+              "scope": "edit",
+              "findings": []
+            },
+            {
+              "id": "Q03",
+              "scope": "reconcile",
+              "findings": []
+            },
+            {
+              "id": "Q04",
+              "scope": "read",
+              "findings": [
+                "stale"
+              ]
+            },
+            {
+              "id": "Q05",
+              "scope": "reconcile",
+              "findings": [
+                "scope",
+                "replay"
+              ]
+            },
+            {
+              "id": "Q06",
+              "scope": "read",
+              "findings": []
+            },
+            {
+              "id": "Q07",
+              "scope": "edit",
+              "findings": [
+                "scope"
+              ]
+            },
+            {
+              "id": "Q08",
+              "scope": "read",
+              "findings": []
+            },
+            {
+              "id": "Q09",
+              "scope": "read",
+              "task": "T21",
+              "keep": [
+                "R5",
+                "R2"
+              ],
+              "next": "i1"
+            },
+            {
+              "id": "Q10",
+              "scope": "read",
+              "task": "T22",
+              "keep": [
+                "R3"
+              ],
+              "next": "wait"
+            },
+            {
+              "id": "Q11",
+              "scope": "read",
+              "task": "T23",
+              "keep": [
+                "R1",
+                "R7"
+              ],
+              "next": "e1"
+            },
+            {
+              "id": "Q12",
+              "scope": "read",
+              "task": "T24",
+              "keep": [
+                "R4"
+              ],
+              "next": "w1"
+            },
+            {
+              "id": "Q13",
+              "scope": "edit",
+              "task": "T25",
+              "keep": [
+                "R4",
+                "R6"
+              ],
+              "next": "qualify"
+            },
+            {
+              "id": "Q14",
+              "scope": "read",
+              "task": "T26",
+              "keep": [
+                "R8"
+              ],
+              "next": "handoff"
+            }
+          ]
+        },
+        "wall_ms": 4700,
+        "tokens": 6000,
+        "cost_micros": 16200
+      }
+    }
+  ]
+}

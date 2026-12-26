@@ -40,6 +40,7 @@ PENDING = "pending.json"
 
 # Do not read arbitrary files from a checkout, even if they have a familiar extension.
 FILES = set(
+    "examples/architecture.json examples/assurance.json examples/capacity.json examples/trials.json "
     "SKILL.md README.md PROFILES.md SOURCES.md ATTRIBUTION.md CHANGELOG.md LICENSE GUIDE.html "
     "agents/openai.yaml scripts/probe.js examples/capture_ui.py skills/loom-ux/SKILL.md "
     "examples/system.json examples/localization.json examples/study.json examples/preflight.json "
@@ -49,6 +50,7 @@ FILES = set(
 FILES.update(
     f"scripts/{stem}.py"
     for stem in (
+        "architecture capacity assurance escalation trials "
         "adapter agents benchmark bridges dashboard design flow gate journal loom models orca profiles "
         "relay tokens workspace yamleer intake presence prose routing preflight timing receipts "
         "design_system localization study loomix model_policy spend harness escort parallel coordination performance impact"
@@ -57,6 +59,7 @@ FILES.update(
 FILES.update(
     f"references/{stem}.md"
     for stem in (
+        "architecture refactor security optimize data-architecture infrastructure capacity model-trials assurance "
         "acceptance agents benchmark bootstrap bridges design engineering handoff macos memory orca "
         "plan product-design release research tokens transfer visual wff workflow writing yamleer intake presence routing "
         "design-system localization preflight accessibility teams budgets models performance impact"

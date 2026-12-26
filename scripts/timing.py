@@ -16,8 +16,17 @@ def utc():
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
+def task_key(task):
+    """A new requirement set starts a fresh failure streak. Retain no task ID or text."""
+    if task.get("id") and task.get("E1"):
+        return digest([task["id"], task["E1"]])
+    return None
+
+
 def valid(row):
     keys = {"candidate", "policy", "scope"}
+    if type(row) is dict and "task_key" in row:
+        keys.add("task_key")
     when = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}\+00:00"
 
     def interval(item, fields):
@@ -32,7 +41,7 @@ def valid(row):
             and row["action"] in {"preflight", "test", "qualify"}
             and row["reason"] in (*REASONS, "changed", "next-stage")
             and row["status"] in {"running", "failed", "qualified", "tested", "preflight-passed"}
-            and type(row["changes"]) is list and set(row["changes"]) <= keys
+            and type(row["changes"]) is list and set(row["changes"]) <= keys - {"task_key"}
             and type(row["stages"]) is list
             and all(interval(s, {"stage", "start", "status"})
                     and s["status"] in {"failed", "passed"}
@@ -66,6 +75,9 @@ class Attempt:
                       else "next-stage" if old.get("action") != action else "retry")
         self.row = dict(facts, run=run, action=action, reason=reason, changes=changes,
                         start=utc(), stages=[], status="running")
+        key = task_key(p.get("task", {}))
+        if key:
+            self.row["task_key"] = key
         self.timer = time.monotonic()
         self.rows = self.rows[-49:] + [self.row]
         self.flush()
