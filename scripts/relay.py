@@ -1,12 +1,14 @@
 """Serialized local task transfers for cooperating agents in linked Git worktrees."""
 
+import os
+from pathlib import Path
 import re
 import secrets
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
 import flow
-from workspace import CACHE, checkout, digest, file_lock, inventory, need, read, safe, save
+from workspace import CACHE, checkout, digest, file_lock, inventory, link, need, read, safe, save
 
 REF = CACHE + "relay.json"
 ROLES = ("worker", "planner", "advisor", "product", "technical")
@@ -38,27 +40,55 @@ def register(sub):
             p.add_argument("--revision", type=int, required=True)
 
 
-def common(root):
-    """Only normal checkouts and reciprocal Git worktree mappings, no Git subprocess."""
+def _pointer(path, observe):
+    if not observe:
+        return path.read_text(encoding="utf8").strip()
+    with path.open("rb") as stream:
+        raw = stream.read(16385)
+    need(len(raw) <= 16384, "Oversized Git pointer")
+    value = raw.decode("utf8").strip()
+    need(value and not any(c in value for c in "\0\r\n"), "Invalid Git pointer")
+    return value
+
+
+def _local_path(base, value, observe):
+    if not observe:
+        return (base / value).resolve(strict=True)
+    need(not value.replace(chr(92), "/").startswith("//"), "Local Git pointers only")
+    path = Path(value)
+    need(not path.drive or path.is_absolute(), "Use an unambiguous Git pointer")
+    return Path(os.path.normpath(base / path))
+
+
+def git_dirs(root, *, observe=False, expected=None):
+    """Keep native relay resolution. Bound passive probes and verify peers before following links."""
+    observe = observe or expected is not None
     entry = safe(root, ".git")
     if entry.is_dir():
-        base = entry
+        base = target = entry
     else:
         need(entry.is_file(), "Shared mode needs a trusted local Git checkout")
-        line = entry.read_text(encoding="utf8").strip()
+        line = _pointer(entry, observe)
         need(line.startswith("gitdir: "), "Unknown Git directory")
-        target = (root / line[8:]).resolve(strict=True)
+        target = _local_path(root, line[8:], observe)
         base = target.parent.parent
         need(target.parent.name == "worktrees" and base.name == ".git", "Unsupported Git layout")
-        back = safe(target, "gitdir").read_text(encoding="utf8").strip()
-        pointer = safe(target, "commondir").read_text(encoding="utf8").strip()
+    need(expected is None or base == expected, "Different repository")
+    if target != base:
+        if observe:
+            need(not any(link(p.lstat()) for p in (target, *target.parents)), "Linked Git metadata")
+        back = _pointer(safe(target, "gitdir"), observe)
+        pointer = _pointer(safe(target, "commondir"), observe)
         need(
-            (target / back).resolve(strict=True) == entry
-            and (target / pointer).resolve(strict=True) == base,
+            _local_path(target, back, observe) == entry and _local_path(target, pointer, observe) == base,
             "Unconfirmed Git worktree",
         )
     need(safe(base, "HEAD").is_file() and safe(base, "objects").is_dir(), "Not a Git checkout")
-    return safe(base, "loom-lite-v1")
+    return base, target
+
+
+def common(root):
+    return safe(git_dirs(root)[0], "loom-lite-v1")
 
 
 def store(root, task, create=False):

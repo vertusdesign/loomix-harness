@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-OzkwkruCZ8fgyNOucWzgtMZDxTJCdl82LK4z7Z9Jk9I='; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Loomix Harness 4.0 · User guide</title>
+  <title>Loomix Harness 4.1 preview · User guide</title>
   <style>
 :root {
   color-scheme: light;
@@ -236,7 +236,7 @@ footer { border-top: 1px solid var(--ink); color: var(--muted); }
     <svg aria-hidden="true" focusable="false" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4.5">
       <path d="M7 4v18a11 11 0 0 0 11 11h18M16 4v15a5 5 0 0 0 5 5h15M25 4v9a2 2 0 0 0 2 2h9"/>
     </svg>
-    User guide <span class="version">4.0</span>
+    User guide <span class="version">4.1 preview</span>
   </div>
   <nav class="shortcuts" aria-label="Shortcuts">
     <a href="#examples">Examples</a>
@@ -351,6 +351,7 @@ footer { border-top: 1px solid var(--ink); color: var(--muted); }
         <details>
           <summary>Teams · Divide the work and review together</summary>
           <blockquote>“Give one person the storage change and another the editor message. Name the owner of the shared component. Have independent reviewers challenge the combined version.”</blockquote>
+          <p><strong>What if a test keeps running after a session ends?</strong> If you asked to wait for other sessions, the agent checks which ones are still active. When only an isolated test remains, the agent can start in a separate copy without a reminder. If you asked to wait for the result, it waits for that result. Before combining changes, it checks the destination again.</p>
           <p><strong>Compare the two results.</strong> Have the product reviewer reopen the article and the technical reviewer interrupt the save. A correct message can still hide a stale draft. Repeat both reviews after a fix.</p>
         </details>
         <h3>Other ways to use Loomix</h3>
@@ -488,7 +489,7 @@ loomix models choose --role technical --skill architecture</code></pre>
   </div>
 </main>
 <footer class="frame">
-  <span>Loomix Harness 4.0 &nbsp;·&nbsp; Offline user guide</span>
+  <span>Loomix Harness 4.1 preview &nbsp;·&nbsp; Offline user guide</span>
   <a href="#top">Back to the top <span aria-hidden="true">&nbsp;↑</span></a>
 </footer>
 </body>

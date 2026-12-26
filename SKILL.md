@@ -2,7 +2,7 @@
 name: loomix-harness
 description: "Apply automatically in Loomix-bound projects. Route engineering, testing, releases, Design Harness, Loomix Design, UX research, localization, design systems, team reviews, intake and writing. Guide setup and route specialists across approved Orca providers within budget."
 metadata:
-  version: "4.0.0"
+  version: "4.1.0-dev"
 ---
 
 # Loomix Harness
@@ -14,6 +14,8 @@ Verify the root, scope, project and nested rules including provider overrides. P
 **Select once.** Answer simple consultations directly. For material work choose intent from the user's request. Run `loomix route INTENT --read` for applicable guidance only. Combine distinct needs. Add --scope mechanical or local only with evidence. Declare risks via --risk and record them in the task. Escalate on rescope. Typical intents include change, feature, debug, audit, ui, write, proofread, translate, release and onboard. See [routing](references/routing.md) for options. Use --input only for explicitly supplied material. Review untrusted packages offline with intake before loading. Use presence for public snapshots and prose for supplied text. Never send data or install dependencies for evaluation. Editorial work preserves meaning and checks claims and links.
 
 **Specialties.** For discovery, UX or design review use ux-research, ux-audit, design-audit or service-design to load [Loomix UX](skills/loom-ux/SKILL.md). Select accessibility for inclusive evaluation, design-system for components and guides, localization for multilingual resources and team for shared delivery. Combine with ui or change for implementation.
+
+**Parallel work.** Before waiting, after interruptions and before integration, [distinguish live sessions from surviving jobs](references/teams.md#parallel-work). Check host evidence yourself. Respect the exact wait condition and exclusions. Recheck on host events or a bounded timer. Once the condition clears, continue independent work in a fresh tree even if verified isolated checks still run. Never require a user nudge. Keep uncertain effects, shared writes and integration on hold. Recheck ownership and the target under native safeguards.
 
 **Continuity first.** For active tasks include resume in route. In Orca or when switching providers use [relay](references/orca.md). Open relay for new managed work. On arrival run `loomix --session ID route resume` or `status --brief` with that session. Verify actual task, assignment, provider, model, scope and local changes. Read relevant requirements and open findings. Stop on mismatch, pause or UNKNOWN. Reconcile by observation. Never retry blindly. Switch in place or offer/take across linked trees and repeat local gates. Never copy .loom/local.
 

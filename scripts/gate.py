@@ -79,12 +79,19 @@ def validate(record, p, cfg):
 
 
 def run(root, p, cfg, trust, qualify, *, selected=None, reason="auto", source=None):
+    from parallel import activity
+
+    need(trust == p["candidate"], "Review the checkout and adapters first. Supply --trust with the full candidate")
+    need(not qualify or selected is None, "Qualification cannot be filtered")
+    with activity(root):
+        return _run(root, p, cfg, qualify, selected, reason, source)
+
+
+def _run(root, p, cfg, qualify, selected, reason, source):
     from timing import Attempt
     from preflight import required
 
     key = p["candidate"]
-    need(trust == key, "Review the checkout and adapters first. Supply --trust with the full candidate")
-    need(not qualify or selected is None, "Qualification cannot be filtered")
     action = "qualify" if qualify else "test" if selected is None else "preflight"
     record = dict(candidate=key, run=secrets.token_hex(16), checks={}, models={})
     path = CACHE + key + ".json"

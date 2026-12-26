@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.1.0-dev · Unreleased
+
+- [Coordinate parallel work](references/teams.md#parallel-work) across linked worktrees. The agent distinguishes a live session from a check that outlived it and resumes independent work when the user's condition is met.
+- Show active Loomix checks in relevant CLI views. Compare a target branch and commit before integration. Activity never grants approval or changes the candidate or its evidence.
+
 ## 4.0.0 · Loomix Harness
 
 - Renamed Loom Lite and added an illustrated [offline guide](GUIDE.html). The new CLI is `scripts/loomix.py`. Existing `.loom` projects and the old CLI entry point remain supported.

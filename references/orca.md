@@ -22,6 +22,8 @@ Use a single-user repository with a `.git` directory and local worktrees linked 
 
 ## Resume a task
 
+After a handoff or interruption, follow [parallel work](teams.md#parallel-work). Check live turns separately from leftover jobs. An ended turn cannot clear a pending dispatch, pause or shared write.
+
 In the current worktree run `loomix --session S1 route resume` or just `loomix --session S1 status --brief`. The first already includes brief task status. For a local task without a shared journal, use `loomix status --brief`. These commands leave pauses in place and launch no agent.
 
 Check the task, owner, role, provider and model against the actual session. For shared tasks continue only with `relay.assignment=current`. The `next` field describes a step without authorizing it. Check local rules and your package in `.loom/task.json`. If `task_changed=true`, reconcile local changes with the journal. Repeat required checks after a revision change.

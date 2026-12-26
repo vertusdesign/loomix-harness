@@ -33,8 +33,9 @@ CORE = (
     "verify release report checkpoint handoff design preflight timings"
 ).split() + ACTIONS
 ATTENTION = ("intake", "presence", "prose", "localization", "study")
-LOCAL = (*ATTENTION, "route", "system")
+LOCAL = (*ATTENTION, "route", "system", "parallel")
 MODULES = {
+    "parallel": "parallel",
     "setup": "harness",
     "models": "harness",
     "host": "agents",
@@ -310,6 +311,12 @@ def main():
             resolved = a.root.resolve(strict=True)
             with lease(resolved), relay.guard(resolved, a):
                 result = execute(a)
+        if (a.command in ("plan", "status") or
+                (a.command == "route" and set(getattr(a, "intent", ())) &
+                 {"change", "feature", "debug", "ui", "team", "release", "resume", "switch", "onboard"})):
+            from parallel import annotate
+
+            result = annotate(a.root.resolve(strict=True), a, result)
         if result is False:
             return 1
         if result is not None:

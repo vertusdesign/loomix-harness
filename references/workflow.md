@@ -8,6 +8,8 @@ Keep the current writer. For required independent work or a concrete escalation 
 
 ## First steps
 
+When another session or job might affect this work, apply [parallel work](teams.md#parallel-work) before waiting. Recheck at integration even if the earlier check found no conflicts.
+
 Read nested rules and `loomix plan`. Choose FULL for shared effects, uncertainty, new state, new flows, permissions, data, cross-screen or integration work. FAST fits a known local scope. MICRO allows one worker and one reversible mechanical edit in one file. Preserve the project floor independently. Add relevant profiles before work. Never lower the mode after E1.
 
 Use `loomix start --task D17 --mode FULL` once. Add `--design` for UI, `--two-pass` to separate behavior and presentation in FULL. Bind real sources and testable expectations per requirement in .loom/task.json. Attach [design inputs](bridges.md) before `loomix e1`. Recipients also run `loomix i1`. Obtain independent plans in clean contexts and a separate read-only feasibility review for FAST/FULL. Resolve conflicts with the owner, assign disjoint paths, record decisions, then run `loomix w1` before edits. Resume at the first open step. Inspect path changes with adapt. See the complete guide for the task schema.

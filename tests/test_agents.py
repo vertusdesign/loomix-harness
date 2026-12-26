@@ -198,9 +198,11 @@ class Agents(unittest.TestCase):
             for name in (
                 "scripts/loomix.py", "scripts/model_policy.py", "scripts/spend.py",
                 "scripts/harness.py", "scripts/escort.py", "references/budgets.md",
+                "scripts/parallel.py", "references/teams.md",
                 "references/models.md", "GUIDE.html", "examples/routing.json",
             ):
                 self.assertEqual((installed / name).read_bytes(), (BASE / name).read_bytes())
+            self.assertEqual(cli(installed, "parallel")["local"], "inspect-scope")
             self.assertEqual(cli(installed, "intake", "pack")["skills"], 1)
             self.assertFalse(cli(installed, "prose", "pack/SKILL.md")["attention"])
             selected = cli(installed, "route", "proofread", "--read")

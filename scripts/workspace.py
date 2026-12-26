@@ -11,7 +11,7 @@ from pathlib import Path
 
 from profiles import CATALOG, LEVELS, discover, obligations
 
-VERSION = "4.0.0"
+VERSION = "4.1.0-dev"
 HOME = Path(__file__).resolve().parents[1]
 IGNORE = {
     ".git",
@@ -234,7 +234,7 @@ def file_lock(lock):
                 fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             raise ValueError("Project busy. Retry after the active check") from None
-        yield
+        yield stream
 
 
 def init(root, profiles, goal, floor):

@@ -1,8 +1,8 @@
-# Loomix Harness 4.0
+# Loomix Harness 4.1 · Development preview
 
 **Keep everyday work simple. Bring in a second opinion when the decision warrants it.**
 
-[Download the illustrated guide](https://github.com/vertusdesign/loomix-harness/releases/download/v4.0.0/GUIDE.html) · [Get version 4.0](https://github.com/vertusdesign/loomix-harness/releases/tag/v4.0.0) · [Changes](CHANGELOG.md) · [Upgrade from Loom Lite](#upgrade-an-adapted-project)
+[Download the 4.0 guide](https://github.com/vertusdesign/loomix-harness/releases/download/v4.0.0/GUIDE.html) · [Get version 4.0](https://github.com/vertusdesign/loomix-harness/releases/tag/v4.0.0) · [Changes](CHANGELOG.md) · [Upgrade from Loom Lite](#upgrade-an-adapted-project)
 
 Loomix Harness, formerly Loom Lite, gives coding agents a repeatable way to understand a project, pick the right checks and verify what will actually ship. A portable skill guides the conversation. A local Python CLI checks evidence. The core needs Python 3.9+ with the standard library and SQLite. Bring your own target SDKs, trusted host and independent reviewers.
 
@@ -14,6 +14,7 @@ Loomix Harness, formerly Loom Lite, gives coding agents a repeatable way to unde
 | --- | --- |
 | “Bring our README up to date.” | Check changed claims and links in this session. Escalate only the parts that depend on uncertain behavior. |
 | “Can a retry send this notification twice?” | Trace recovery, capture a counterexample and involve an approved specialist for the risky decision. |
+| “Start once the other sessions finish.” | [Check session state and background jobs separately](references/teams.md#parallel-work). Continue in a separate worktree when only isolated checks remain. Recheck the destination before integration. |
 | “Resume this task in another Orca model.” | Check the writer, assignment, current tree, pauses and missing evidence before continuing. |
 | “Ship the multilingual settings screen.” | Check terminology, interaction states, accessibility, design consistency and the exact release candidate. |
 
