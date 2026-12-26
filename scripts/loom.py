@@ -162,7 +162,8 @@ def execute(a):
         files = {}
         p, cfg = plan(root, a.level, snapshot=files)
         return preflight.command(root, p, cfg, a, files)
-    p, cfg = plan(root, "release" if cmd == "release" else a.level)
+    files = {} if cmd in ("test", "qualify") else None
+    p, cfg = plan(root, "release" if cmd == "release" else a.level, snapshot=files)
     if cmd in ("handoff", "checkpoint"):
         import flow
 
@@ -198,7 +199,7 @@ def execute(a):
 
     if cmd in ("test", "qualify"):
         return run(root, p, cfg, a.trust, cmd == "qualify", reason=a.reason,
-                   source=getattr(a, "reports_from", None))
+                   source=getattr(a, "reports_from", None), files=files)
     return evidence(
         root,
         p,

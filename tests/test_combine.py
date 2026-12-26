@@ -90,6 +90,33 @@ class Compose(test_preflight.Fixture):
         self.assertTrue(reserved["ready"])
         self.assertEqual(reserved["head"], head)
 
+    def test_managed_combined_candidate_starts_at_destination_and_verifies_once(self):
+        from test_flow import Work
+        self.ready(self.root)
+        self.ready(self.other)
+        result = self.cli("delivery", "combine")
+        with (self.root / ".git/info/exclude").open("ab") as stream:
+            stream.write(b"\n/.loom/task.json\n")
+        isolated = self.base / "integration"
+        self.git("worktree", "add", "--detach", str(isolated), result["base"])
+        self.root = isolated
+        task = Work.setup_task(self, begin=False)
+        task["packages"][0]["paths"].append("right file.txt")
+        ws.save(self.root, ".loom/task.json", task)
+        self.cli("e1")
+        self.cli("w1")
+        self.git("merge", "--ff-only", result["head"])
+        p = self.cli("plan")
+        self.assertEqual(p["task"]["changed"], ["app.py", "right file.txt"])
+        freeze(self.cli, p)
+        self.cli("delivery", "reserve", "--include", result["sources"][0],
+                 "--include", result["sources"][1])
+        self.cli("qualify", "--trust", p["candidate"])
+        Work.review(self, p["candidate"])
+        Work.review(self, p["candidate"], "qa", "technical")
+        self.cli("seal")
+        self.assertEqual(self.cli("verify")["status"], "verified")
+
     def test_fast_forward_preserves_unrelated_edits_and_rejects_overlap_or_rule_drift(self):
         self.ready(self.root)
         self.ready(self.other)

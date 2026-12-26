@@ -102,6 +102,19 @@ class Coverage(Project):
         docs = self.run_and_verify("requirement", "editorial")
         self.assertEqual(docs["fresh"], ["help", "native"])
 
+    def test_cheap_preflight_does_not_revoke_final_only_checks(self):
+        self.cfg["preflight"] = dict(required=[], always=["lint"], areas=[],
+            adapters=[dict(id="lint", argv=["{python}", "-I", "check.py"])])
+        self.cfg["admission"]["heavy"] = [c["id"] for c in self.cfg["checks"]]
+        self.store()
+        self.run_and_verify()
+        self.change()
+        self.cli("admit", "reopen", "--cause", "requirement", "--reason", "Use the new typeface")
+        run = self.cli("preflight", "--trust", self.key())
+        self.assertEqual(run["selected"], ["lint"])
+        key = self.start()
+        self.assertEqual(self.cli("qualify", "--trust", key)["execution"]["fresh"], ["native", "render"])
+
     def test_critical_protected_and_unknown_changes_require_full(self):
         self.run_and_verify()
         for path, data in (("migration.py", b"updated"), ("request.txt", b"new contract"),
@@ -124,6 +137,51 @@ class Coverage(Project):
         self.cfg["checks"][0]["covers"].append("recovery")
         self.store()
         self.cli("plan", fail=True)
+
+    def test_diagnostics_use_staged_inputs_without_admission_credit(self):
+        key = self.start()
+        for cmd in ("preflight", "test"):
+            result = self.cli(cmd, "--trust", key)
+            self.assertEqual(len(result["checks"]), 6)
+            self.assertNotIn("execution", result)
+            self.assertFalse(ws.safe(self.root, partitions.LOCAL).exists())
+        self.assertEqual(len(self.cli("qualify", "--trust", key)["execution"]["fresh"]), 6)
+
+    def test_failed_environment_reset_cannot_restore_old_passes(self):
+        key = self.start()
+        invoke = gate.invoke
+
+        def skip(c, *a, **kw):
+            if c["id"] == "reader":
+                return dict(passed=1, failed=0, skipped=1)
+            return invoke(c, *a, **kw)
+
+        with patch.object(gate, "invoke", side_effect=skip):
+            self.assertIn("reader", self.cli("qualify", "--trust", key, fail=True))
+        self.assertEqual(self.cli("admit", "plan")["resumed"], ["render", "storage"])
+        with patch("admission.readiness", side_effect=ValueError("Missing runtime")):
+            self.cli("qualify", "--trust", key, "--reason", "environment", fail=True)
+        result = self.cli("qualify", "--trust", key, "--reason", "retry")["execution"]
+        self.assertEqual(result["resumed"], [])
+        self.assertEqual(len(result["fresh"]), 6)
+
+    def test_new_failure_erases_earlier_success_before_retry(self):
+        key = self.start()
+        invoke = gate.invoke
+        failed = "reader"
+
+        def skip(c, *a, **kw):
+            if c["id"] == failed:
+                return dict(passed=2, failed=0, skipped=1)
+            return invoke(c, *a, **kw)
+
+        with patch.object(gate, "invoke", side_effect=skip):
+            self.assertIn("reader", self.cli("qualify", "--trust", key, fail=True))
+            failed = "render"
+            self.assertIn("render", self.cli("test", "--trust", key, fail=True))
+        result = self.cli("qualify", "--trust", key)["execution"]
+        self.assertEqual(result["resumed"], ["storage"])
+        self.assertIn("render", result["fresh"])
 
     def test_interruption_retries_only_unfinished_isolated_groups(self):
         key = self.start()
@@ -201,6 +259,23 @@ class Coverage(Project):
         ws.save(self.root, path, item)
         self.cli("review", "--candidate", key, "--reviewer", "peer",
                  "--finding", "This positive finding should not count.", fail=True)
+
+    def test_explicit_release_level_reaches_reservation_and_offer(self):
+        self.cfg["delivery"] = "main"
+        self.store()
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "core.autocrlf", "false")
+        self.git("add", ".")
+        self.git("commit", "-qm", "base")
+        self.git("switch", "-qc", "feature")
+        self.change()
+        self.git("commit", "-qam", "theme")
+        level = ("--level", "release")
+        freeze(lambda *a: self.cli(*a, *level), self.cli("plan", *level))
+        self.cli("delivery", "reserve", fail=True)
+        self.assertTrue(self.cli("delivery", "reserve", *level)["ready"])
+        self.cli("delivery", "cancel")
+        self.assertTrue(self.cli("delivery", "ready", *level)["ready"])
 
     def test_worktree_baseline_survives_destination_advance_without_moving_seal(self):
         self.cfg["delivery"] = "main"

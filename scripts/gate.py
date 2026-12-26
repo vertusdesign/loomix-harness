@@ -104,6 +104,10 @@ def run(root, p, cfg, trust, qualify, *, selected=None, reason="auto", source=No
             stamp = precheck.frozen(root, p, cfg, starting=True)
     if qualify:
         need(not p["missing"], "Complete missing obligations in plan")
+    if reason == "environment" and cfg.get("admission", {}).get("units"):
+        # Fence old evidence before any queue, probe or readiness failure. Also mask shared baselines.
+        import partitions
+        save(root, partitions.LOCAL, {"reset": True})
     with activity(root), admission(root, cfg, qualify, not qualify and selected is None) as ticket:
         return _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket, stamp)
 
@@ -134,12 +138,14 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket,
                 need(precheck.frozen(root, p, cfg) == stamp, "Stale review")
             if selected is None and (precheck.roles(p, cfg) or "resources" in cfg):
                 precheck.readiness(root, p, cfg, attempt)
-            if qualify and "admission" in cfg:
+            if "admission" in cfg:
                 import partitions
-                snapshot = {}
-                need(plan(root, p["level"], snapshot=snapshot)[0] == p, "Changed before qualification")
-                parts = partitions.Plan(root, p, cfg, snapshot, stamp, reason)
-                parts.begin(record)
+                if files is None:
+                    files = {}
+                    need(plan(root, p["level"], snapshot=files)[0] == p, "Changed before checks")
+                parts = partitions.Plan(root, p, cfg, files, stamp or {}, reason, diagnostic=not qualify)
+                if qualify:
+                    parts.begin(record)
             if source is not None or "reports" in cfg and selected is None:
                 import receipts
                 record["reports"] = receipts.prepare(root, cfg, source)

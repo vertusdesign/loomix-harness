@@ -14,6 +14,7 @@ def register(sub):
     import combine
     combine.register_options(parser)
     parser.add_argument("--branch", default=None)
+    parser.add_argument("--level", choices=ws.LEVELS)
     parser.add_argument("--include", action="append", default=[])
 
 
@@ -48,7 +49,7 @@ def command(root, a):
     ws.need(not (a.component or a.contract), "Declare scopes with delivery ready")
     if a.action == "reserve":
         from admission import frozen
-        p, cfg = ws.plan(root)
+        p, cfg = ws.plan(root, a.level)
         frozen(root, p, cfg, starting=True)
     if a.action == "status" and not a.include:
         return status(root, branch)

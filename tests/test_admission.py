@@ -42,6 +42,14 @@ class Lifecycle(test_preflight.Fixture):
         self.assertEqual(self.cli("status")["next"], "admit reopen")
         self.cli("qualify", "--trust", self.key(), fail=True)
 
+    def test_new_revision_discards_partial_reviews_immediately(self):
+        self.setup_task()
+        self.decide("peer")
+        self.source.write_bytes(b"state=2")
+        self.assertEqual(self.cli("admit", "status")["pending"], ["product", "technical"])
+        self.decide("technical-peer", "technical")
+        self.assertEqual(self.cli("admit", "status")["pending"], ["product"])
+
     def test_rejected_revision_is_not_a_freeze(self):
         self.setup_task()
         self.decide("peer", choice="changes")
@@ -56,6 +64,9 @@ class Lifecycle(test_preflight.Fixture):
         key = self.finish()
         previous = ws.read(self.root, ws.CACHE + key + ".json")
         self.assertEqual(self.cli("admit", "status")["next"], "stop")
+        with patch.object(gate, "invoke") as launch:
+            self.cli("admit", "ready", "--trust", key, fail=True)
+            launch.assert_not_called()
         for cmd in ("qualify", "test", "preflight"):
             self.cli(cmd, "--trust", key, fail=True)
         self.cli("admit", "defer", "--reason", "Consider aligning the draft icon later")
@@ -126,6 +137,15 @@ class Readiness(test_preflight.Fixture):
             names = [c.args[0]["id"] for c in launch.call_args_list]
             self.assertEqual(names.count("lint"), 1)
             self.assertIn("save", names)
+
+    def test_isolated_adapter_cannot_be_a_host_probe(self):
+        spec = self.cfg["preflight"]
+        spec["adapters"].append(dict(id="sandbox", argv=["{python}", "-I", "-B", "-S", "check.py"]))
+        spec["areas"][0]["tests"].append("sandbox")
+        spec["isolated"] = {"sandbox": ["app.py", "check.py"]}
+        self.cfg["admission"]["probes"] = ["sandbox"]
+        self.store()
+        self.assertIn("ordinary early adapter", self.cli("plan", fail=True))
 
     def test_minimum_disk_budget_blocks_first_adapter(self):
         self.cfg["resources"] = dict(disk_mib_per_worker=100)

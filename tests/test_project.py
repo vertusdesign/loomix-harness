@@ -128,9 +128,10 @@ class Cases(unittest.TestCase):
 
     def test_trace_and_review(self):
         key=self.setup_project("strict",True)
+        self.cli("test","--trust",key,fail=True)
+        freeze(self.cli, self.cli("plan"))
         self.cli("test","--trust",key)
         self.cli("seal",fail=True)
-        freeze(self.cli, self.cli("plan"))
         result=self.cli("qualify","--trust",key)
         self.assertEqual(result["models"]["state"]["pairs"],2)
         self.assertGreater(result["models"]["state"]["steps"],100)

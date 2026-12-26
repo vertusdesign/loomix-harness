@@ -126,7 +126,7 @@ def offer(queue, a, cfg, head, base):
     need(head != base, "Offer a separate feature revision")
     git(root, "merge-base", "--is-ancestor", base, head)
     clean(root)
-    p, current = ws.plan(root)
+    p, current = ws.plan(root, a.level)
     need(cfg == current and not p["missing"], "Resolve missing obligations before offering")
     ticket = admission.frozen(root, p, current, starting=True)
     need(type(ticket) is dict and ticket, "Missing frozen pre-review evidence")
@@ -140,10 +140,10 @@ def offer(queue, a, cfg, head, base):
     diff = delta(root, base, head, protected | protected_paths(cfg))
     need(diff and ("task" not in p or set(diff) == set(p["task"]["changed"])),
          "Check committed changes against the approved work package")
-    need(ws.plan(root)[0] == p, "Candidate changed during registration")
+    need(ws.plan(root, a.level)[0] == p, "Candidate changed during registration")
     clean(root)
     return dict(owner=ws.checkout(root), head=head, base=base, config=ws.digest([cfg, ws.engine()]),
-                candidate=p["candidate"], proof=ws.digest(ticket), delta=ws.digest(diff),
+                level=p["level"], candidate=p["candidate"], proof=ws.digest(ticket), delta=ws.digest(diff),
                 planned=sorted(paths), protected=sorted(protected),
                 components=ids(list(components)), contracts=ids(list(contracts)))
 
@@ -159,7 +159,8 @@ def load(path, key):
     for row in rows:
         need(type(row) is dict and set(row) == {
             "owner", "head", "base", "config", "candidate", "proof", "delta", "planned",
-            "protected", "components", "contracts", "issued", "expires"}
+            "protected", "components", "contracts", "issued", "expires", "level"}
+            and row["level"] in ws.LEVELS
             and all(re.fullmatch("[0-9a-f]{64}", row[k]) for k in
                     ("owner", "config", "candidate", "proof", "delta"))
             and all(lanes.OID.fullmatch(row[k]) for k in ("head", "base"))
@@ -242,7 +243,8 @@ def assemble(root, rows, base, cfg):
          and git(root, "rev-list", "--parents", "-1", head).split() == [head, *parents],
          "Check combined commit ancestry")
     return dict(head=head, base=base, tree=tree, sources=sources, advanced=bool(advances),
-                admission=False, next="Inspect in a new detached worktree. Freeze, qualify and review there.")
+                level=max((r["level"] for r in rows), key=ws.LEVELS.index), admission=False,
+                next="For managed work record E1/W1 on base, then advance to head. Freeze and verify there.")
 
 
 def command(root, a, cfg, branch):

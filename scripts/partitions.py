@@ -38,6 +38,8 @@ def validate(cfg, files):
          and strings(spec.get("tools", [])) and all(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._+-]{0,80}", n)
              and not n.lower().endswith((".cmd", ".bat")) for n in spec.get("tools", [])),
          "Declare exact required inputs, tools and readiness adapters")
+    need(not set(spec.get("probes", [])) & set(early.get("isolated", {})),
+         "Readiness probes require an ordinary early adapter")
     need(names(spec.get("heavy", []), [c["id"] for c in cfg["checks"]])
          and not set(spec.get("heavy", [])) & set(early.get("always", [])),
          "Heavy final adapters must be distinct from early always checks")
@@ -155,7 +157,8 @@ def shape(root, path, tier):
 
 
 class Plan:
-    def __init__(self, root, p, cfg, files, stamp, reason="auto"):
+    def __init__(self, root, p, cfg, files, stamp, reason="auto", *, diagnostic=False):
+        self.diagnostic = diagnostic
         self.root, self.p, self.cfg, self.files = root, p, cfg, files
         spec = cfg.get("admission", {})
         self.areas, self.units = spec.get("areas", {}), spec.get("units", {})
@@ -194,6 +197,8 @@ class Plan:
             inputs = set(unit["inputs"]) | {path for key in deps[name] for path in self.areas[key]["files"]}
             self.inputs[name] = sorted(inputs)
             self.keys[name] = digest([self.policy, name, {k: files[k] for k in inputs}])
+        if diagnostic:
+            return
         previous = old.get("files", {})
         changed = {k for k, val in self.scope.items() if previous.get(k) != val}
         self.body = dict(candidate=p["candidate"], freeze=digest(stamp), policy=self.policy,
@@ -266,6 +271,8 @@ class Plan:
             with admission.slots(self.root, self.p, self.cfg, jobs) as grant:
                 group = jobs[:grant["workers"]]
                 del jobs[:len(group)]
+                if self.diagnostic:
+                    self.revoke(group)
                 stages = {n: {} for n in group}
                 with ThreadPoolExecutor(max_workers=len(group)) as pool:
                     pending = {n: pool.submit(isolated_check, self.root, checks[n],
@@ -275,10 +282,22 @@ class Plan:
                 for n, job in pending.items():
                     if not job.exception():
                         result = record["checks"][n] = job.result()
-                        self.proofs[n] = dict(key=self.keys[n], passed=result["passed"], run=record["run"])
-                save(self.root, LOCAL, self.body)
+                        if not self.diagnostic:
+                            self.proofs[n] = dict(key=self.keys[n], passed=result["passed"], run=record["run"])
+                if not self.diagnostic:
+                    save(self.root, LOCAL, self.body)
                 for job in pending.values():
                     job.result()
+
+    def revoke(self, group):
+        # A diagnostic can invalidate an earlier success, even if the process exits mid-check.
+        body = baseline(self.root, self.cfg)
+        if body and set(group).intersection(body["proofs"]):
+            for name in group:
+                body["proofs"].pop(name, None)
+            body.pop("seal", None)
+            body["checkout"] = ws.checkout(self.root)
+            save(self.root, LOCAL, body)
 
     def complete(self, record):
         need(set(self.proofs) == set(self.units), "Missing isolated checks")

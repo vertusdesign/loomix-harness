@@ -113,7 +113,8 @@ def note(text):
 def revision(root, p, cfg, role):
     data = read(root, p)
     need(not p["missing"] and role in roles(p, cfg) and data.get("status") not in ("frozen", "changes")
-         and (p["candidate"] != data.get("candidate") or role not in data.get("reviews", {})),
+         and (p["candidate"] != data.get("candidate") or role not in data.get("reviews", {})
+              or data.get("git") != revisions(root, cfg)),
          "Pre-review is not open for this role")
     return ws.digest([p["candidate"], revisions(root, cfg), data.get("epoch")])
 
@@ -195,6 +196,7 @@ def command(root, a):
     if a.action == "review":
         return review(root, p, cfg, a)
     if a.action == "ready":
+        need(current(root, p).get("status") not in DONE, "Evidence already complete. Finish or admit reopen")
         need(a.trust == p["candidate"] and not p["missing"], "Review and trust the complete candidate")
         stamp = frozen(root, p, cfg, starting=True)
         result = readiness(root, p, cfg)
@@ -209,6 +211,9 @@ def command(root, a):
             import lanes
             combine.withdraw(root, cfg["delivery"])
             lanes.Queue(root, cfg["delivery"]).update("cancel")
+        if a.cause in ("environment", "evidence") and cfg.get("admission", {}).get("units"):
+            import partitions
+            ws.save(root, partitions.LOCAL, {"reset": True})
         write(root, p, dict(status="open", cause=a.cause, reason=reason, epoch=secrets.token_hex(16)))
         ws.save(root, ws.CACHE + p["candidate"] + ".json", {"status": "incomplete"})
         return dict(status="reopened", cause=a.cause, admission=False)
@@ -231,5 +236,9 @@ def command(root, a):
             import gate
             gate.evidence(root, p, cfg, "verify")
             state, step = "verified", "stop"
+    reviewed = data.get("reviews", {})
+    if data.get("candidate") != p["candidate"] or (reviewed and state != "verified"
+                                                  and data.get("git") != revisions(root, cfg)):
+        reviewed = {}
     return dict(state=state, next=step, candidate=p["candidate"], missing=p["missing"],
-                pending=sorted(set(roles(p, cfg)) - set(data.get("reviews", {}))), admission=False)
+                pending=sorted(set(roles(p, cfg)) - set(reviewed)), admission=False)
