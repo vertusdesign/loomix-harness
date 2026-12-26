@@ -1,4 +1,4 @@
-"""Offline Loom exercises, optional trusted CLI runner and local comparison."""
+"""Offline Loomix exercises, optional trusted CLI runner and local comparison."""
 
 import os
 import re

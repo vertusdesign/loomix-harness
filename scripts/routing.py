@@ -37,6 +37,7 @@ METHODS = {
     "tokens": ("tokens",),
     "yamleer": ("yamleer",),
     "agents": ("agents",),
+    "models": ("models", "budgets"),
     "bridges": ("bridges",),
     "memory": ("memory",),
 }
@@ -238,9 +239,7 @@ def command(root, a):
         cfg = ws.config(root)
         lock = ws.read(root, ws.LOCK)
         current = ws.view(ws.project_names(ws.inventory(root, False)))
-        linked = ws.NOTICE.encode() in ws.safe(root, ws.binding(root)).read_bytes().replace(
-            b"\r\n", b"\n"
-        )
+        linked = ws.has_notice(ws.safe(root, ws.binding(root)).read_bytes())
         need(lock == current and linked, "Inspect project or tool drift before routing")
         return _select(a, current["discovery"], cfg, now, True)
 

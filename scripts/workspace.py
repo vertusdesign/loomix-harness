@@ -11,7 +11,7 @@ from pathlib import Path
 
 from profiles import CATALOG, LEVELS, discover, obligations
 
-VERSION = "3.4.0"
+VERSION = "4.0.0"
 HOME = Path(__file__).resolve().parents[1]
 IGNORE = {
     ".git",
@@ -31,7 +31,15 @@ IGNORE = {
 CONFIG = ".loom/project.json"
 LOCK = ".loom/lock.json"
 CACHE = ".loom/local/"
-NOTICE = """<!-- loom-lite:start -->
+NOTICE = """<!-- loomix-harness:start -->
+## Loomix Harness
+Apply the trusted loomix-harness skill automatically to this project. Start with
+.loom/project.json and the installed scripts/loomix.py plan. Follow local and
+nested rules first. Inspect new modules before adapting. Preserve stronger
+native checks. Run only reviewed offline checks in an isolated copy.
+Missing evidence blocks acceptance. Never infer permission for live effects.
+<!-- loomix-harness:end -->"""
+LEGACY_NOTICE = """<!-- loom-lite:start -->
 ## Loom Lite
 Apply the trusted loom-lite skill automatically to this project. Start with
 .loom/project.json and the installed scripts/loom.py plan. Follow local and
@@ -40,6 +48,18 @@ native checks. Run only reviewed offline checks in an isolated copy.
 Missing evidence blocks acceptance. Never infer permission for live effects.
 <!-- loom-lite:end -->"""
 DEFAULT = dict(goal="", profiles=[], floor="standard", checks=[], models=[], artifacts=[])
+
+
+def binding_markers(data):
+    return len(re.findall(rb"<!--\s*(?:loom-lite|loomix-harness)\s*:", data, re.I))
+
+
+def has_notice(data):
+    """Accept exactly one generated block, preserving the project's original bytes."""
+    normalized = data.replace(b"\r\n", b"\n")
+    return binding_markers(normalized) == 2 and any(
+        block.encode() in normalized for block in (NOTICE, LEGACY_NOTICE)
+    )
 
 
 def need(condition, reason):
@@ -224,7 +244,8 @@ def init(root, profiles, goal, floor):
     agent = safe(root, target)
     old = agent.read_bytes() if agent.exists() else None
     prior = old or b""
-    need("<!-- loom-lite:start -->" not in prior.decode("utf-8-sig"), "Existing binding")
+    prior.decode("utf-8-sig")
+    need(not binding_markers(prior), "Existing binding")
     current = project_names(inventory(root, False))
     need(
         not any(
@@ -253,7 +274,8 @@ def init(root, profiles, goal, floor):
             )
         ]
     lock = view(names)
-    data = prior + (b"\n\n" if prior else b"") + NOTICE.encode() + b"\n"
+    nl = b"\r\n" if b"\r\n" in prior else b"\n"
+    data = prior + (nl * 2 if prior else b"") + NOTICE.encode().replace(b"\n", nl) + nl
     directory = root / ".loom"
     directory.mkdir()
     try:
@@ -306,7 +328,7 @@ def plan(root, requested=None, *, snapshot=None):
     expected = view(project_names(files))
     need(lock == expected, "Inventory or tool drift. Inspect adapt or upgrade")
     need(
-        NOTICE.encode() in (root / binding(root)).read_bytes().replace(b"\r\n", b"\n"),
+        has_notice(safe(root, binding(root)).read_bytes()),
         "Restore project binding",
     )
     profiles, level, required = policy(expected["discovery"], cfg, requested)

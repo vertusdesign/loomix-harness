@@ -1,0 +1,485 @@
+"""Guided setup and bounded specialist decisions. Nothing in the checkout grants launch rights."""
+
+import argparse
+import os
+from pathlib import Path
+import time
+
+import model_policy as mp
+import workspace as ws
+from workspace import need
+
+
+def welcome():
+    return dict(default="current-session-only", options=["defaults", "guided"],
+                message="Loomix can use project-aware defaults or guide you through setup. "
+                        "Continue with defaults or run loomix setup --guided. "
+                        "No new provider or automatic spend is enabled by default.")
+
+
+def register(sub):
+    s = sub.add_parser("setup", allow_abbrev=False, help="Preview settings or opt in to a project policy")
+    g = s.add_mutually_exclusive_group()
+    g.add_argument("--guided", action="store_true")
+    g.add_argument("--defaults", action="store_true")
+    g.add_argument("--policy", type=Path, help="Reviewed external JSON, never a checkout file")
+    g.add_argument("--ceilings", type=Path, help="Review two shared user limits in external JSON")
+    g.add_argument("--pin", type=Path, help="Fingerprint an approved executable without launching it")
+    s.add_argument("--apply", action="store_true")
+    s.add_argument("--approve", help="Exact setup preview digest")
+    m = sub.add_parser("models", allow_abbrev=False, help="Route a specialist or inspect local costs")
+    actions = m.add_subparsers(dest="action", required=True)
+    for key in ("status", "report", "choose", "auto", "finish", "brief", "calibrate"):
+        p = actions.add_parser(key, allow_abbrev=False)
+        if key in ("choose", "auto"):
+            p.add_argument("--role", choices=mp.ROLES, default="advisor")
+            p.add_argument("--skill", choices=mp.SKILLS, required=True)
+            p.add_argument("--signal", choices=mp.SIGNALS, action="append", default=[])
+            p.add_argument("--level", choices=ws.LEVELS)
+            p.add_argument("--part", default="main", help="Stable subtask identifier")
+        if key == "finish":
+            p.add_argument("--operation", required=True)
+            p.add_argument("--actual-cents", type=int, required=True)
+            p.add_argument("--outcome", choices=("accepted", "reworked", "rejected", "stopped"),
+                           required=True)
+            p.add_argument("--defects", type=int, default=0)
+            p.add_argument("--retries", type=int, default=0)
+            p.add_argument("--confirmed", action="store_true")
+        if key == "calibrate":
+            p.add_argument("--input", required=True)
+            p.add_argument("--routing", action="store_true")
+
+
+def base(root):
+    home = Path.home() / ".loomix"
+    need(home.is_absolute() and not home.resolve().is_relative_to(root)
+         and not root.is_relative_to(home.resolve()) and not home.drive.startswith("\\\\"),
+         "Keep private Loomix storage separate from the checkout")
+    return home
+
+
+def project_id(root):
+    import relay
+    # One namespace for linked worktrees. A copied path cannot enroll a different repository.
+    if (root / ".git").exists():
+        return ws.checkout(relay.common(root).parent)
+    return ws.checkout(root)
+
+
+def trusted(home, create=False):
+    from journal import check_private
+    return check_private(home, True, create)
+
+
+def get_profile(home, project):
+    if not trusted(home):
+        return None
+    name = project + ".json"
+    if not ws.safe(home, name).exists():
+        return None
+    item = ws.read(home, name)
+    need(item["project"] == project and item["digest"] == ws.digest(item["policy"]),
+         "Review changed settings")
+    if item["policy"] is None:
+        return None
+    profile = mp.validate(item["policy"])
+    shared = ws.read(home, "ceilings.json")
+    for key in ("user_daily_cents", "parallel_premium"):
+        need(mp.number(shared[key]), "Check the shared ceilings")
+        profile["limits"][key] = min(profile["limits"][key], shared[key])
+    return profile
+
+
+def setup(root, a):
+    from escort import executable, pinned
+    if a.pin:
+        need(not a.apply and not a.approve, "Pinning only reads a file")
+        return dict(sha256=ws.checksum(executable(root, a.pin)))
+    host, _ = mp.context(root)
+    if not (a.defaults or a.policy or a.ceilings):
+        need(not a.apply and not a.approve, "Choose defaults or an explicit policy first")
+        answer = dict(welcome(), host=host, modes=list(mp.MODES))
+        if a.guided:
+            answer["questions"] = [
+                "What are you building, for whom, on which platforms and in which languages?",
+                "Which checks, privacy rules and release approvals must stay in place?",
+                "Choose economy, balanced, quality or manual. Which tasks need independent experts?",
+                "Which verified agents, exact models, effort levels and providers may access this project?",
+                "Which accounts share quota, when does it reset and what reserve should remain?",
+                "Set task, project and user limits. Keep paid API access disabled unless capped.",
+            ]
+            answer["next"] = "Use init for a new binding. Preview an external policy with setup --policy PATH."
+        return answer
+    home, project = base(root), project_id(root)
+    profile = None
+    if a.policy or a.ceilings:
+        path = a.policy or a.ceilings
+        need(path.is_absolute() and not str(path).startswith(("\\\\", "//"))
+             and not path.resolve().is_relative_to(root)
+             and not path.resolve().is_relative_to(home)
+             and path.is_file() and path.stat().st_size <= 131072
+             and not any(ws.link(x.lstat()) for x in [path, *path.parents])
+             and path.stat().st_nlink == 1, "Choose a separate reviewed local policy file")
+        data = ws.parse(path.read_text(encoding="utf-8-sig"))
+        if a.ceilings:
+            need(type(data) is dict and set(data) == {"user_daily_cents", "parallel_premium"}
+                 and all(mp.number(v) for v in data.values()), "Review the two shared limits")
+            key = ws.digest(["ceilings", data, ws.VERSION, project])
+            if a.apply:
+                need(a.approve == key, "Confirm the exact shared limits preview")
+                trusted(home, True)
+                with ws.file_lock(ws.safe(home, "settings.lock")):
+                    ws.save(home, "ceilings.json", data)
+            return dict(approval=key, shared_limits=data, applied=a.apply)
+        profile = mp.validate(data)
+        need(profile["host"] == host, "Configure from the intended session")
+        need(time.time() < profile["expires"] <= time.time() + 7 * 86400,
+             "Verify entitlements and set an expiry within seven days")
+        if profile["transport"] != "native":
+            pinned(root, profile)
+            need(ws.safe(root, ws.CONFIG).is_file() and (root / ".git").exists(),
+                 "Bind a trusted Git project first")
+    key = ws.digest([project, profile, host, ws.VERSION])
+    result = dict(approval=key, host=host, enabled=bool(profile), applied=False)
+    if profile:
+        result.update(mode=profile["mode"], transport=profile["transport"],
+                      limits=profile["limits"], paid=profile["allow_paid"],
+                      cross_vendor=profile["allow_cross_vendor"], expires=profile["expires"],
+                      reserve_percent=profile["reserve_percent"],
+                      registry=[public(r) for r in profile["models"]])
+    if not a.apply:
+        return result
+    need(a.approve == key, "Confirm the exact reviewed setup preview")
+    trusted(home, True)
+    with ws.file_lock(ws.safe(home, project + ".lock")), ws.file_lock(ws.safe(home, "settings.lock")):
+        if profile:
+            shared = {k: profile["limits"][k] for k in ("user_daily_cents", "parallel_premium")}
+            if ws.safe(home, "ceilings.json").exists():
+                ceiling = ws.read(home, "ceilings.json")
+                need(all(shared[k] <= ceiling[k] for k in shared), "Review shared ceilings first")
+            else:
+                ws.save(home, "ceilings.json", shared)
+        ws.save(home, project + ".json", dict(project=project, policy=profile, digest=ws.digest(profile)))
+    return dict(result, applied=True)
+
+
+def public(row):
+    return {k: row[k] for k in ("agent", "provider", "model", "effort", "billing", "premium",
+                                 "available", "cents", "units")}
+
+
+def records(home, project):
+    if not trusted(home) or not ws.safe(home, project + "-runs.json").is_file():
+        return {}
+    data = ws.read(home, project + "-runs.json")
+    need(data["project"] == project and data["checksum"] == ws.digest(data["runs"]),
+         "Invalid routing history")
+    return data["runs"]
+
+
+def persist(home, project, history):
+    ws.save(home, project + "-runs.json", dict(project=project, checksum=ws.digest(history), runs=history))
+
+
+def adjusted(row, history, skill, role, risk, host):
+    """Shrink a bounded, same-context sample toward the reviewed prior."""
+    prior = row["scores"][skill]
+    key = mp.identity(row)
+    recent = [r for r in history.values()
+              if r["model_key"] == key and r["skill"] == skill and r["risk"] == risk
+              and r["role"] == role and r["host"] == host
+              and r.get("outcome") in ("accepted", "reworked", "rejected")]
+    recent = sorted(recent, key=lambda r: r["started"])[-20:]
+    if len(recent) < 5:
+        return prior
+    performance = sum(100 if r["outcome"] == "accepted" else 50 if r["outcome"] == "reworked"
+                      else 0 for r in recent) / len(recent)
+    # Outcome estimates never qualify a model for a higher risk class on their own.
+    return round(min(prior, prior * .75 + performance * .25))
+
+
+def calibrate(root, a):
+    import benchmark
+    from intake import read_local
+    data = ws.parse(read_local(root, a.input, 256 * 1024).decode("utf-8-sig"))
+    report = benchmark.score(data, a.routing)
+    need(report["complete"] and report["source"] != "fixture", "Use a complete real benchmark")
+    accuracy = (report["routing"]["with_scope"] / report["routing"]["total"] if a.routing
+                else report["review"]["accuracy"])
+    scope = report["rules"]
+    if not a.routing:
+        accuracy = sum(d["scope_ok"] and not d["missed"] and not d["extra"]
+                       for d in report["details"].values() if "missed" in d) / report["review"]["cases"]
+    return dict(suggested_score=round(100 * accuracy), scope="routing" if a.routing else "review",
+                model=report["model"], rules=scope, recovery=report.get("recovery"),
+                applied=False, note="Verify the model, version, effort and independent runs before adoption.")
+
+
+def current_binding(root, level=None):
+    need(ws.has_notice(ws.safe(root, ws.binding(root)).read_bytes()), "Restore project instructions")
+    config = ws.config(root)
+    lock = ws.read(root, ws.LOCK)
+    names = ws.project_names(ws.inventory(root, False))
+    need(lock == ws.view(names), "Review project or engine drift before delegation")
+    return ws.policy(lock["discovery"], config, level)[1]
+
+
+def assessment(root, task, a, state):
+    signals = set(a.signal)
+    level = a.level or "standard"
+    if task or ws.safe(root, ws.CONFIG).exists():
+        level = current_binding(root, a.level)
+    failures = 0
+    if task:
+        from timing import history
+        hazards = set(task["risks"])
+        if hazards:
+            signals.add("shared")
+        if hazards & {"permission", "data"}:
+            signals.add("irreversible")
+        if state and any(v["status"] != "resolved" for v in state["book"]["issues"].values()):
+            signals.add("regression")
+        for attempt in reversed(history(root)):
+            if attempt["status"] != "failed" or attempt["reason"] == "environment":
+                break
+            failures += 1
+            if failures >= 2:
+                break
+    return mp.demand(a.role, a.skill, signals, failures, level)
+
+
+def decide(root, home, project, task, state, a, policy):
+    import escort
+    import relay
+    import spend
+
+    host, client = mp.context(root)
+    owner = state["owner"] if state else None
+    role, skill = a.role, a.skill
+    part = relay.flow.identifier(a.part)
+    risk = assessment(root, task, a, state)
+    wid, installed = None, set()
+    previous = records(home, project)
+    excluded = set()
+    if state:
+        relay.settled(state)
+        need(not state["book"].get("pause"), "Resume after resolving the pause")
+        peer = {"technical": "product", "product": "technical", "planner": "planner"}.get(role)
+        last = relay.assigned(state, peer) if peer else None
+        if state["diverse"] and last:
+            excluded.add(last["provider"].casefold())
+        if any(r["task"] == task["relay"] and r["part"] == part and r["role"] == role
+               and not r.get("outcome") for r in previous.values()):
+            return dict(status="pending", reason="prior-operation-open", risk=risk)
+    # No RPC, discovery or model use for the default or a mismatched/ambiguous host.
+    if (policy and policy["host"] == host and policy["transport"] != "native" and owner
+            and (not client or client == owner["agent"]) and role != "worker"
+            and mp.NATIVE.get(owner["agent"], owner["provider"]) == owner["provider"]
+            and policy["expires"] > time.time() and risk != "repair-environment"):
+        wid, installed = escort.probe(root, policy)
+
+    # A preview can share equal cost checks. The launch still reserves atomically.
+    checks = {}
+
+    def eligible(row):
+        quota = mp.quota(policy, row)
+        key = (row["cents"], row["premium"], quota["pool"], quota["capacity"], quota["units"])
+        if key in checks:
+            return checks[key]
+        try:
+            spend.check(home, project, task.get("relay", "preview"), row["cents"], row["premium"],
+                        policy["limits"], **quota)
+            checks[key] = True
+        except spend.CapacityExceeded:
+            checks[key] = False
+        return checks[key]
+
+    decision = mp.choose(policy, host, client, installed, owner, role, skill, risk, excluded, eligible,
+                         lambda row: adjusted(row, previous, skill, role, risk, host))
+    if "choice" not in decision:
+        return decision
+    row = decision["choice"]
+    decision["choice"] = public(row)
+    if a.action == "choose" or decision["status"] != "eligible":
+        return decision
+    return launch(root, home, project, task, state, a, policy, row, decision, previous, wid)
+
+
+def launch(root, home, project, task, state, a, policy, row, decision, previous, wid):
+    import escort
+    import flow
+    import relay
+    import spend
+
+    need(state is not None and a.session and state["owner"]["session"] == a.session,
+         "Only the current coordinator can launch an independent specialist")
+    need(a.role != "worker" and a.session not in state.get("dispatches", {}),
+         "No nested delegation")
+    need(task["mode"] != "MICRO" or a.role == "product", "Check the task mode")
+    if a.role in ("technical", "product"):
+        # Avoid invalidating a reviewer prematurely. Assign a new reviewer only on a qualified run.
+        plan = ws.plan(root, a.level)[0]
+        item = ws.read(root, ws.CACHE + plan["candidate"] + ".json")
+        need(item["status"] in ("qualified", "reviewing") and a.role not in item.get("reviews", {}),
+             "Qualify this candidate before independent final review")
+        import gate
+        gate.validate(item["record"], plan, ws.config(root))
+        gate.verify_reports(root, ws.config(root), item["record"])
+        revision = item["record"]["run"]
+    else:
+        need(state["book"].get("E1"), "Record E1 before seeking a specialist")
+        expected = flow.facts(root, task, ws.inventory(root), ws.config(root))[0]
+        need(expected == state["book"]["E1"], "Recheck the current E1 first")
+        revision = state["book"]["E1"]
+    key = ws.digest([project, task["relay"], a.role, a.part, revision])
+    need(key not in previous, "This subtask was already attempted. Inspect the previous outcome")
+    session = "mx-" + key[:18]
+    identity = relay.member(argparse.Namespace(actor=session, new_session=session, role=a.role,
+                            model=row["model"], agent=row["agent"], provider=row["provider"]), state)
+    requirements = [flow.identifier(r["id"]) for r in task["requirements"]]
+    need(0 < len(requirements) <= 128, "Review the task scope")
+    packet = dict(id=key, task=flow.identifier(task["id"]), part=a.part, role=a.role, session=session,
+                  skill=a.skill, risk=decision["risk"], revision=revision, requirements=requirements,
+                  level=a.level)
+    # Bounded instructions with no raw task/checkout text, executable fragments or user-provided links.
+    prompt = (f"Loomix Harness. Read only. Use installed loomix-harness. "
+              f"loomix --session {session} route resume. loomix --session {session} models brief. "
+              f"Verify model, scope and pauses. Stop on mismatch or UNKNOWN. No delegation.")
+    run = dict(task=task["relay"], part=a.part, role=a.role, skill=a.skill, host=policy["host"],
+               risk=decision["risk"], model_key=mp.identity(row), choice=public(row),
+               session=session, started=int(time.time()), state="reserving")
+    need(get_profile(home, project) == policy and time.time() < policy["expires"]
+         and mp.context(root)[0] == policy["host"], "Settings or environment changed")
+    previous[key] = run
+    persist(home, project, previous)
+    try:
+        with ws.file_lock(ws.safe(home, "settings.lock")):
+            need(get_profile(home, project) == policy, "Recheck the effective policy")
+            spend.reserve(home, project, task["relay"], key, row["cents"], row["premium"],
+                          policy["limits"], **mp.quota(policy, row))
+    except spend.CapacityExceeded:
+        previous.pop(key)
+        persist(home, project, previous)
+        raise
+    run["state"] = "unknown"
+    persist(home, project, previous)
+    state["task"] = task
+    record = dict(member=identity, status="unknown", configured=False, operation_key=key,
+                  packet=packet, effort=row["effort"])
+    state.setdefault("dispatches", {})[session] = record
+    relay.write(root, state, "launch-intent", member=identity)
+    try:
+        result = escort.dispatch(root, policy, row, wid, packet, prompt)
+        record.update(result, status="launched")
+        relay.write(root, state, "launch-receipt", member=identity)
+    except (ValueError, TypeError, KeyError, OSError, AttributeError, IndexError):
+        raise ValueError("Launch UNKNOWN. Preserve the hold and reconcile the host. Never retry") from None
+    run["state"] = "launched"
+    persist(home, project, previous)
+    return dict(decision, status="launched", operation=key, session=session,
+                verification=result.get("model_receipt", "host-reported"), admission=False)
+
+
+def finish(home, project, state, a):
+    import spend
+    history = records(home, project)
+    need(a.confirmed and a.operation in history and mp.number(a.actual_cents)
+         and mp.number(a.defects) and mp.number(a.retries), "Confirm final usage and outcome")
+    row = history[a.operation]
+    need(row["task"] == state["task"]["relay"], "Settlement belongs to another task")
+    receipt = state.get("dispatches", {}).get(row["session"])
+    if receipt is None:
+        need(a.outcome == "stopped" and row["state"] in ("reserving", "unknown"),
+             "Confirm no launch occurred")
+    else:
+        need(receipt["operation_key"] == a.operation and receipt["status"] != "unknown",
+             "Check the host and reconcile UNKNOWN first")
+    charges = dict(outcome=a.outcome, actual_cents=a.actual_cents, defects=a.defects, retries=a.retries)
+    if row.get("outcome"):
+        need(all(row[k] == v for k, v in charges.items()), "Conflicting settlement")
+    else:
+        try:
+            spend.settle(home, a.operation, a.actual_cents)
+        except spend.UnknownOperation:
+            # A crash before the atomic reservation can only close as an observed no-launch.
+            if not (receipt is None and row["state"] == "reserving" and a.actual_cents == 0):
+                raise
+        row.update(charges, state="finished", seconds=max(0, int(time.time()) - row["started"]))
+        persist(home, project, history)
+    return dict(status="finished", operation=a.operation, **charges)
+
+
+def command(root, a):
+    if a.command == "setup":
+        return setup(root, a)
+    import flow
+    import relay
+    import spend
+    if a.action == "calibrate":
+        return calibrate(root, a)
+    home, project = base(root), project_id(root)
+    host, client = mp.context(root)
+    policy = get_profile(home, project)
+    if a.action == "status":
+        return dict(host=host, client=client, mode=policy["mode"] if policy else "balanced",
+                    transport=policy["transport"] if policy else "current-session",
+                    bound=bool(policy), matches=bool(policy and policy["host"] == host),
+                    expired=bool(policy and policy["expires"] <= time.time()),
+                    paid=bool(policy and policy["allow_paid"]), auto_requires_verified_host=True)
+    task = ws.read(root, flow.TASK) if flow.active(root) else {}
+    if a.action == "report":
+        history = records(home, project)
+        key = task.get("relay", "preview")
+        usage = spend.summary(home, project, key)
+        usage.pop("pool_units", None)
+        pools = {}
+        for r in policy["models"] if policy else ():
+            spec = mp.quota(policy, r)
+            if r["pool"] not in pools:
+                used = spend.summary(home, project, key, pool=spec["pool"])["pool_units"]
+                pools[r["pool"]] = dict(used=used, capacity=spec["capacity"])
+        return dict(usage=usage, pools=pools, limits=policy["limits"] if policy else {},
+                    attempts=len(history), recent=[dict(operation=k, **v) for k, v in
+                        sorted(history.items(), key=lambda pair: pair[1]["started"])[-30:]],
+                    unresolved=[k for k, v in history.items() if not v.get("outcome")])
+    if "relay" not in task:
+        need(a.action in ("choose", "auto"), "Use an active relay task")
+        return decide(root, home, project, task, None, a, policy)
+    # Lock in the same order as native relay commands. No launch while paused or after a transfer.
+    if a.action == "brief":
+        import orca
+        with ws.lease(root), relay.guard(root, argparse.Namespace(command="status", session=a.session)):
+            state = relay.local(root, task)
+            relay.settled(state)
+            member, status = orca.assignment(state, a.session)
+            need(status == "current" and not state["book"].get("pause"), "Check current session")
+            receipt = state["dispatches"][a.session]
+            need(not receipt.get("finished"), "This specialist already finished")
+            if member["role"] in ("product", "technical"):
+                plan = ws.plan(root, receipt["packet"]["level"])[0]
+                current = ws.read(root, ws.CACHE + plan["candidate"] + ".json")
+                need(current["status"] in ("qualified", "reviewing"), "Review is no longer open")
+                revision = current["record"]["run"]
+            else:
+                revision = flow.facts(root, task, ws.inventory(root), ws.config(root))[0]
+                need(state["book"].get("E1") == revision, "Stale evidence")
+            relay.verify_dispatch(state, member, revision)
+            return dict(member=member, effort=receipt["effort"], packet=receipt["packet"],
+                        rules="Read only. Verify this exact assignment. No further delegation or live effects.")
+    with ws.lease(root), relay.guard(root, a):
+        need(task == ws.read(root, flow.TASK), "Task changed")
+        state = relay.local(root, task)
+        relay.owner(state, a)
+        if not trusted(home):
+            need(a.action != "finish", "No private ledger")
+            return decide(root, home, project, task, state, a, None)
+        with ws.file_lock(ws.safe(home, project + ".lock")):
+            if a.action == "finish":
+                result = finish(home, project, state, a)
+                for item in state.get("dispatches", {}).values():
+                    if item.get("operation_key") == a.operation and not item.get("finished"):
+                        item["finished"] = True
+                        item["outcome"] = a.outcome
+                        relay.write(root, state, "cost-settled", member=item["member"])
+                return result
+            return decide(root, home, project, task, state, a, get_profile(home, project))

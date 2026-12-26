@@ -29,9 +29,9 @@ class Cases(unittest.TestCase):
         self.root.mkdir()
         self.cfg = self.root/".loom/project.json"
 
-    def cli(self,*args,fail=False):
+    def cli(self,*args,fail=False,env=None):
         p = subprocess.run([sys.executable,"-I","-B",str(BASE/"scripts/loom.py"),
-                            "--root",str(self.root),*args], capture_output=True, timeout=20)
+                            "--root",str(self.root),*args], capture_output=True, timeout=20, env=env)
         self.assertNotIn(b'Traceback',p.stderr)
         if fail:
             self.assertNotEqual(p.returncode,0,args)
@@ -188,6 +188,58 @@ class Cases(unittest.TestCase):
         self.assertEqual(json.loads(lock.read_bytes()),obj)
         self.cli("plan",fail=True)
 
+    def test_upgrade_preserves_legacy_project_and_custom_rules(self):
+        # A standalone 3.x project, independent of how the new init seeds a project.
+        self.cfg.parent.mkdir()
+        self.store(dict(goal="Retain rules", profiles=[], floor="standard",
+                        checks=[], models=[], artifacts=[]))
+        settings = self.cfg.read_bytes()
+        binding = self.root / "AGENTS.md"
+        legacy = (
+            b"\xef\xbb\xbfCustom rules\r\n"
+            b"<!-- loom-lite:start -->\r\n"
+            b"## Loom Lite\r\n"
+            b"Apply the trusted loom-lite skill automatically to this project. Start with\r\n"
+            b".loom/project.json and the installed scripts/loom.py plan. Follow local and\r\n"
+            b"nested rules first. Inspect new modules before adapting. Preserve stronger\r\n"
+            b"native checks. Run only reviewed offline checks in an isolated copy.\r\n"
+            b"Missing evidence blocks acceptance. Never infer permission for live effects.\r\n"
+            b"<!-- loom-lite:end -->\r\nAdditional instructions\r\n"
+        )
+        binding.write_bytes(legacy)
+        lock = self.cfg.parent / "lock.json"
+        before = dict(
+            version="3.4.0", engine="0" * 64, count=1, paths=workspace.digest(["AGENTS.md"]),
+            discovery=dict(signals={"custom": "manual"}, modules=[], rules=["AGENTS.md"],
+                           languages=[], hints=[]),
+        )
+        lock.write_text(json.dumps(before))
+        self.assertTrue(self.cli("upgrade")["changed"])
+        self.cli("upgrade", "--apply")
+        self.cli("plan")
+        self.cli("route", "change")
+        env = {key: os.environ[key] for key in ("SYSTEMROOT", "WINDIR") if key in os.environ}
+        env.update(HOME=str(self.root.parent), USERPROFILE=str(self.root.parent), PATH="")
+        bind = ("agents", "--agent", "codex", "--bind", "--apply")
+        self.assertFalse(self.cli(*bind, env=env)["applied"])
+        self.assertEqual(binding.read_bytes(), legacy)
+        self.assertEqual(self.cfg.read_bytes(), settings)
+        for invalid in (legacy + b"<!-- loomix-harness:start -->", legacy.replace(b"Never", b"Always")):
+            binding.write_bytes(invalid)
+            self.cli("plan", fail=True)
+            self.cli("route", "change", fail=True)
+            self.cli(*bind, fail=True, env=env)
+            self.assertEqual(binding.read_bytes(), invalid)
+
+    def test_init_refuses_reserved_markers_even_if_incomplete(self):
+        rule = self.root / "AGENTS.md"
+        for marker in (b"<!-- loom-lite:end -->", b"<!-- loomix-harness:start -->"):
+            rule.write_bytes(marker)
+            with self.assertRaises(ValueError):
+                workspace.init(self.root, [], "", None)
+            self.assertEqual(rule.read_bytes(), marker)
+            self.assertFalse(self.cfg.parent.exists())
+
     def test_release(self):
         artifact=self.root/"bundle.bin"
         artifact.write_bytes(b"package")
@@ -249,7 +301,9 @@ with (local/'entered').open('x'):
         other.write_bytes(b"existing")
         self.cli("init")
         self.assertTrue(other.read_bytes().startswith(b"existing"))
-        self.assertIn(b"loom-lite:start", other.read_bytes())
+        self.assertIn(b"loomix-harness:start", other.read_bytes())
+        self.assertIn(b"## Loomix Harness", other.read_bytes())
+        self.assertIn(b"trusted loomix-harness skill", other.read_bytes())
         self.assertFalse((self.root/"AGENTS.md").exists())
         self.cli("plan")
         self.assertNotIn("native",discover(["footools/acceptance.py"])["signals"])

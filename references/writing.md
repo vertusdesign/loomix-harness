@@ -25,9 +25,9 @@ Compare each meaning unit with the original. Check who does what to whom, negati
 Use the installed CLI with paths relative to the chosen root. No project initialization is needed. Use stable, ordinary UTF-8 files up to 256 KiB each.
 
 ~~~sh
-loom --root /work/text prose draft.md
-loom --root /work/text prose draft.md --original source.md
-loom --root /work/text prose draft.md --sample a.md --sample b.md --holdout c.md
+loomix --root /work/text prose draft.md
+loomix --root /work/text prose draft.md --original source.md
+loomix --root /work/text prose draft.md --sample a.md --sample b.md --holdout c.md
 ~~~
 
 Options combine. Give each of 1–12 samples its own flag. The optional holdout requires samples. The draft, samples and holdout must be distinct after ignoring whitespace differences and case. The command reads only the named documents. It prints no passages and stores no profile. Use neutral filenames if shell history is sensitive.

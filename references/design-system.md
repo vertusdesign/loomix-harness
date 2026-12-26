@@ -64,9 +64,9 @@ documentation and tests before expanding the catalog.
 a clean example copy containing that JSON. Choose an unused output name.
 
 ~~~sh
-loom system --input examples/system.json
-loom system --input examples/system.json --output index.html
-loom system --input examples/system.json --output index.html --check
+loomix system --input examples/system.json
+loomix system --input examples/system.json --output index.html
+loomix system --input examples/system.json --output index.html --check
 ~~~
 
 The first command validates and renders in memory. The second creates one

@@ -1,0 +1,384 @@
+"""Run simulated specialist decisions through the actual CLI, isolated worktrees and cost ledger."""
+
+import copy
+import json
+import os
+from pathlib import Path
+import sys
+import time
+import unittest
+from unittest.mock import patch
+
+TOP = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(TOP / "tests"))
+import test_relay
+import escort
+import harness
+import model_policy as mp
+import workspace as ws
+import orca
+
+
+def sample():
+    data = json.loads((TOP / "examples/routing.json").read_bytes())
+    data.update(allow_cross_vendor=True, expires=int(time.time()) + 3600)
+    for row in data["models"]:
+        row["available"] = True
+    return data
+
+
+class Decisions(unittest.TestCase):
+    def setUp(self):
+        self.policy = sample()
+
+    def pick(self, skill="architecture", risk="specialist", host="orca", installed=None,
+             excluded=(), client="codex"):
+        selected = {escort.selector(r) for r in self.policy["models"]}
+        return mp.choose(self.policy, host, client, selected if installed is None else installed,
+                         dict(agent="codex", provider="openai"), "advisor", skill, risk, excluded,
+                         lambda r: True, lambda r: r["scores"][skill])
+
+    def test_client_is_not_a_path_search(self):
+        for markers, expected in [
+            ({"CODEX_THREAD_ID": "x", "PATH": "claude;gemini"}, ("codex", "codex")),
+            ({"CLAUDECODE": "true"}, ("claude", "claude")),
+            ({"GEMINI_CLI": "1"}, ("gemini", "gemini")),
+            ({"CODEX_CI": "true", "CLAUDECODE": "1"}, ("ambiguous", None)),
+            ({"ORCA_WORKTREE_PATH": str(TOP.parent), "CODEX_SESSION_ID": "x"}, ("ambiguous", None)),
+            ({"ORCA_WORKTREE_PATH": str(TOP), "CODEX_THREAD_ID": "x"}, ("orca", "codex")),
+            ({"ORCA_CLI_COMMAND": "x"}, ("ambiguous", None)),
+            ({}, ("terminal", None)),
+        ]:
+            self.assertEqual(mp.context(TOP, markers), expected)
+        self.assertNotIn("choice", self.pick(host="codex"))
+        self.policy.update(host="codex", transport="native", executable="", sha256="", permissions="suggest")
+        mp.validate(self.policy)
+        self.assertEqual(self.pick(host="codex")["choice"]["provider"], "openai")
+        self.assertNotIn("choice", self.pick(skill="visual", host="codex"))
+        self.policy["models"][0]["model"] = "claude-xyz"
+        with self.assertRaises(ValueError):
+            mp.validate(self.policy)
+
+    def test_modes_freshness_diversity_and_floors(self):
+        self.assertEqual(self.pick()["choice"]["agent"], "claude")
+        self.assertEqual(self.pick(risk="routine")["choice"]["agent"], "codex")
+        self.assertEqual(self.pick(skill="visual")["choice"]["provider"], "google")
+        self.assertNotIn("choice", self.pick(installed=set()))
+        self.assertNotIn("choice", self.pick(risk="critical", excluded=["anthropic"]))
+        self.assertNotIn("choice", self.pick(client="claude"))
+        self.policy["mode"] = "manual"
+        self.assertEqual(self.pick()["status"], "recommend")
+        self.policy["mode"] = "economy"
+        self.assertEqual(self.pick()["choice"]["agent"], "codex")
+        self.policy["mode"] = "quality"
+        self.assertEqual(self.pick(risk="routine")["choice"]["agent"], "claude")
+        self.policy["allow_cross_vendor"] = False
+        self.assertEqual(self.pick()["choice"]["agent"], "codex")
+        self.policy["expires"] = 0
+        self.assertEqual(self.pick()["reason"], "expired-inventory")
+
+    def test_preview_respects_explicit_and_project_risk_without_a_task(self):
+        import argparse
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            args = argparse.Namespace(level="critical", role="advisor", signal=[], skill="documentation")
+            self.assertEqual(harness.assessment(root, {}, args, None), "critical")
+            args.level = None
+            self.assertEqual(harness.assessment(root, {}, args, None), "routine")
+            ws.init(root, [], "Critical release", "release")
+            self.assertEqual(harness.assessment(root, {}, args, None), "critical")
+
+    def test_escalation_requires_evidence(self):
+        for signals, failures, expected in [
+            ([], 0, "routine"), ([], 1, "routine"), ([], 2, "specialist"),
+            (["environment"], 3, "repair-environment"), (["invariant"], 0, "critical"),
+            (["mutation"], 0, "critical"), (["disagreement"], 0, "specialist"),
+        ]:
+            self.assertEqual(mp.demand("advisor", "documentation", signals, failures), expected)
+
+    def test_history_is_bounded_and_context_specific(self):
+        model = self.policy["models"][1]
+        row = dict(model_key=mp.identity(model), role="advisor", skill="architecture",
+                   risk="specialist", host="orca", outcome="rejected", started=0)
+
+        def score(n):
+            return harness.adjusted(model, {k: row for k in range(n)}, "architecture",
+                                    "advisor", "specialist", "orca")
+        self.assertEqual(score(4), 90)
+        self.assertLess(score(5), 90)
+        model["effort"] = "high"
+        self.assertEqual(score(5), 90)
+
+    def test_unknown_policy_cost_and_flags(self):
+        for field, value in (("provider", "malicious;"), ("effort", "unlimited"),
+                             ("billing", "api"), ("model", "--other"), ("cents", True),
+                             ("agent", "gemini"), ("units", 0), ("available", 1)):
+            p = sample()
+            p["models"][0][field] = value
+            with self.assertRaises(ValueError):
+                mp.validate(p)
+        p = sample()
+        p["models"].append(p["models"][0])
+        with self.assertRaises(ValueError):
+            mp.validate(p)
+
+
+class RoutingCLI(unittest.TestCase):
+    cli = test_relay.Linked.cli
+    do = test_relay.Linked.do
+    write = test_relay.Linked.write
+    git = test_relay.Linked.git
+    assign = test_relay.Linked.assign
+
+    def setUp(self):
+        test_relay.Linked.setUp(self)
+        self.home = self.root.parent / "isolated"
+        self.home.mkdir()
+        self.env = {"ORCA_WORKTREE_PATH": str(self.root), "CODEX_THREAD_ID": "demo"}
+        for change in (patch.object(Path, "home", return_value=self.home),
+                       patch.dict(os.environ, self.env),
+                       patch.object(mp, "HOSTS", {"codex": ("CODEX_THREAD_ID",)})):
+            change.start()
+            self.addCleanup(change.stop)
+        self.policy = sample()
+        binary = self.home / ("orca.exe" if os.name == "nt" else "orca")
+        binary.write_bytes(b"dummy")
+        self.policy.update(executable=str(binary), sha256=ws.checksum(binary))
+        self.file = self.home / "policy.json"
+        self.cli("relay", "open", *test_relay.who(provider="openai"))
+        self.do("e1")
+        self.args = ["models", "auto", "--skill", "architecture"]
+        self.calls = []
+        mock = patch.object(orca, "invoke", side_effect=self.rpc)
+        self.invoke = mock.start()
+        self.addCleanup(mock.stop)
+
+    def rpc(self, root, binary, *args):
+        self.calls.append(args)
+        if args[:2] == ("worktree", "show"):
+            return {"worktree": dict(id="W", path=str(self.root))}
+        if args[:2] == ("agent", "installed"):
+            return {"agents": [{"id": "codex"}, {"id": "claude"}]}
+        if args[:2] == ("orchestration", "task-create"):
+            return dict(task={"id": "task_test", "status": "ready"})
+        if args[:2] == ("orchestration", "worker-start"):
+            return dict(taskId="task_test", dispatchId="disp_test", state="ready",
+                        launch={"effective": dict(agent="claude", model="claude-example", effort="high")})
+        self.assertEqual(args[:2], ("agent", "launch"))
+        return dict(worktreeId="W", outcome=dict(kind="chat", handle="session"))
+
+    def install(self):
+        self.file.write_bytes(ws.raw(self.policy))
+        args = ["setup", "--policy", self.file]
+        preview = self.cli(*args)
+        self.assertFalse(preview["applied"])
+        self.assertTrue(self.cli(*args, "--apply", "--approve", preview["approval"])["applied"])
+
+    def finish(self, op, cents="0", **kw):
+        return self.do("models", "finish", "--operation", op, "--actual-cents", cents,
+                       "--confirmed", "--outcome", "accepted", **kw)
+
+    def test_new_project_guidance_default_no_side_effects(self):
+        self.assertEqual(self.cli("setup")["options"], ["defaults", "guided"])
+        self.assertGreater(len(self.cli("setup", "--guided")["questions"]), 3)
+        self.assertEqual(self.do(*self.args)["reason"], "current-session-only")
+        self.assertFalse((self.home / ".loomix").exists())
+        self.invoke.assert_not_called()
+        self.cli("setup", "--policy", self.root / "app.py", fail=True)
+        self.file.write_bytes(ws.raw(self.policy))
+        d = self.cli("setup", "--policy", self.file)
+        self.policy["mode"] = "quality"
+        self.file.write_bytes(ws.raw(self.policy))
+        self.cli("setup", "--policy", self.file, "--apply", "--approve", d["approval"], fail=True)
+
+    def test_codex_at_no_time_calls_orca_when_outside_host(self):
+        self.install()
+        with patch.dict(os.environ, {"ORCA_WORKTREE_PATH": ""}):
+            self.assertEqual(self.do(*self.args)["reason"], "different-host")
+            self.do("orca", "dispatch", "--bin", self.policy["executable"], "--target", "maker",
+                    "--apply", "--manual-permissions", fail=True)
+            ws.save(self.root, ws.CACHE + "providers.json", [dict(
+                agent="claude", provider="anthropic", model="claude", cost=0, remaining=8,
+                available=True, scores={"advisor": 95})])
+            self.assertEqual(self.do("relay", "suggest", "--role", "advisor")["choices"], [])
+        self.invoke.assert_not_called()
+
+    def test_cost_preview_collapses_shared_pool_without_reusing_stale_capacity(self):
+        import spend
+        model = self.policy["models"][1]
+        self.policy["models"] = [dict(copy.deepcopy(model), model="claude-test-" + str(i))
+                                 for i in range(64)]
+        self.install()
+        with patch.object(spend, "check", wraps=spend.check) as checks:
+            for count in (1, 2):
+                answer = self.do("models", "choose", "--skill", "architecture")
+                self.assertEqual(answer["status"], "eligible")
+                self.assertEqual(checks.call_count, count)
+        self.assertEqual(self.cli("models", "report")["attempts"], 0)
+
+    def test_bounded_launch_brief_no_repeat_and_cost_accounting(self):
+        self.install()
+        pick = self.do("models", "choose", "--role", "advisor", "--skill", "architecture")
+        self.assertEqual(pick["choice"]["provider"], "anthropic")
+        self.assertEqual(len(self.calls), 2)
+        work = self.do(*self.args)
+        self.assertEqual(work["status"], "launched")
+        self.assertFalse(work["admission"])
+        self.assertIn("claude-example", self.calls[-1])
+        self.assertNotIn("Return one", " ".join(self.calls[-1]))
+        self.assertLessEqual(len(self.calls[-1][-1].encode()), 320)
+        self.assertEqual(self.do(*self.args)["reason"], "prior-operation-open")
+        brief = self.cli("models", "brief", session=work["session"])
+        self.assertEqual(brief["packet"]["requirements"], ["R-1"])
+        self.cli(*self.args, session=work["session"], fail=True)
+        self.assertEqual(self.cli("models", "report")["usage"]["parallel_premium"], 1)
+        self.do("archive", "--task", "T1", "--reason", "finished", fail=True)
+        self.finish(work["operation"])
+        self.finish(work["operation"])
+        self.finish(work["operation"], "40", fail=True)
+        self.do(*self.args, fail=True)
+        self.assertEqual(sum(args[1] == "launch" for args in self.calls), 1)
+        self.assertEqual(self.cli("models", "report")["usage"]["parallel_premium"], 0)
+
+    def test_lost_reply_requires_observation_and_never_relaunches(self):
+        self.install()
+        with patch.object(escort, "dispatch", side_effect=ValueError("timeout")):
+            self.assertIn("UNKNOWN", self.do(*self.args, fail=True))
+        self.do(*self.args, fail=True)
+        history = self.cli("models", "report")
+        self.assertEqual(history["usage"]["task_held_count"], 1)
+        op = history["unresolved"][0]
+        self.finish(op, fail=True)
+        self.do("orca", "reconcile", "--target", history["recent"][0]["session"],
+                "--outcome", "running", "--reason", "Observed the actual session")
+        self.finish(op)
+        self.do(*self.args, fail=True)
+
+    def test_experimental_orchestration_uses_per_worker_preferences(self):
+        self.policy["transport"] = "orchestration"
+        self.policy["models"][1]["effort"] = "high"
+        self.install()
+        record = self.do(*self.args)
+        self.assertEqual(record["verification"], "reported")
+        worker = next(c for c in self.calls if c[1] == "worker-start")
+        self.assertIn("high", worker)
+        self.assertIn("task_test", worker)
+        self.assertIn("id:W", worker)
+
+    def test_explicit_consent_and_stale_executable(self):
+        self.policy["mode"] = "manual"
+        self.install()
+        self.assertEqual(self.do(*self.args)["status"], "recommend")
+        self.assertFalse(any(args[1] == "launch" for args in self.calls))
+        Path(self.policy["executable"]).write_bytes(b"changed")
+        self.do(*self.args, fail=True)
+        self.assertEqual(len(self.calls), 2)
+
+    def test_budget_blocks_expert_and_falls_back_only_if_qualified(self):
+        self.policy["limits"]["premium_per_task"] = 0
+        self.install()
+        self.assertEqual(self.do(*self.args, "--signal", "irreversible")["status"], "pending")
+        self.assertEqual(self.do(*self.args)["choice"]["provider"], "openai")
+
+    def test_capped_gateway_with_matching_capabilities_only(self):
+        self.policy.update(transport="gateway", host="terminal", allow_paid=True)
+        self.policy["models"] = [self.policy["models"][1]]
+        r = self.policy["models"][0]
+        r.update(billing="api", cents=90)
+        self.policy["limits"].update(run_cents=95, task_cents=100, project_daily_cents=100,
+                                     user_daily_cents=100)
+        with patch.dict(os.environ, {"ORCA_WORKTREE_PATH": "", "CODEX_THREAD_ID": ""}):
+            self.install()
+            capabilities = dict(hard_limit=True, idempotent=True, restricted=True, models=[r])
+            with patch.object(escort, "gateway", return_value=dict(capabilities, hard_limit=False)):
+                self.do(*self.args, fail=True)
+            def broker(binary, msg):
+                if msg["action"] == "inventory":
+                    return capabilities
+                self.assertNotIn("text", msg["request"])
+                self.assertEqual(msg["limit_cents"], 90)
+                return dict(msg, accepted=True, hard_limit=True, id=msg["request"]["id"])
+            with patch.object(escort, "gateway", side_effect=broker):
+                op = self.do(*self.args)["operation"]
+                self.assertEqual(self.cli("models", "report")["usage"]["task_held_cents"], 90)
+                self.finish(op, "65")
+                self.assertEqual(self.do(*self.args, "--part", "next")["status"], "pending")
+
+    def test_interrupted_intent_and_failed_archive(self):
+        self.install()
+        with patch("relay.write", side_effect=OSError("interrupted")):
+            self.do(*self.args, fail=True)
+        report = self.cli("models", "report")
+        self.assertEqual(report["pools"]["specialist"]["used"], 1)
+        self.do("archive", "--task", "T1", "--reason", "done", fail=True)
+        self.do("models", "finish", "--operation", report["unresolved"][0], "--actual-cents", "0",
+                "--outcome", "stopped", "--confirmed")
+        self.do("archive", "--task", "T1", "--reason", "done")
+
+    def test_previous_run_reviewer_cannot_attest_a_new_run(self):
+        self.install()
+        self.assign("first", "planner")
+        self.assign("second", "planner", "v2")
+        self.assign("third", "advisor")
+        self.do("w1")
+        self.write("app.py", "def unit():return 1")
+        key = self.cli("plan")["candidate"]
+        self.do("qualify", "--trust", key)
+        session = self.do(*self.args, "--role", "technical")["session"]
+        self.cli("models", "brief", session=session)
+        self.do("qualify", "--trust", key)
+        self.cli("models", "brief", session=session, fail=True)
+        self.cli("review", "--role", "technical", "--candidate", key, "--reviewer", session,
+                 "--finding", "Independent full counterexample", session=session, fail=True)
+
+    def test_confirmation_of_stopped_worker_retires_assignment(self):
+        self.install()
+        with patch.object(escort, "dispatch", side_effect=ValueError("timeout")):
+            self.do(*self.args, fail=True)
+        item = self.cli("models", "report")["recent"][0]
+        self.do("orca", "reconcile", "--target", item["session"],
+                "--outcome", "stopped", "--reason", "Observed no live worker")
+        self.cli("models", "brief", session=item["session"], fail=True)
+        self.assertEqual(self.cli("status", "--brief", session=item["session"])["relay"]["assignment"],
+                         "retired")
+
+    def test_calibration_binds_scope_and_ignores_fixtures(self):
+        from test_benchmark import fixture
+        data = fixture()
+        self.write("answers.json", json.dumps(data))
+        args = ["models", "calibrate", "--input", "answers.json"]
+        self.cli(*args, fail=True)
+        data["source"] = "imported"
+        for answer in data["answers"]:
+            answer["scope"] = "read" if answer["scope"] != "read" else "edit"
+        self.write("answers.json", json.dumps(data))
+        result = self.cli(*args)
+        self.assertEqual(result["suggested_score"], 0)
+        self.assertEqual(result["rules"]["passed"], 0)
+        self.assertFalse(result["applied"])
+
+    def test_ceiling_review_and_executable_race(self):
+        self.install()
+        self.file.write_bytes(ws.raw(dict(user_daily_cents=0, parallel_premium=0)))
+        preview = self.cli("setup", "--ceilings", self.file)
+        self.cli("setup", "--ceilings", self.file, "--approve", preview["approval"], "--apply")
+        self.assertEqual(self.do(*self.args)["choice"]["agent"], "codex")
+
+    def test_reject_provider_mismatch_and_wrong_worker_receipt(self):
+        policy = self.policy
+        policy["allow_cross_vendor"] = False
+        self.assertNotIn("choice", mp.choose(
+            policy, "orca", "codex", {escort.selector(r) for r in policy["models"]},
+            dict(provider="anthropic", agent="codex"), "advisor", "architecture", "critical",
+            [], lambda row: True, lambda row: 90))
+        policy.update(transport="orchestration", allow_cross_vendor=True)
+        self.install()
+
+        def replies(*args):
+            data = self.rpc(*args)
+            if args[3] == "worker-start":
+                data["worktreeId"] = "neighbor"
+            return data
+        self.invoke.side_effect = replies
+        self.assertIn("UNKNOWN", self.do(*self.args, fail=True))

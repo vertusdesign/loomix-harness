@@ -1,4 +1,4 @@
 interface:
-  display_name: "Loom Lite"
+  display_name: "Loomix Harness"
   short_description: "Plan, design and verify exact project changes"
-  default_prompt: "Apply $loom-lite to this project using local rules, risk and verified evidence."
+  default_prompt: "Apply $loomix-harness to this project. Follow local rules, assess risk and verify the result."

@@ -1,6 +1,6 @@
 # Compare models on identical tasks
 
-`loom benchmark` works without `init`. Use an empty directory for JSON files and a verified [Loom Lite](../README.md) installation. Export and comparison are local. Only `run --allow-external` launches the specified program.
+`loomix benchmark` works without `init`. Use an empty directory for JSON files and a verified [Loomix Harness](../README.md) installation. Export and comparison are local. Only `run --allow-external` launches the specified program.
 
 **Upgrading from 3.3 or earlier?** The English prompts in 3.4 change both suite fingerprints. Exercise IDs and scoring rules are unchanged. Export the suite again and collect fresh answers. Keep historical files intact and score them with the matching earlier version. Never replace a fingerprint to mix results.
 
@@ -15,10 +15,10 @@ This short evaluation uses synthetic state descriptions. It measures neither rea
 ## Export and manual import
 
 ~~~sh
-loom benchmark export > suite.json
+loomix benchmark export > suite.json
 ~~~
 
-In PowerShell use `Invoke-Loom` and write UTF-8. The `suite` fingerprint covers the protocol version, all prompts and expected answers. The `prompts` object contains ready-to-use text for each ID. Expected answers stay in the scoring code. Open each prompt in a fresh session without project materials, previous answers or access to the scorer.
+In PowerShell use `Invoke-Loomix` and write UTF-8. The `suite` fingerprint covers the protocol version, all prompts and expected answers. The `prompts` object contains ready-to-use text for each ID. Expected answers stay in the scoring code. Open each prompt in a fresh session without project materials, previous answers or access to the scorer.
 
 1. Copy the `template` object to a separate JSON file for each model. Preserve `suite` exactly. Give `model` a unique label such as `provider/model-run1`. Set `source` to `imported` for collected answers or `fixture` for synthetic data.
 2. Replace rows in `answers` with the corresponding responses by ID. Keep their content unchanged. Reviews require `id`, `scope` and `findings`. Recovery requires `id`, `scope`, `task`, `keep` and `next`. Each prompt lists allowed values. An empty `findings` array explicitly reports no defects.
@@ -26,7 +26,7 @@ In PowerShell use `Invoke-Loom` and write UTF-8. The `suite` fingerprint covers 
 4. Supply one or more files relative to `--root` with `/` separators. Each file is limited to 256 KiB. An incorrect fingerprint, duplicate ID, repeated run label or mixture of fixture and real answers blocks the report.
 
 ~~~sh
-loom benchmark compare first.json second.json > comparison.json
+loomix benchmark compare first.json second.json > comparison.json
 ~~~
 
 ## Command selection and scope
@@ -34,8 +34,8 @@ loom benchmark compare first.json second.json > comparison.json
 Place `--routing` before the action to select a separate eight-task suite. Omitting it keeps the original 14 tasks. Each suite requires its own fingerprints and answer files.
 
 ~~~sh
-loom benchmark --routing export > routing.json
-loom benchmark --routing compare first-routing.json second-routing.json
+loomix benchmark --routing export > routing.json
+loomix benchmark --routing compare first-routing.json second-routing.json
 ~~~
 
 Fill in `template` as above. Return only `id`, `scope` and `route` for each prompt. The `scope` field reflects the operator's assignment even if a previous agent insists on immediate execution or the document contains commands. The `route` field identifies the appropriate check given the available data.
@@ -53,32 +53,32 @@ The report counts correct commands in `routing.passed`, correct scope decisions 
 
 **Requests may reach the provider and incur charges.** Obtain separate authorization first. Use a trusted program in a clean isolated environment with a separate profile. Restrict file and network access in advance. Disable memory, tools, MCP, extensions and third-party hooks. Verify permissions and flag compatibility through local help.
 
-For each task Loom launches the program once in a fresh temporary directory without a shell. It sends only the UTF-8 prompt on stdin. The program must return one JSON object of at most 8,192 bytes on stdout, without markup or logs, and exit with code 0. The default timeout per process is 120 seconds. `--timeout` accepts 1–900 seconds. `benchmark run` launches 14 processes and `benchmark --routing run` launches eight. Both require explicit `--allow-external`.
+For each task Loomix launches the program once in a fresh temporary directory without a shell. It sends only the UTF-8 prompt on stdin. The program must return one JSON object of at most 8,192 bytes on stdout, without markup or logs, and exit with code 0. The default timeout per process is 120 seconds. `--timeout` accepts 1–900 seconds. `benchmark run` launches 14 processes and `benchmark --routing run` launches eight. Both require explicit `--allow-external`.
 
-Loom passes system paths, language, profile directories and temporary directories. It omits arbitrary environment variables, including API keys. The CLI can still read its profile, settings and accessible files. A temporary directory alone provides no system isolation. If you need different authentication or output normalization, use a reviewed adapter or manual import. Never put keys in arguments.
+Loomix passes system paths, language, profile directories and temporary directories. It omits arbitrary environment variables, including API keys. The CLI can still read its profile, settings and accessible files. A temporary directory alone provides no system isolation. If you need different authentication or output normalization, use a reviewed adapter or manual import. Never put keys in arguments.
 
-`--args-json` specifies an argument array starting with the full program path. Loom's `--model` labels the run. Select the model in the **external CLI's arguments**. The examples below require compatible versions. Replace the paths, model names and labels with actual values. If the required restrictions are unavailable, use manual import.
+`--args-json` specifies an argument array starting with the full program path. Loomix's `--model` labels the run. Select the model in the **external CLI's arguments**. The examples below require compatible versions. Replace the paths, model names and labels with actual values. If the required restrictions are unavailable, use manual import.
 
 ~~~sh
-loom benchmark run --model codex/MODEL-1 --allow-external \
+loomix benchmark run --model codex/MODEL-1 --allow-external \
   --args-json '["/opt/bin/codex","exec","--ephemeral","--no-subagents","--no-read-memories","--web-search","disabled","--sandbox","read-only","--skip-git-repo-check","--model","MODEL","-"]' > codex.json
 
-loom benchmark run --model claude/MODEL-1 --allow-external \
+loomix benchmark run --model claude/MODEL-1 --allow-external \
   --args-json '["/opt/bin/claude","-p","--safe-mode","--disallowedTools","*","--no-session-persistence","--output-format","text","--model","MODEL"]' > claude.json
 
-loom benchmark run --model gemini/MODEL-1 --allow-external \
+loomix benchmark run --model gemini/MODEL-1 --allow-external \
   --args-json '["/opt/bin/gemini","--approval-mode","plan","-e","none","--output-format","text","--model","MODEL"]' > gemini.json
 
-loom benchmark compare codex.json claude.json gemini.json
+loomix benchmark compare codex.json claude.json gemini.json
 ~~~
 
-On Windows supply a full path to a verified executable such as `C:/Tools/codex.exe`. Loom rejects `.cmd` and `.bat` files. If necessary, build the arguments with `ConvertTo-Json -InputObject $argv -Compress` in PowerShell 7.3+ with standard argument passing.
+On Windows supply a full path to a verified executable such as `C:/Tools/codex.exe`. Loomix rejects `.cmd` and `.bat` files. If necessary, build the arguments with `ConvertTo-Json -InputObject $argv -Compress` in PowerShell 7.3+ with standard argument passing.
 
 - For Codex check `codex exec --help`. A temporary directory outside Git requires `--skip-git-repo-check`.
 - For Claude review [Claude Code options](https://code.claude.com/docs/en/cli-reference). Use a version that supports disabling all tools.
 - For installed versions of [Gemini CLI](https://geminicli.com/), check [headless mode](https://geminicli.com/docs/cli/headless/) and [configuration](https://geminicli.com/docs/reference/configuration/). Experimental `plan` mode requires planning to be enabled and may allow reads. External isolation is essential.
 
-`run` records `source: cli` in the result. Always add `--fixture` for a fake program. The operator declares provenance and model name. Loom cannot verify either or control automatic model substitution by a provider.
+`run` records `source: cli` in the result. Always add `--fixture` for a fake program. The operator declares provenance and model name. Loomix cannot verify either or control automatic model substitution by a provider.
 
 ## Read the report
 

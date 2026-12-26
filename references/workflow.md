@@ -1,12 +1,16 @@
 # Managed tasks
 
-Adapted from Design Harness by [Denys Osadchyi](https://denys-make-design.dev/). See [sources](../SOURCES.md). In [Orca](orca.md) include `--session ID` before commands. Start a continuing session with `loom --session ID route resume --read`. Use one task per isolated tree.
+Adapted from Design Harness by [Denys Osadchyi](https://denys-make-design.dev/). See [sources](../SOURCES.md). In [Orca](orca.md) include `--session ID` before commands. Start a continuing session with `loomix --session ID route resume --read`. Use one task per isolated tree.
+
+## Selecting reviewers
+
+Keep the current writer. For required independent work or a concrete escalation use [specialist routing](models.md) after E1 or after qualification for final review. Respect the current scope, risk, access and budget. A launch receipt cannot stand in for findings.
 
 ## First steps
 
-Read nested rules and `loom plan`. Choose FULL for shared effects, uncertainty, new state, new flows, permissions, data, cross-screen or integration work. FAST fits a known local scope. MICRO allows one worker and one reversible mechanical edit in one file. Preserve the project floor independently. Add relevant profiles before work. Never lower the mode after E1.
+Read nested rules and `loomix plan`. Choose FULL for shared effects, uncertainty, new state, new flows, permissions, data, cross-screen or integration work. FAST fits a known local scope. MICRO allows one worker and one reversible mechanical edit in one file. Preserve the project floor independently. Add relevant profiles before work. Never lower the mode after E1.
 
-Use `loom start --task D17 --mode FULL` once. Add `--design` for UI, `--two-pass` to separate behavior and presentation in FULL. Bind real sources and testable expectations per requirement in .loom/task.json. Attach [design inputs](bridges.md) before `loom e1`. Recipients also run `loom i1`. Obtain independent plans in clean contexts and a separate read-only feasibility review for FAST/FULL. Resolve conflicts with the owner, assign disjoint paths, record decisions, then run `loom w1` before edits. Resume at the first open step. Inspect path changes with adapt. See the complete guide for the task schema.
+Use `loomix start --task D17 --mode FULL` once. Add `--design` for UI, `--two-pass` to separate behavior and presentation in FULL. Bind real sources and testable expectations per requirement in .loom/task.json. Attach [design inputs](bridges.md) before `loomix e1`. Recipients also run `loomix i1`. Obtain independent plans in clean contexts and a separate read-only feasibility review for FAST/FULL. Resolve conflicts with the owner, assign disjoint paths, record decisions, then run `loomix w1` before edits. Resume at the first open step. Inspect path changes with adapt. See the complete guide for the task schema.
 
 ## Planning details
 
@@ -34,18 +38,18 @@ Give both planners the same E1 inputs without each other's answers. Prefer diffe
 
 Tie each requirement to an effect and a negative test. Use [preflight](preflight.md) while iterating, resolve early product and technical objections together and inspect the integrated diff. Preserve [native acceptance](acceptance.md). A preflight cannot satisfy a checkpoint.
 
-For TWO_PASS declare the exact presentation subset of packages before W1. Exclude checks, tests and their dependencies. Implement behavior, including failure and recovery. Review `loom plan`, run `loom test --trust HASH_A` and `loom checkpoint --candidate HASH_A`. Then edit only presentation paths. Capture agreed evidence under .loom/local/evidence/ or replan. The checkpoint is single use. To replace it revise the rationale, repeat W1 and redo both passes. Qualification needs a different candidate and run with the same protected files, passing counts and model metrics. Validate behavior separately.
+For TWO_PASS declare the exact presentation subset of packages before W1. Exclude checks, tests and their dependencies. Implement behavior, including failure and recovery. Review `loomix plan`, run `loomix test --trust HASH_A` and `loomix checkpoint --candidate HASH_A`. Then edit only presentation paths. Capture agreed evidence under .loom/local/evidence/ or replan. The checkpoint is single use. To replace it revise the rationale, repeat W1 and redo both passes. Qualification needs a different candidate and run with the same protected files, passing counts and model metrics. Validate behavior separately.
 
 ## Acceptance and handoff
 
-For bound UI run `loom design` and after observation `loom design --record --observer ID --environment ENV`. Inspect `loom plan`. Run `loom qualify --trust HASH_B` on the frozen combined candidate. Use the same level through status. Each independent reviewer examines this exact run and records `loom review --candidate HASH_B --role product --reviewer ID --finding "Counterexample examined and actual outcome"`. FAST/FULL also require a different technical reviewer. Exclude implementers, planners and the feasibility reviewer. Never invent reviews.
+For bound UI run `loomix design` and after observation `loomix design --record --observer ID --environment ENV`. Inspect `loomix plan`. Run `loomix qualify --trust HASH_B` on the frozen combined candidate. Use the same level through status. Each independent reviewer examines this exact run and records `loomix review --candidate HASH_B --role product --reviewer ID --finding "Counterexample examined and actual outcome"`. FAST/FULL also require a different technical reviewer. Exclude implementers, planners and the feasibility reviewer. Never invent reviews.
 
-For an open defect use `loom raise-issue --issue F1 --requirement R-1 --severity major --reason "Input disappeared"`. Resolve each minor, major or blocker with evidence via `loom resolve --issue F1 --reason "Reopened the latest revision after restart"`. Revisit the model for repeat failures. Replan after fixes, repeat full qualification and independent reviews. An executed rerun invalidates prior approval. Run `loom seal` and `loom verify`. Expect READY and W2 PASS in `loom status`. `loom report` creates local HTML and JSON. Digests do not authenticate people.
+For an open defect use `loomix raise-issue --issue F1 --requirement R-1 --severity major --reason "Input disappeared"`. Resolve each minor, major or blocker with evidence via `loomix resolve --issue F1 --reason "Reopened the latest revision after restart"`. Revisit the model for repeat failures. Replan after fixes, repeat full qualification and independent reviews. An executed rerun invalidates prior approval. Run `loomix seal` and `loomix verify`. Expect READY and W2 PASS in `loomix status`. `loomix report` creates local HTML and JSON. Digests do not authenticate people.
 
 ## Pause, transfer and close
 
-Use `loom pause --reason "Cause"` and `loom resume --reason "Resolution"`. Recheck status. New facts require E1 and W1 again, revised plans require W1 again. Implementation drift invalidates admission.
+Use `loomix pause --reason "Cause"` and `loomix resume --reason "Resolution"`. Recheck status. New facts require E1 and W1 again, revised plans require W1 again. Implementation drift invalidates admission.
 
-Review `loom handoff` contents and provenance before an authorized transfer. A recipient places the packet in .loom/incoming.json, starts with `--recipient`, preserves requirement IDs, wording and expectations, maps local sources, checks and decisions and repeats E1, I1, W1 and local acceptance. See [handoff](handoff.md).
+Review `loomix handoff` contents and provenance before an authorized transfer. A recipient places the packet in .loom/incoming.json, starts with `--recipient`, preserves requirement IDs, wording and expectations, maps local sources, checks and decisions and repeats E1, I1, W1 and local acceptance. See [handoff](handoff.md).
 
-Preserve .loom/local/work.json for local work and .loom/local/relay.json plus the shared ledger for [Orca](orca.md). To close a completed or deliberately abandoned task save the result and run `loom archive --task D17 --reason "Reason"`. This grants no admission to changed inputs. Review remaining design inputs and incoming packets before starting again.
+Preserve .loom/local/work.json for local work and .loom/local/relay.json plus the shared ledger for [Orca](orca.md). To close a completed or deliberately abandoned task save the result and run `loomix archive --task D17 --reason "Reason"`. This grants no admission to changed inputs. Review remaining design inputs and incoming packets before starting again.

@@ -1,6 +1,10 @@
 # Connect a project
 
-Work at a confirmed root with a trusted installation. Inspect before changing anything. Run scripts/loom.py inspect via isolated Python. Read the listed rules, actual release targets, build scripts and product contract. Treat detected profiles as a lower bound. Identify the deliverable separately from generators, archived copies, demos, and companion apps. Follow nested rules in their actual scope. Do not infer an Apple target from Swift alone.
+When starting or attaching, offer defaults or a short guided setup once. Use `loomix setup` to see the host. Continue with safe defaults unless the user opts into `loomix setup --guided`. Ask only for gaps and present related choices together. Preserve prior decisions on upgrades. The [model policy](models.md) is a separate opt-in for this user and repository.
+
+Work at a confirmed root with a trusted Loomix Harness installation. Inspect before changing anything. Run `loomix inspect` using the [isolated Python command](agents.md). Read the listed rules, actual release targets, build scripts and product contract. Treat detected profiles as a lower bound. Identify the deliverable separately from generators, archived copies, demos, and companion apps. Follow nested rules in their actual scope. Do not infer an Apple target from Swift alone.
+
+Keep existing `.loom` directories. For a project bound to Loom Lite 3.x, finish active tasks first. Preview `loomix upgrade`, verify that it preserves the project settings and rule files, then use `loomix upgrade --apply` and `loomix plan`. The original generated rules remain valid. Check any paths you configured outside those blocks against the new installation directory.
 
 For an explicit onboarding request, use init with a goal, repeated --profile and a minimum --level as needed. Preserve the project's own acceptance process. For an empty project use custom until there is evidence. Add adapters in .loom/project.json for each obligation. Include the native gate where present. Use multiple adapters for independent targets. Check tools with doctor. Ask only for decisions that change the intended behavior and cannot be inferred.
 

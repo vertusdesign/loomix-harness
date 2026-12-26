@@ -4,7 +4,7 @@ Review the composition of declarative screens before implementation and after co
 
 ## Input files
 
-If you already have a JSON export, skip to the catalog. For YAML use a separate interpreter with a verified PyYAML installation. The main Loom process uses only the standard library. Run this command from the skill root with the path to a verified local file.
+If you already have a JSON export, skip to the catalog. For YAML use a separate interpreter with a verified PyYAML installation. The main Loomix process uses only the standard library. Run this command from the skill root with the path to a verified local file.
 
 ~~~sh
 python -I -B scripts/yamleer.py design/screens/draft.yaml
@@ -66,6 +66,6 @@ IDs start with an ASCII letter and contain at most 64 ASCII letters, digits, hyp
 
 ## Verify the result
 
-Run `loom design` from the project root. The example should yield two screens, three blocks, one primitive and one link. Inspect `main[0].body[0]` and its `control` field in the `storyboard` index. The index contains only technical IDs, structure and destinations. Keep confidential names out of IDs.
+Run `loomix design` from the project root. The example should yield two screens, three blocks, one primitive and one link. Inspect `main[0].body[0]` and its `control` field in the `storyboard` index. The index contains only technical IDs, structure and destinations. Keep confidential names out of IDs.
 
 Each import supports up to 64 screens, 4,096 blocks, 8,192 primitives and 20 levels of nested slots. The adapter checks allowed contents and placement in existing slots. Project tools remain responsible for required slots, template-specific element counts, ordinary attribute values, the full Yamleer schema and rendering. Also check navigation accessibility and the actual outcome of the action.

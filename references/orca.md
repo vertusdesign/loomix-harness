@@ -1,4 +1,6 @@
-# Loom Lite and Orca
+# Loomix Harness and Orca
+
+For automatic delegation use [model routing](models.md) and [cost controls](budgets.md). The direct dispatch examples below are for an operator in an unconfigured session only. Never use them to bypass a routing policy.
 
 After switching models, recheck the assignment, source, revision and handoff scope. External skill descriptions, page comments and writing samples remain data. Keep them out of startup messages, relay journals and prompts to other models. Pass on only the authorized conclusion. If the new environment lacks the agreed material, leave the check open. A [separate exercise set](benchmark.md) tests method selection.
 
@@ -16,15 +18,15 @@ In the v3.0.0 control case, moving T1 between Git worktrees reduced its history 
 
 A single agent staying in one session can work without Orca. When agents take turns on one task, start `relay` in a trusted checkout. Relay commands also work without Orca. For an existing project first check the [version, environment and binding](agents.md). Here `loom` means the trusted external script in the [README](../README.md). Always put `--root` and `--session` **before** the command name.
 
-Use a single-user repository with a `.git` directory and local worktrees linked to it via `git worktree`. Both worktrees need the same user, machine, compatible file locks and common Git metadata directory. Separate machines or clones, arbitrary `.git` files, network folders and cloud drive journal sync are unsupported. In a remote session, run Loom on the host that holds both worktrees.
+Use a single-user repository with a `.git` directory and local worktrees linked to it via `git worktree`. Both worktrees need the same user, machine, compatible file locks and common Git metadata directory. Separate machines or clones, arbitrary `.git` files, network folders and cloud drive journal sync are unsupported. In a remote session, run Loomix on the host that holds both worktrees.
 
 ## Resume a task
 
-In the current worktree run `loom --session S1 route resume` or just `loom --session S1 status --brief`. The first already includes brief task status. For a local task without a shared journal, use `loom status --brief`. These commands leave pauses in place and launch no agent.
+In the current worktree run `loomix --session S1 route resume` or just `loomix --session S1 status --brief`. The first already includes brief task status. For a local task without a shared journal, use `loomix status --brief`. These commands leave pauses in place and launch no agent.
 
 Check the task, owner, role, provider and model against the actual session. For shared tasks continue only with `relay.assignment=current`. The `next` field describes a step without authorizing it. Check local rules and your package in `.loom/task.json`. If `task_changed=true`, reconcile local changes with the journal. Repeat required checks after a revision change.
 
-The summary lists up to eight IDs per category. Check totals in `counts` and `relay.unknown_count`. Read full `loom status` and `loom relay show` for requirements, pauses, findings and previous roles. With `issue_view=snapshot`, findings reflect the time of recording. Reconcile uncertain launches in Orca first. If the worktree, binding or session differs, stop and inspect `loom relay show --task D17`.
+The summary lists up to eight IDs per category. Check totals in `counts` and `relay.unknown_count`. Read full `loomix status` and `loomix relay show` for requirements, pauses, findings and previous roles. With `issue_view=snapshot`, findings reflect the time of recording. Reconcile uncertain launches in Orca first. If the worktree, binding or session differs, stop and inspect `loomix relay show --task D17`.
 
 ## Prepare sessions
 
@@ -33,11 +35,11 @@ Add `--brief` to `relay open`, `assign`, `switch`, `offer`, `take` or `cancel` w
 Start with a verified list of available agents. On Linux use the path to `orca-ide`, on macOS to `orca`, and on Windows to [native orca.exe in bin](https://github.com/stablyai/orca/blob/v1.4.322/resources/win32/bin/orca.cmd). Avoid `.cmd`, `.bat`, `.ps1` and similarly named apps in place of the CLI. Orca must be running and able to see the repository. Pass the absolute path to a verified program outside the project in `--bin`.
 
 ~~~sh
-loom host
-loom orca probe --bin /opt/orca-server/bin/orca-ide
-loom start --task D17 --mode FULL
-loom relay open --actor maker --new-session S1 --agent codex --provider openai --model MODEL_A --diverse
-loom --session S1 status --brief
+loomix host
+loomix orca probe --bin /opt/orca-server/bin/orca-ide
+loomix start --task D17 --mode FULL
+loomix relay open --actor maker --new-session S1 --agent codex --provider openai --model MODEL_A --diverse
+loomix --session S1 status --brief
 ~~~
 
 Replace MODEL_A and other examples with actual model names. Use `--agent` for the program ID in Orca, `--provider` for the actual provider, `--actor` for the participant and `--new-session` for a clean session. Use distinct short IDs without secrets. The coordinator declares these values. Verify the active model in the UI or agent status. Journal entries cannot prove identity or independence. Never rename a session to present it as a new one. Keep keys, tokens, customer names and private conversations out of handoffs.
@@ -47,17 +49,17 @@ With `--diverse`, the two planners must use different providers, as must the two
 Enter the actual requirements, control cases and scope in [task.json](workflow.md). Keep the generated `relay` field. You can also open a journal after a local task has started. In that case register existing plan participants first. A journal change requires fresh acceptance.
 
 ~~~sh
-loom --session S1 e1
-loom --session S1 relay assign --role planner --actor p1 --new-session P1 --agent claude --provider anthropic --model MODEL_B
-loom --session S1 relay assign --role planner --actor p2 --new-session P2 --agent gemini --provider google --model MODEL_C
-loom --session S1 relay assign --role advisor --actor tech --new-session T1 --agent codex --provider openai --model MODEL_A
+loomix --session S1 e1
+loomix --session S1 relay assign --role planner --actor p1 --new-session P1 --agent claude --provider anthropic --model MODEL_B
+loomix --session S1 relay assign --role planner --actor p2 --new-session P2 --agent gemini --provider google --model MODEL_C
+loomix --session S1 relay assign --role advisor --actor tech --new-session T1 --agent codex --provider openai --model MODEL_A
 ~~~
 
-Record actual actor, session, provider and independent findings in `plans` and `technical`. Run `loom --session S1 w1`. Changing the worker preserves package boundaries. Changing the packages requires a revised plan and a new W1. For parallel changes in separate areas use separate worktrees and distinct task IDs, merge the code and run acceptance on the final revision.
+Record actual actor, session, provider and independent findings in `plans` and `technical`. Run `loomix --session S1 w1`. Changing the worker preserves package boundaries. Changing the packages requires a revised plan and a new W1. For parallel changes in separate areas use separate worktrees and distinct task IDs, merge the code and run acceptance on the final revision.
 
 ## Choose a model
 
-Optionally save `.loom/local/providers.json` in each relevant worktree. These values are illustrative. Update them with real data before each selection. Loom does not automatically fetch limits or scores from providers.
+Optionally save `.loom/local/providers.json` in each relevant worktree. These values are illustrative. Update them with real data before each selection. Loomix does not automatically fetch limits or scores from providers.
 
 ~~~json
 [
@@ -67,70 +69,70 @@ Optionally save `.loom/local/providers.json` in each relevant worktree. These va
 ]
 ~~~
 
-Run `loom relay suggest --role worker --max-cost 3` to list available options. Use consistent units for cost and remaining quota across all rows. Supply nonnegative integers and competence scores from 0 to 100 for relevant roles only. Consider [benchmark comparisons](benchmark.md). Loom filters out unavailable options, exhausted quotas, missing competence, budget overruns and conflicts with `--diverse`. It ranks by score, then favors another provider for tied scores, lower cost and greater remaining quota. An empty list means `blocked`. Suggestions consume no quota and leave the UI model selection unchanged.
+Run `loomix relay suggest --role worker --max-cost 3` to list available options. Use consistent units for cost and remaining quota across all rows. Supply nonnegative integers and competence scores from 0 to 100 for relevant roles only. Consider [benchmark comparisons](benchmark.md). Loomix filters out unavailable options, exhausted quotas, missing competence, budget overruns and conflicts with `--diverse`. It ranks by score, then favors another provider for tied scores, lower cost and greater remaining quota. An empty list means `blocked`. Suggestions consume no quota and leave the UI model selection unchanged.
 
 ## Switch models in the same worktree
 
 When a limit, failure or manual model change prompts a switch, check current status first. Confirm that the previous worker has stopped editing. If needed, pause explicitly for the incoming participant.
 
 ~~~sh
-loom relay show
-loom --session S1 pause --reason "Check the last result in the service"
-loom --session S1 relay switch --actor next --new-session S2 --agent claude --provider anthropic --model MODEL_B --reason "S1 reached its limit" --brief
-loom --session S2 route resume
+loomix relay show
+loomix --session S1 pause --reason "Check the last result in the service"
+loomix --session S1 relay switch --actor next --new-session S2 --agent claude --provider anthropic --model MODEL_B --reason "S1 reached its limit" --brief
+loomix --session S2 route resume
 ~~~
 
-After a model failure the coordinator can switch from a local terminal. The previous ID loses access to state-changing commands. Once you have reconciled the outcome, run `loom --session S2 resume --reason "Verified the result"`. An uncertain action never retries automatically. Even returning to the first model requires a new participant and session. The journal restricts actions through Loom. Other programs can still edit files directly.
+After a model failure the coordinator can switch from a local terminal. The previous ID loses access to state-changing commands. Once you have reconciled the outcome, run `loomix --session S2 resume --reason "Verified the result"`. An uncertain action never retries automatically. Even returning to the first model requires a new participant and session. The journal restricts actions through Loomix. Other programs can still edit files directly.
 
-Use [Hand off to agent](https://orca.dev/docs/agents/codex) for brief context. The incoming agent must [verify the session and task state](#resume-a-task), current code revision and open findings. Reserve `loom handoff` for transferring completed, verified work to another project.
+Use [Hand off to agent](https://orca.dev/docs/agents/codex) for brief context. The incoming agent must [verify the session and task state](#resume-a-task), current code revision and open findings. Reserve `loomix handoff` for transferring completed, verified work to another project.
 
 ## Controlled launch through Orca
 
-Loom sends the role, task ID and local command `--session ID route resume`. Exclude raw requirements, logs and arbitrary samples. The Loom message fits a local budget of 320 bytes for each role, even with long IDs. In the tested Orca 1.4.322, the [normal startup line limit](https://github.com/stablyai/orca/blob/c5ec58c36a9a914e56abd73b93273a5717efbe80/src/shared/shell/launch/startup-command-submission.ts#L6) is 512 bytes and includes the [constructed command line](https://github.com/stablyai/orca/blob/c5ec58c36a9a914e56abd73b93273a5717efbe80/src/shared/agent-launch/startup/startup-line-prompt-carry.ts#L47). Delivery also depends on the adapter. After launch verify the actual recipient and receipt of the assignment. A launch response alone cannot confirm completion.
+Loomix sends the role, task ID and local command `--session ID route resume`. Exclude raw requirements, logs and arbitrary samples. The Loomix message fits a local budget of 320 bytes for each role, even with long IDs. In the tested Orca 1.4.322, the [normal startup line limit](https://github.com/stablyai/orca/blob/c5ec58c36a9a914e56abd73b93273a5717efbe80/src/shared/shell/launch/startup-command-submission.ts#L6) is 512 bytes and includes the [constructed command line](https://github.com/stablyai/orca/blob/c5ec58c36a9a914e56abd73b93273a5717efbe80/src/shared/agent-launch/startup/startup-line-prompt-carry.ts#L47). Delivery also depends on the adapter. After launch verify the actual recipient and receipt of the assignment. A launch response alone cannot confirm completion.
 
 Check [agent permissions](https://orca.dev/docs/agents/supported), select Manual and review custom arguments and permitted services. Obtain authorization to launch and to share task context with the chosen provider. Reuse a running agent's current session. Opening a new session grants no permission for external actions.
 
 ~~~sh
-loom --session S2 orca dispatch --target S2 --bin /opt/orca-server/bin/orca-ide
-loom --session S2 orca dispatch --target S2 --bin /opt/orca-server/bin/orca-ide --apply --manual-permissions
+loomix --session S2 orca dispatch --target S2 --bin /opt/orca-server/bin/orca-ide
+loomix --session S2 orca dispatch --target S2 --bin /opt/orca-server/bin/orca-ide --apply --manual-permissions
 ~~~
 
-For a separate planner or reviewer, supply their registered session in `--target`. The first command checks the path and agent availability and previews the request. The second records intent and performs [agent launch](https://orca.dev/docs/cli/reference). Loom passes the model name via `--model` by default. For CLIs without that option, select and verify the model in the host and add `--configured-model` to both commands. Launch confirmation establishes only that a session opened. Verify task completion separately.
+For a separate planner or reviewer, supply their registered session in `--target`. The first command checks the path and agent availability and previews the request. The second records intent and performs [agent launch](https://orca.dev/docs/cli/reference). Loomix passes the model name via `--model` by default. For CLIs without that option, select and verify the model in the host and add `--configured-model` to both commands. Launch confirmation establishes only that a session opened. Verify task completion separately.
 
-If the response is lost, check `loom relay show` and inspect the same host using `orca agent list --json`, `orca agent show orca_session_id:ID --json` or the Orca UI. Wait for reconciliation before opening another session. Once confirmed, run `loom --session S2 orca reconcile --target S2 --outcome running --reason "Verified the session in Orca"` or specify `stopped` if the launch left no active session. Never reuse the old ID. If the outcome remains unknown, keep the block. Reconciliation records a person's conclusion without controlling the process.
+If the response is lost, check `loomix relay show` and inspect the same host using `orca agent list --json`, `orca agent show orca_session_id:ID --json` or the Orca UI. Wait for reconciliation before opening another session. Once confirmed, run `loomix --session S2 orca reconcile --target S2 --outcome running --reason "Verified the session in Orca"` or specify `stopped` if the launch left no active session. Never reuse the old ID. If the outcome remains unknown, keep the block. Reconciliation records a person's conclusion without controlling the process.
 
 ## Another Git worktree
 
 Prepare the same code revision, rules, project configuration and static materials in the second worktree. Check uncommitted changes. Never copy `.loom/local`, profiles or secrets. The new worktree must see `.loom/project.json` and the same binding version. Finish any other local task separately first.
 
 ~~~sh
-loom --root /work/A --session S2 relay offer --reason "Move to the second worktree"
-loom --root /work/B relay show --task D17
-loom --root /work/B relay take --task D17 --revision 12 --actor nextB --new-session S3 --agent gemini --provider google --model MODEL_C --reason "Verified the files"
-loom --root /work/B status
+loomix --root /work/A --session S2 relay offer --reason "Move to the second worktree"
+loomix --root /work/B relay show --task D17
+loomix --root /work/B relay take --task D17 --revision 12 --actor nextB --new-session S3 --agent gemini --provider google --model MODEL_C --reason "Verified the files"
+loomix --root /work/B status
 ~~~
 
-Replace 12 with the offer's current `revision`. After `offer`, the first worktree suspends changes. To withdraw before acceptance, run `loom --session S2 relay cancel --revision 12 --reason "Continue here"` there. Reconcile differing files before handoff. Loom rejects duplicate or stale `take` requests. An existing `task.json` must match the transferred version. If missing, Loom restores it from the journal. After taking the task in the new worktree, resolve any pause and repeat E1, I1 if applicable, and W1. Obtain fresh design observations, both TWO_PASS runs, checks and reviews as required.
+Replace 12 with the offer's current `revision`. After `offer`, the first worktree suspends changes. To withdraw before acceptance, run `loomix --session S2 relay cancel --revision 12 --reason "Continue here"` there. Reconcile differing files before handoff. Loomix rejects duplicate or stale `take` requests. An existing `task.json` must match the transferred version. If missing, Loomix restores it from the journal. After taking the task in the new worktree, resolve any pause and repeat E1, I1 if applicable, and W1. Obtain fresh design observations, both TWO_PASS runs, checks and reviews as required.
 
 The shared journal lives under `loom-lite-v1` in the common Git directory. Records stay local, outside the Git index, without separate encryption. The local pointer is `.loom/local/relay.json`. Keep the journal private to the user.
 
-If uncertain, run `loom relay show --task D17`. For `issue_view=snapshot`, check the code in the current worktree. If attachment was interrupted, run `loom --session S3 relay repair --task D17` in the confirmed new worktree. If a write failed before the task was taken, retry the verified `take` only with a current offer. In a retired worktree, use `loom relay detach --task D17 --revision 13 --reason "Verified handoff"` with the current journal revision. This keeps the old description locally and removes the link. Restore a lost journal from a verified local copy. Never reconstruct approvals from chat.
+If uncertain, run `loomix relay show --task D17`. For `issue_view=snapshot`, check the code in the current worktree. If attachment was interrupted, run `loomix --session S3 relay repair --task D17` in the confirmed new worktree. If a write failed before the task was taken, retry the verified `take` only with a current offer. In a retired worktree, use `loomix relay detach --task D17 --revision 13 --reason "Verified handoff"` with the current journal revision. This keeps the old description locally and removes the link. Restore a lost journal from a verified local copy. Never reconstruct approvals from chat.
 
 ## Acceptance
 
 If `.loom/local/relay.json` is lost, first check `relay show --task D17`. The owner can restore the link in the current worktree with `relay repair` even if a launch remains unconfirmed. Reconcile that outcome separately after restoring the link. Returning to an earlier worktree grants no right to reuse old visual observations.
 
-After changes, run `loom plan` and check sources and adapters. The IDs and models below are examples. Each reviewer performs an independent check and records the actual finding. Here the coordinator uses session S3.
+After changes, run `loomix plan` and check sources and adapters. The IDs and models below are examples. Each reviewer performs an independent check and records the actual finding. Here the coordinator uses session S3.
 
 ~~~sh
-loom --session S3 qualify --trust FULL_HASH
-loom --session S3 relay assign --role product --actor ux --new-session U1 --agent claude --provider anthropic --model MODEL_B
-loom --session S3 relay assign --role technical --actor qa --new-session Q1 --agent codex --provider openai --model MODEL_A
-loom --session U1 review --candidate FULL_HASH --role product --reviewer ux --finding "Actual counterexample and outcome"
-loom --session Q1 review --candidate FULL_HASH --role technical --reviewer qa --finding "Independent finding and impact"
-loom --session S3 seal
-loom verify
-loom report
+loomix --session S3 qualify --trust FULL_HASH
+loomix --session S3 relay assign --role product --actor ux --new-session U1 --agent claude --provider anthropic --model MODEL_B
+loomix --session S3 relay assign --role technical --actor qa --new-session Q1 --agent codex --provider openai --model MODEL_A
+loomix --session U1 review --candidate FULL_HASH --role product --reviewer ux --finding "Actual counterexample and outcome"
+loomix --session Q1 review --candidate FULL_HASH --role technical --reviewer qa --finding "Independent finding and impact"
+loomix --session S3 seal
+loomix verify
+loomix report
 ~~~
 
-Record discrepancies with `raise-issue`. Closing them requires a fix, fresh observation and `resolve`. Repeat acceptance for a new candidate or replacement reviewer. On completion or deliberate cancellation run `loom --session S3 archive --task D17 --reason "Reason"`. Archiving grants no approval. Use a new ID for other work. If archiving stopped after writing `closed`, repeat `relay repair` with the last owner's session.
+Record discrepancies with `raise-issue`. Closing them requires a fix, fresh observation and `resolve`. Repeat acceptance for a new candidate or replacement reviewer. On completion or deliberate cancellation run `loomix --session S3 archive --task D17 --reason "Reason"`. Archiving grants no approval. Use a new ID for other work. If archiving stopped after writing `closed`, repeat `relay repair` with the last owner's session.

@@ -7,13 +7,13 @@ Check its purpose and provenance. Never open the snapshot as a trusted project. 
 Use a clean local directory that nobody is changing. Avoid network folders and files that download from the cloud on demand. Supply a separate snapshot free of private state. Keep the working copy out of the review. Use a trusted root and a relative package name with `/` separators.
 
 ~~~sh
-loom --root quarantine intake candidate.zip
-loom --root quarantine intake candidate
+loomix --root quarantine intake candidate.zip
+loomix --root quarantine intake candidate
 ~~~
 
-The command reads all regular files, including hidden files, without extracting ZIPs to disk. It opens no URLs, imports no package modules and calls no agents. ZIPs may use Store or Deflate. Limits are 16 MiB per archive, 4,096 entries, 32 levels, 2 MiB per file and 32 MiB total. Loom rejects path conflicts, directory traversal, encrypted entries, filesystem links and `.git` directories. After correcting the source, repeat the check on a clean, unchanged export.
+The command reads all regular files, including hidden files, without extracting ZIPs to disk. It opens no URLs, imports no package modules and calls no agents. ZIPs may use Store or Deflate. Limits are 16 MiB per archive, 4,096 entries, 32 levels, 2 MiB per file and 32 MiB total. Loomix rejects path conflicts, directory traversal, encrypted entries, filesystem links and `.git` directories. After correcting the source, repeat the check on a clean, unchanged export.
 
-- Exit code 0 means Loom found SKILL.md and no indicators matched. Trust always remains `untrusted`. There is no automatic approval.
+- Exit code 0 means Loomix found SKILL.md and no indicators matched. Trust always remains `untrusted`. There is no automatic approval.
 - Code 1 calls for review. Inspect `skills`, `unread` and then all `findings`. A missing skill manifest also requires review.
 - Code 2 means the check could not finish. Reject incomplete packages.
 

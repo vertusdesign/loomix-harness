@@ -42,6 +42,15 @@ class Linked(unittest.TestCase):
         base = Path(tmp.name).resolve()
         self.root, self.b = base / "збірка one", base / "linked"
         self.root.mkdir()
+        user = base / "synthetic-home"
+        user.mkdir()
+        local_home = patch.object(Path, "home", return_value=user)
+        local_home.start()
+        self.addCleanup(local_home.stop)
+        # The legacy CLI tests represent a plain terminal, independent of the CI host agent.
+        host = patch.dict(os.environ, {"ORCA_WORKTREE_PATH": str(self.root)})
+        host.start()
+        self.addCleanup(host.stop)
         self.git("init", "-q")
         self.write("spec.txt", "Return one")
         self.write("app.py", "def unit():return 0")

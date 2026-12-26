@@ -207,7 +207,7 @@ class Brief(unittest.TestCase):
         self.assertEqual(
             self.f.cli("route", "switch", "--read")["guides"]["orca"]
             .splitlines()
-            .count("loom --session S2 route resume"),
+            .count("loomix --session S2 route resume"),
             1,
         )
 

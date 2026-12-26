@@ -12,11 +12,11 @@ Fixture observations teach the schema and cannot qualify a release. Verify real 
 
 ## Sources and scope
 
-Adapted from [Denys Osadchyi](https://denys-make-design.dev/). [UX Auditor](https://github.com/denysosadchyi/ux-auditor) informs task-based findings. [Design Spec Framework](https://github.com/denysosadchyi/design-spec-framework) informs decisions and state coverage. [Yamleer](https://github.com/denysosadchyi/yamleer) informs composition rules. Loom needs its own mapped JSON subset. [web-starter](https://github.com/denysosadchyi/web-starter) informs token reuse and breakpoint testing. See [sources](../SOURCES.md).
+Adapted from [Denys Osadchyi](https://denys-make-design.dev/). [UX Auditor](https://github.com/denysosadchyi/ux-auditor) informs task-based findings. [Design Spec Framework](https://github.com/denysosadchyi/design-spec-framework) informs decisions and state coverage. [Yamleer](https://github.com/denysosadchyi/yamleer) informs composition rules. Loomix needs its own mapped JSON subset. [web-starter](https://github.com/denysosadchyi/web-starter) informs token reuse and breakpoint testing. See [sources](../SOURCES.md).
 
 ## Contract and evidence
 
-Run `python -I -B -X utf8 scripts/loom.py --root examples/workshop design` from a trusted distribution. Map the ui section of [design.json](../examples/workshop/design.json) into .loom/design.json. Use 2 to 16 distinct integer widths in CSS pixels for web or logical client units for native. Web needs at least one width up to 480 and one from 768. Include the narrowest supported state, both sides of breakpoints and return to wide.
+Run `python -I -B -X utf8 scripts/loomix.py --root examples/workshop design` from a trusted distribution. Map the ui section of [design.json](../examples/workshop/design.json) into .loom/design.json. Use 2 to 16 distinct integer widths in CSS pixels for web or logical client units for native. Web needs at least one width up to 480 and one from 768. Include the narrowest supported state, both sides of breakpoints and return to wide.
 
 1. In [catalog](../examples/workshop/ui/catalog.json) link tokens to primitives by role and token. Blocks constrain primitives. Templates constrain required slots and blocks. Review other consumers.
 2. In [storyboard](../examples/workshop/ui/storyboard.json) give each screen an id, job, template and populated slots with block and controls. Map each control to primitive and expected accessible name. IDs start with a Latin letter and contain at most 64 letters, digits, dots, underscores or hyphens. Keep regular text within 240 characters.

@@ -27,7 +27,7 @@ Keep redacted observations per build, locale, platform, device, state and input.
 Prepare a reviewed export using the [synthetic example](../examples/localization.json). Run the installed CLI against its containing project.
 
 ~~~sh
-loom --root /work/project localization --input examples/localization.json
+loomix --root /work/project localization --input examples/localization.json
 ~~~
 
 Uppercase bracket tokens such as `[HEART_RATE]` and `[MIN_Z]` are protected. Check full expressions with the native parser. The example covers short running sessions with integer lap counts below 1,000 and no compact notation. Its Spanish forms cover that bounded use. Derive categories again for other values and runtimes. The example deliberately has empty review records and returns exit 1.

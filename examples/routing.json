@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "mode": "balanced",
+  "host": "orca",
+  "transport": "launch",
+  "executable": "/opt/orca/bin/orca-ide",
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "permissions": "restricted",
+  "allow_cross_vendor": false,
+  "allow_paid": false,
+  "limits": {
+    "run_cents": 0,
+    "task_cents": 0,
+    "project_daily_cents": 0,
+    "user_daily_cents": 0,
+    "premium_per_task": 2,
+    "parallel_premium": 1
+  },
+  "reserve_percent": 25,
+  "expires": 0,
+  "models": [
+    {
+      "provider": "openai",
+      "agent": "codex",
+      "model": "gpt-example",
+      "effort": "default",
+      "available": false,
+      "roles": [
+        "planner",
+        "advisor",
+        "product",
+        "technical"
+      ],
+      "scores": {
+        "documentation": 84,
+        "implementation": 83,
+        "architecture": 73,
+        "review": 75
+      },
+      "premium": false,
+      "billing": "subscription",
+      "cents": 0,
+      "pool": "primary",
+      "window": "replace-me",
+      "units": 1,
+      "capacity": 4
+    },
+    {
+      "provider": "anthropic",
+      "agent": "claude",
+      "model": "claude-example",
+      "effort": "default",
+      "available": false,
+      "roles": [
+        "planner",
+        "advisor",
+        "product",
+        "technical"
+      ],
+      "scores": {
+        "architecture": 90,
+        "algorithms": 92,
+        "review": 85
+      },
+      "premium": true,
+      "billing": "subscription",
+      "cents": 0,
+      "pool": "specialist",
+      "window": "replace-me",
+      "units": 1,
+      "capacity": 4
+    },
+    {
+      "provider": "google",
+      "agent": "antigravity",
+      "model": "gemini-example",
+      "effort": "default",
+      "available": false,
+      "roles": [
+        "planner",
+        "advisor",
+        "product",
+        "technical"
+      ],
+      "scores": {
+        "visual": 84,
+        "research": 81,
+        "localization": 87
+      },
+      "premium": false,
+      "billing": "subscription",
+      "cents": 0,
+      "pool": "visual",
+      "window": "replace-me",
+      "units": 1,
+      "capacity": 4
+    }
+  ]
+}

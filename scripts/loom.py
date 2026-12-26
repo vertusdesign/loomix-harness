@@ -1,4 +1,4 @@
-"""Loom Lite project lifecycle. Use an isolated, trusted Python installation."""
+"""Loomix Harness project lifecycle. Use an isolated, trusted Python installation."""
 
 import argparse
 import json
@@ -35,6 +35,8 @@ CORE = (
 ATTENTION = ("intake", "presence", "prose", "localization", "study")
 LOCAL = (*ATTENTION, "route", "system")
 MODULES = {
+    "setup": "harness",
+    "models": "harness",
     "host": "agents",
     "agents": "agents",
     "benchmark": "benchmark",
@@ -128,7 +130,8 @@ def execute(a):
             or any(n in names for n in ("DESIGN.md", ".design/memory/phases.md", "design.json")),
         )
     if cmd == "init":
-        return init(root, a.profile, a.goal, a.level)
+        from harness import welcome
+        return dict(init(root, a.profile, a.goal, a.level), setup=welcome())
     if cmd in ("adapt", "upgrade", "rollback"):
         return sync(root, cmd, a.apply)
     if cmd in ACTIONS:
@@ -293,6 +296,7 @@ def main():
         need(__debug__, "Do not run with optimization")
         if (
             (a.command == "design" and not a.record)
+            or a.command in ("setup", "models")
             or a.command in LOCAL
             or a.command
             in ("inspect", "init", "plan", "doctor", "audit", "agents", "host", "benchmark")
@@ -335,7 +339,7 @@ def main():
                 "Stop. Check the root, binding via plan, version and active task. "
                 "For shared sessions check relay show and status --brief."
             )
-        print("Loom: " + text, file=sys.stderr)
+        print("Loomix: " + text, file=sys.stderr)
         return 2
 
 

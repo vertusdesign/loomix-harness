@@ -1,8 +1,8 @@
-# Loom Lite authors, sources and adaptations
+# Loomix Harness authors, sources and adaptations
 
 **Denys Osadchyi** created Design Harness and a collection of tools for designers. See his [website](https://denys-make-design.dev/) and [GitHub profile](https://github.com/denysosadchyi).
 
-We thank Denys for sharing these materials and making it possible to adapt the methods. Loom Lite is an independent implementation. The original authors have no responsibility for its implementation or acceptance.
+We thank Denys for sharing these materials and making it possible to adapt the methods. Loomix Harness is an independent implementation. The original authors have no responsibility for its implementation or acceptance.
 
 ## Design Harness
 
@@ -36,11 +36,11 @@ We retained the [Loom-foo credits](ATTRIBUTION.md), including Viktor Cherniavsky
 
 ## Sources for 3.2
 
-Loom Lite independently implements selected principles and checks. The package excludes third-party skills, launch scripts, prompts, author profiles, fonts and design samples. [Attribution](ATTRIBUTION.md) preserves earlier credits and license notices.
+Loomix Harness independently implements selected principles and checks. The package excludes third-party skills, launch scripts, prompts, author profiles, fonts and design samples. [Attribution](ATTRIBUTION.md) preserves earlier credits and license notices.
 
 We reviewed sources in the order below. Website reviews used public pages without signing in or submitting domains. Seven ZIP files contained 3,084 file entries, including 153 SKILL.md files with test variants and mirrors. We inspected text, links, permission descriptions and supporting files statically. We examined the context of signals for data transfer, instruction priority, hidden actions and suspicious addresses. We ran no third-party commands. The findings apply only to the listed revisions.
 
-The [register of manifests, revisions, fingerprints and signals](https://github.com/vertusdesign/loom-lite/blob/v3.2.0/audits/skills-3.2.md) is also in the clone and ZIP at `audits/skills-3.2.md`. We made no safety determination for 59 binary entries and two ZIP links. We also inspected the files of Anthropic's nested component archive in memory. A clean scan cannot exclude deliberate obfuscation, changed remote content or behavior of downloaded dependencies.
+The [register of manifests, revisions, fingerprints and signals](https://github.com/vertusdesign/loomix-harness/blob/v3.2.0/audits/skills-3.2.md) is also in the clone and ZIP at `audits/skills-3.2.md`. We made no safety determination for 59 binary entries and two ZIP links. We also inspected the files of Anthropic's nested component archive in memory. A clean scan cannot exclude deliberate obfuscation, changed remote content or behavior of downloaded dependencies.
 
 ### 1. Zaites
 

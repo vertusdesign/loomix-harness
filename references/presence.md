@@ -5,8 +5,8 @@ Before publication, check whether a reader can identify the topic, find a direct
 Prepare the HTML for one page in a separate local directory. If available, include robots.txt and an XML sitemap from the same site and period. Supply regular UTF-8 files up to 1 MiB each. Use paths relative to the root with `/` separators. Give the expected public HTTP(S) address with its exact path and no login, query or fragment. Use the ASCII form of international domain names.
 
 ~~~sh
-loom --root snapshot presence --html guide/index.html --url https://example.org/guide/
-loom --root snapshot presence --html guide/index.html --url https://example.org/guide/ --robots robots.txt --sitemap sitemap.xml
+loomix --root snapshot presence --html guide/index.html --url https://example.org/guide/
+loomix --root snapshot presence --html guide/index.html --url https://example.org/guide/ --robots robots.txt --sitemap sitemap.xml
 ~~~
 
 The command works before `init`. It opens no addresses, runs no JavaScript, fetches no JSON-LD contexts and writes no snapshot or report. Output contains only fixed fields, states and counters. The shell may save arguments in its history.

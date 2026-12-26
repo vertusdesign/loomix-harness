@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.0.0 · Loomix Harness
+
+- Renamed Loom Lite and added an illustrated [offline guide](GUIDE.html). The new CLI is `scripts/loomix.py`. Existing `.loom` projects and the old CLI entry point remain supported.
+- Added a one-time onboarding offer, project-aware defaults and optional guided setup. Existing project decisions survive the upgrade. Managed skill directories support [migration and rollback](references/agents.md).
+- Added [specialist selection](references/models.md) by host, verified catalog, role, capability, risk, evidence and budget. Native clients receive compatible suggestions. Approved Orca projects can start a specialist without changing the writer or global preferences.
+- Added [local spending controls](references/budgets.md), shared quota reserves, premium concurrency limits, UTC daily ceilings and durable reconciliation. The default policy grants no new provider access or paid calls.
+- Bound specialist assignments to a worktree, task and evidence revision. An uncertain response keeps its reservation. An earlier review cannot approve a later run.
+- Added isolated tests for host mismatches, mixed-provider handoffs, cost races, interruptions, account limits and stale receipts. Pinned the CI actions. No production vendor credentials are needed.
+
 ## 3.4.0
 
 - Added [preflight](references/preflight.md), dependency-aware selection, required inputs, early adapters, local stage timings and optional transfer of listed native JSON reports between trusted linked worktrees. Final qualification runs the complete configured set.

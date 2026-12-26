@@ -801,7 +801,7 @@ def approvals(root, p, obj, command, candidate, reviewer, finding, role):
     if "relay" in t:
         import relay
 
-        relay.check_reviews(root, t, reviews, role if command == "review" else None)
+        relay.check_reviews(root, t, reviews, role if command == "review" else None, obj["record"]["run"])
     used = {w["worker"].casefold() for w in t["packages"]}
     if t["mode"] != "MICRO":
         used.update(author(u) for u in t["plans"] + [t["technical"]])

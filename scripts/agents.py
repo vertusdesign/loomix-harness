@@ -27,27 +27,30 @@ AGENTS = {
     ),
 }
 TARGETS = {
-    "shared": ".agents/skills/loom-lite",
-    "claude": ".claude/skills/loom-lite",
-    "antigravity": ".gemini/config/skills/loom-lite",
-    "opencode": ".config/opencode/skills/loom-lite",
+    "shared": ".agents/skills/loomix-harness",
+    "claude": ".claude/skills/loomix-harness",
+    "antigravity": ".gemini/config/skills/loomix-harness",
+    "opencode": ".config/opencode/skills/loomix-harness",
 }
+LEGACY_TARGETS = {key: path.replace("/loomix-harness", "/loom-lite") for key, path in TARGETS.items()}
+# Keep the lock, backup chain and pending journal shared with 3.x.
 STORE = ".loom-lite-installs"
 STAMP = ".loom-lite-install.json"
 PENDING = "pending.json"
 
 # Do not read arbitrary files from a checkout, even if they have a familiar extension.
 FILES = set(
-    "SKILL.md README.md PROFILES.md SOURCES.md ATTRIBUTION.md CHANGELOG.md LICENSE "
+    "SKILL.md README.md PROFILES.md SOURCES.md ATTRIBUTION.md CHANGELOG.md LICENSE GUIDE.html "
     "agents/openai.yaml scripts/probe.js examples/capture_ui.py skills/loom-ux/SKILL.md "
-    "examples/system.json examples/localization.json examples/study.json examples/preflight.json".split()
+    "examples/system.json examples/localization.json examples/study.json examples/preflight.json "
+    "examples/routing.json".split()
 )
 FILES.update(
     f"scripts/{stem}.py"
     for stem in (
         "adapter agents benchmark bridges dashboard design flow gate journal loom models orca profiles "
         "relay tokens workspace yamleer intake presence prose routing preflight timing receipts "
-        "design_system localization study"
+        "design_system localization study loomix model_policy spend harness escort"
     ).split()
 )
 FILES.update(
@@ -55,7 +58,7 @@ FILES.update(
     for stem in (
         "acceptance agents benchmark bootstrap bridges design engineering handoff macos memory orca "
         "plan product-design release research tokens transfer visual wff workflow writing yamleer intake presence routing "
-        "design-system localization preflight accessibility teams"
+        "design-system localization preflight accessibility teams budgets models"
     ).split()
 )
 FILES.update(
@@ -71,7 +74,7 @@ FOLDERS = {p.as_posix() for name in FILES for p in Path(name).parents if p != Pa
 
 def register(sub):
     sub.add_parser("host", help="Inspect available tools without launching agents")
-    cmd = sub.add_parser("agents", allow_abbrev=False, help="Connect Loom Lite to agent profiles")
+    cmd = sub.add_parser("agents", allow_abbrev=False, help="Connect Loomix Harness to agent profiles")
     cmd.add_argument("--agent", choices=sorted(AGENTS), action="append", default=[])
     cmd.add_argument("--apply", action="store_true", help="Apply the reviewed changes")
     group = cmd.add_mutually_exclusive_group()
@@ -176,19 +179,24 @@ def _rules(root, name):
     return data
 
 
-# Exact pre-3.4 generated blocks remain valid. Never rewrite a project's local language.
-LEGACY_BINDINGS = {'AGENTS.md': '482d790beaca6f17e5a7776928c6beb611085cd26cf15cfedede333ed5367f57', 'AGENTS.override.md': 'b14994b4e0cf683115a4449c749fcb35e628b180762699d21ce971b868a7a38f'}
+# Exact pre-3.4 and 3.4 generated blocks remain valid for their original primary file.
+LEGACY_BINDINGS = {
+    "AGENTS.md": {
+        "482d790beaca6f17e5a7776928c6beb611085cd26cf15cfedede333ed5367f57",
+        "416e34fa62b67e84794f3691a9deb23a5777b925cd4ecb92093c161c950c568f",
+    },
+    "AGENTS.override.md": {
+        "b14994b4e0cf683115a4449c749fcb35e628b180762699d21ce971b868a7a38f",
+        "9e968a9b877adeb465bb723d499cb6beb5efd23832a842f61cd5e28c8adc6345",
+    },
+}
 
 
 def _bind(root, selected, apply):
     need(not flow.active(root), "Finish the active task first")
     ws.config(root)
     primary = ws.binding(root)
-    contents = (_rules(root, primary) or b"").replace(b"\r\n", b"\n")
-    need(
-        contents.count(b"<!-- loom-lite:") == 2 and ws.NOTICE.encode() in contents,
-        "Restore the original Loom Lite binding",
-    )
+    need(ws.has_notice(_rules(root, primary) or b""), "Restore the original project binding")
     names = {primary if key == "codex" else AGENTS[key][3] for key in selected} - {None}
     need(names, "Choose the agent that runs this Orca session")
     if (
@@ -211,26 +219,27 @@ def _bind(root, selected, apply):
         before = _rules(root, name)
         original = before or b""
         block = (
-            "<!-- loom-lite:agent-start -->\n"
+            "<!-- loomix-harness:agent-start -->\n"
             f"Read {primary} and follow local and nested rules. "
-            "Use the trusted installed loom-lite skill. Before editing, check "
-            ".loom/project.json and run plan with the installed scripts/loom.py. "
+            "Use the trusted installed loomix-harness skill. Before editing, check "
+            ".loom/project.json and run plan with the installed scripts/loomix.py. "
             "Preserve stronger project checks. Verify authority for external actions separately.\n"
-            "<!-- loom-lite:agent-end -->"
+            "<!-- loomix-harness:agent-end -->"
         ).encode()
         normalized = original.replace(b"\r\n", b"\n")
-        if b"<!-- loom-lite:" in normalized:
+        markers = ws.binding_markers(normalized)
+        if markers:
             need(
-                normalized.count(b"<!-- loom-lite:") == 2 and (
+                markers == 2 and (
                     block in normalized or any(
-                        hashlib.sha256(match).hexdigest() == LEGACY_BINDINGS.get(primary)
+                        hashlib.sha256(match).hexdigest() in LEGACY_BINDINGS[primary]
                         for match in re.findall(
                             rb"<!-- loom-lite:agent-start -->.*?<!-- loom-lite:agent-end -->",
                             normalized, re.S,
                         )
                     )
                 ),
-                "Review the existing Loom Lite block in " + name,
+                "Review the existing agent binding in " + name,
             )
             continue
         nl = b"\r\n" if b"\r\n" in original else b"\n"
@@ -270,7 +279,7 @@ def _source():
     for folder, suffixes in (("scripts", (".py", ".js")), ("references", (".md",))):
         for path in safe(ws.HOME, folder).iterdir():
             if path.suffix.lower() in suffixes:
-                need(f"{folder}/{path.name}" in FILES, "Check the trusted Loom Lite package")
+                need(f"{folder}/{path.name}" in FILES, "Check the trusted Loomix Harness package")
     files = {name: safe(ws.HOME, name).read_bytes() for name in sorted(FILES)}
     signature = ws.digest({key: hashlib.sha256(data).hexdigest() for key, data in files.items()})
     if managed:
@@ -292,9 +301,12 @@ def _inspect(path, group):
     stamp = safe(path, STAMP)
     need(stamp.is_file() and stamp.stat().st_size < 2048, error)
     record = ws.read(path, STAMP)
+    fields = {"group", "previous", "nonce", "package", "id"}
     need(
         type(record) is dict
-        and set(record) == {"group", "previous", "nonce", "package", "id"}
+        and (set(record) == fields or (
+            set(record) == fields | {"layout"} and record["layout"] == "loomix-harness"
+        ))
         and record["group"] in TARGETS
         and (group is None or record["group"] == group)
         and _valid_id(record["package"])
@@ -331,11 +343,30 @@ def _inspect(path, group):
     return identifier, record
 
 
+def _destination(group, record):
+    # A 3.x archive has no layout field. Never take a path from a stamp or journal.
+    targets = LEGACY_TARGETS if record and "layout" not in record else TARGETS
+    return targets[group]
+
+
+def _active(home, group):
+    paths = (TARGETS[group], LEGACY_TARGETS[group])
+    present = [path for path in paths if safe(home, path).exists()]
+    need(len(present) <= 1, "Review conflicting Loomix Harness and Loom Lite copies in " + group)
+    name = present[0] if present else TARGETS[group]
+    key, record = _inspect(safe(home, name), group)
+    need(name == _destination(group, record), "Check the managed skill directory in " + group)
+    return name, key, record
+
+
 def _move(src, dst, group, expected):
     need(
         _inspect(src, group)[0] == expected and not dst.exists(),
         "Installation changed during the update",
     )
+    if dst.name in ("loom-lite", "loomix-harness"):
+        for target in (TARGETS[group], LEGACY_TARGETS[group]):
+            need(not safe(dst.parent, Path(target).name).exists(), "Conflicting installation")
     src.rename(dst)
 
 
@@ -357,18 +388,19 @@ def _recover(home, store, apply):
             error,
         )
         old, new = pair
-        target = safe(home, TARGETS[group])
-        current, _ = _inspect(target, group)
+        active, current, _ = _active(home, group)
         need(current in (old, new, None), error)
         if current == old:
             continue
         if current:
             stage = safe(store, new)
             need(not stage.exists(), error)
-            steps.append((target, stage, group, new))
+            steps.append((safe(home, active), stage, group, new))
         if old:
             previous = safe(store, old)
-            need(_inspect(previous, group)[0] == old, error)
+            key, record = _inspect(previous, group)
+            need(key == old, error)
+            target = safe(home, _destination(group, record))
             steps.append((previous, target, group, old))
     if apply:
         for step in steps:
@@ -380,21 +412,26 @@ def _recover(home, store, apply):
 def _install(home, store, selected, apply, rollback):
     need(not safe(store, PENDING).exists(), "Inspect interrupted installation with agents --recover")
     files, package = (None, None) if rollback else _source()
-    changes, destinations, stages = {}, {}, {}
+    changes, destinations, stages, paths = {}, {}, {}, {}
     for group in sorted({AGENTS[key][2] for key in selected}):
-        target = safe(home, TARGETS[group])
-        current, record = _inspect(target, group)
+        active, current, record = _active(home, group)
+        target = TARGETS[group]
         action = "current"
         if rollback:
             need(current, "No managed installation to roll back in " + group)
             new = record["previous"]
             if new:
-                need(_inspect(safe(store, new), group)[0] == new, "Check the backup")
+                key, backup = _inspect(safe(store, new), group)
+                need(key == new, "Check the backup")
+                target = _destination(group, backup)
+            else:
+                target = active
             action = "restore" if new else "deactivate"
-        elif record is None or record["package"] != package:
+        elif record is None or record["package"] != package or active != target:
             action = "update" if current else "install"
             if apply:
-                stamp = dict(group=group, previous=current, nonce=uuid.uuid4().hex, package=package)
+                stamp = dict(group=group, previous=current, nonce=uuid.uuid4().hex,
+                             package=package, layout="loomix-harness")
                 new = ws.digest(stamp)
                 stages[group] = dict(stamp, id=new)
         if action != "current":
@@ -402,11 +439,14 @@ def _install(home, store, selected, apply, rollback):
                 need(not safe(store, current).exists(), "Conflicting backup")
             if apply:
                 changes[group] = [current, new]
+                paths[group] = (active, target)
         destinations[group] = dict(
-            path="~/" + TARGETS[group],
+            path="~/" + target,
             action=action,
             agents=[key for key in selected if AGENTS[key][2] == group],
         )
+        if active != target:
+            destinations[group]["from_path"] = "~/" + active
     if changes:
         for group, stamp in stages.items():
             safe(home, TARGETS[group]).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -422,11 +462,11 @@ def _install(home, store, selected, apply, rollback):
         ws.save(store, PENDING, changes)
         try:
             for group, (old, new) in changes.items():
-                target = safe(home, TARGETS[group])
+                active, target = paths[group]
                 if old:
-                    _move(target, safe(store, old), group, old)
+                    _move(safe(home, active), safe(store, old), group, old)
                 if new:
-                    _move(safe(store, new), target, group, new)
+                    _move(safe(store, new), safe(home, target), group, new)
             safe(store, PENDING).unlink()
         except BaseException:
             _recover(home, store, True)

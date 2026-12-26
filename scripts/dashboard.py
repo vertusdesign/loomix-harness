@@ -383,16 +383,16 @@ def render(data):
     if missing:
         note += "<p>Missing · " + ", ".join(esc(g) for g in items(missing)) + "</p>"
     design_data = obj(task.get("design")) or obj(p.get("design")) or obj(wf.get("design"))
-    command = f'<code>loom {esc(step)}</code>' if step in NEXT and step not in ("test then checkpoint", "implement") else ""
+    command = f'<code>loomix {esc(step)}</code>' if step in NEXT and step not in ("test then checkpoint", "implement") else ""
     if step == "test then checkpoint":
-        command = "<code>loom test → loom checkpoint</code>"
+        command = "<code>loomix test → loomix checkpoint</code>"
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src {csp_hash(CSS)}; script-src {csp_hash(SCRIPT)}">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{esc(label)} · Loom Lite</title><style>{CSS}</style></head><body>
+<title>{esc(label)} · Loomix Harness</title><style>{CSS}</style></head><body>
 <header><div class="brand"><svg aria-hidden="true" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#0f393c"/>
-<path d="M8 9v15h12M14 6v12h12" fill="none" stroke="#9ee9d4" stroke-width="3"/></svg>Loom Lite</div>
+<path d="M8 8v16h16M15 8l9 9m0-9-9 9" fill="none" stroke="#9ee9d4" stroke-width="3"/></svg>Loomix Harness</div>
 Acceptance report</header>
 <main><div class="hero"><div class="bar"><b>{esc(label)}</b>
 <code>{" · ".join(esc(s) for s in badges if s)}</code></div>

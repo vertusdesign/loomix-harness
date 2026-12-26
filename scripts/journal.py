@@ -1,4 +1,4 @@
-"""Loom Lite personal method cards. Python 3.9+, local standard library only."""
+"""Loomix Harness personal method cards. Python 3.9+, local standard library only."""
 import argparse
 import hashlib
 import json
@@ -14,11 +14,9 @@ TOPICS = "wff macos release design visual research writing engineering plan hand
 TAGS = TOPICS + "qa localization performance evidence privacy web desktop mobile backend automation data windows linux".split()
 MODES = ("auto", "read", "off")
 METHODS = Path(__file__).resolve().parents[1] / "references"
-# Preserve an existing 1.x–3.0 notebook in place. Never merge or copy histories.
-HOME = Path.home()
-LEGACY = HOME / ".codex" / "loom-lite"
-DATA = HOME / ".loom-lite"
-DB = DATA / "methods.sqlite3"
+# Share the original locations with older clients so upgrades preserve disabled modes.
+NOTEBOOK = ".loom-lite"
+LEGACY = ".codex/loom-lite"
 REJECT = re.compile(
     r"(?i)(?:[/\\@<>{}`$=]|https?:|www\.|\b[\w-]+\.[\w-]+\b|\d{4,}|"
     r"\b(?:token|bearer|password|api[ _-]?key|secret|ssh|sudo|credentials?|"
@@ -157,30 +155,28 @@ def check_private(path, directory, create=False):
 
 
 def connect(write):
-    global HOME, DATA, DB
     home = Path.home()
     _metadata(home)
     # Existing profiles take precedence, including disabled projects and unsafe
     # legacy storage. A failed check must never silently reset memory to auto.
-    if _metadata(home / ".codex") and _metadata(LEGACY):
-        HOME, DATA = home / ".codex", LEGACY
-        if _metadata(home / ".loom-lite"):
+    folder = home / NOTEBOOK
+    if _metadata(home / ".codex") and _metadata(home / LEGACY):
+        if _metadata(folder):
             raise ValueError("ambiguous notebook")
-    else:
-        HOME, DATA = home, home / ".loom-lite"
-    DB = DATA / "methods.sqlite3"
-    _metadata(HOME)
-    if not check_private(DATA, True, write):
+        folder = home / LEGACY
+    path = folder / "methods.sqlite3"
+    _metadata(folder.parent)
+    if not check_private(folder, True, write):
         return None
     for suffix in ("-journal", "-wal", "-shm"):
-        check_private(Path(str(DB) + suffix), False)
-    if not check_private(DB, False, write):
+        check_private(Path(str(path) + suffix), False)
+    if not check_private(path, False, write):
         return None
     if write and os.name == "nt":
         # Keep one explicitly owned rollback file across runs. Otherwise Windows
         # can recreate it under the elevated token's default group owner.
-        check_private(Path(str(DB) + "-journal"), False, create=True)
-    db = sqlite3.connect(DB.as_uri() + ("?mode=rw" if write else "?mode=ro"),
+        check_private(Path(str(path) + "-journal"), False, create=True)
+    db = sqlite3.connect(path.as_uri() + ("?mode=rw" if write else "?mode=ro"),
                          timeout=3, uri=True, isolation_level=None)
     db.execute("PRAGMA trusted_schema=OFF")
     if write:

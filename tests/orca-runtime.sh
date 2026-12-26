@@ -2,7 +2,8 @@
 # Run in a disposable GitHub-hosted Linux runner, without credentials or live model calls.
 set -euo pipefail
 [[ "$GITHUB_ACTIONS" == true && "$RUNNER_OS" == Linux ]]
-kit="$PWD/scripts/loom.py"
+kit="$PWD/scripts/loomix.py"
+sample="$PWD/examples/routing.json"
 work=$(mktemp -d)
 cd "$work"
 export HOME="$work/home" XDG_CONFIG_HOME="$work/config" XDG_STATE_HOME="$work/state"
@@ -17,7 +18,11 @@ if [ "$1" = "--version" ]; then
   exit 0
 fi
 case "$*" in
-  *'Loom Lite task DEMO'*'route resume'*) printf '%s\n' "$name" > "$HOME/$name.receipt" ;;
+  *'Loomix Harness task DEMO'*'route resume'*) printf '%s\n' "$name" > "$HOME/$name.receipt" ;;
+  *'Loomix Harness. Read only.'*'models brief'*)
+    case "$*" in
+      *claude-example*) printf '%s\n' "$name" > "$HOME/$name.auto" ;;
+    esac ;;
   *) touch "$HOME/$name.other" ;;
 esac
 sleep 5
@@ -77,8 +82,20 @@ check_receipt() {
   echo "No confirmed receipt for $agent"
   return 1
 }
+mkdir project/tests
+echo 'def test_local(): pass' > project/tests/test_demo.py
+echo 'Use only the offline fixture' > project/spec.txt
 loom init --goal "Offline provider adapters" >/dev/null
 loom start --task DEMO --mode FULL >/dev/null
+python3 -I - <<'PY'
+from pathlib import Path
+import json
+path = Path("project/.loom/task.json")
+task = json.loads(path.read_bytes())
+task.update(owner="fixture", requirements=[dict(id="R-1", source="spec.txt", text="Offline",
+                                                expect="Only the local fixture", check="unit")])
+path.write_text(json.dumps(task))
+PY
 arrival() {
   loom --session "$1" route resume | python3 -I -c '
 import json, sys
@@ -101,6 +118,38 @@ arrival A1 B1 fixture2 retired
 arrival B1 B1 fixture2 current
 loom --session B1 orca dispatch --target B1 --bin "$cli" --configured-model --apply --manual-permissions
 check_receipt claude
-loom --session B1 relay switch --actor C --new-session C1 --provider fixture1 --agent codex --model stub --reason "Return" --brief
-arrival B1 C1 fixture1 retired
-arrival C1 C1 fixture1 current
+loom --session B1 relay switch --actor C --new-session C1 --provider openai --agent codex --model gpt-example --reason "Return" --brief
+arrival B1 C1 openai retired
+arrival C1 C1 openai current
+
+# Exercise the policy path with the real RPC and local fixtures in a simulated owner session.
+export ORCA_WORKTREE_PATH="$work/project"
+loom --session C1 e1 >/dev/null
+python3 -I - "$cli" "$sample" <<'PY'
+from pathlib import Path
+import sys, json, hashlib, time
+binary = Path(sys.argv[1]).resolve()
+policy = json.loads(Path(sys.argv[2]).read_bytes())
+policy.update(allow_cross_vendor=True, executable=str(binary), expires=int(time.time())+600,
+              sha256=hashlib.sha256(binary.read_bytes()).hexdigest())
+for row in policy["models"]:
+    row["available"] = row["agent"] in {"codex", "claude"}
+Path("fixture.json").write_text(json.dumps(policy))
+PY
+approval=$(loom setup --policy "$work/fixture.json" | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["approval"])')
+loom setup --policy "$work/fixture.json" --apply --approve "$approval" >/dev/null
+loom --session C1 models auto --role advisor --skill architecture --part fixture >auto.json
+python3 -I - <<'PY'
+import json
+data = json.load(open("auto.json"))
+assert data["status"] == "launched" and data["choice"]["model"] == "claude-example"
+PY
+for attempt in {1..30}; do
+  if [[ -s "$HOME/claude.auto" ]]; then break; fi
+  sleep 1
+done
+grep -Fx claude "$HOME/claude.auto"
+session=$(python3 -I -c 'import json; print(json.load(open("auto.json"))["session"])')
+operation=$(python3 -I -c 'import json; print(json.load(open("auto.json"))["operation"])')
+loom --session "$session" models brief >/dev/null
+loom --session C1 models finish --operation "$operation" --outcome stopped --actual-cents 0 --confirmed

@@ -176,6 +176,14 @@ def assigned(state, role):
     return next((i for i in reversed(state["members"]) if i["role"] == role), None)
 
 
+def verify_dispatch(s, member, revision):
+    item = s.get("dispatches", {}).get(member["session"])
+    if item and item.get("operation_key"):
+        need(item["status"] in ("running", "launched") and item["member"] == member
+             and item.get("outcome") != "stopped" and item["packet"]["revision"] == revision,
+             "Specialist session stopped or assigned to a different revision")
+
+
 def check_plan(root, t):
     s = local(root, t)
     for m in s["members"]:
@@ -194,18 +202,23 @@ def check_plan(root, t):
             ),
             "Register actual planning sessions with relay assign",
         )
+        verify_dispatch(s, next(m for m in s["members"] if m["session"] == r["session"]),
+                        s["book"].get("E1"))
     if s["diverse"]:
         need(
             len({p["provider"].casefold() for p in t["plans"]}) == 2, "Use distinct plan providers"
         )
 
 
-def check_reviews(root, t, reviews, new_role):
+def check_reviews(root, t, reviews, new_role, run):
     s = local(root, t)
     for role, r in reviews.items():
         m = assigned(s, role)
         need(m and r["reviewer"] == m["actor"], "Use assigned reviewer")
+        verify_dispatch(s, m, run)
         if role == new_role:
+            need(not s.get("dispatches", {}).get(m["session"], {}).get("finished"),
+                 "This specialist already finished")
             r["identity"] = m
         need(r["identity"] == m, "Reviewer replaced. Qualify again")
     if s["diverse"] and len(reviews) == 2:
@@ -228,6 +241,14 @@ def authorize(root, t, a):
         return
     if a.command != "orca" or a.action != "reconcile":
         settled(s)
+    if a.command == "archive":
+        import harness
+        runs = harness.records(harness.base(root), harness.project_id(root))
+        need(not any(r["task"] == t["relay"] and not r.get("outcome") for r in runs.values()),
+             "Reconcile all cost reservations before archive")
+        need(all(not entry.get("operation_key") or entry.get("finished")
+                 for entry in s.get("dispatches", {}).values()),
+             "Finish outstanding specialist costs before archive")
     if a.command == "review":
         m = assigned(s, a.role)
         need(
@@ -357,6 +378,8 @@ def transition(s, action):
 def suggest(root, a, s):
     """Rank explicit local offers. Availability, price and skill are operator estimates."""
     need(a.max_cost is None or a.max_cost >= 0, "Use nonnegative budget units")
+    import model_policy as mp
+    host, client = mp.context(root)
     profile = read(root, CACHE + "providers.json")
     need(type(profile) is list and 0 < len(profile) <= 100, "Supply a small local provider list")
     other = {"product": "technical", "technical": "product", "planner": "planner"}.get(a.role)
@@ -383,6 +406,8 @@ def suggest(root, a, s):
         )
         need(key not in seen, "Duplicate provider entry")
         seen.add(key)
+        if host == "ambiguous" or (host not in ("orca", "terminal") and not mp.native_match(client, row)):
+            continue
         if (
             not row["available"]
             or row["remaining"] == 0

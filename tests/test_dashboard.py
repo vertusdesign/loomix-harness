@@ -75,10 +75,15 @@ class DashboardTests(unittest.TestCase):
                                 ("retry → success", 1), ("close → exit", 1)]:
                 self.assertEqual(html.count(pair), count)
         workflow = dict(state="BLOCKED", next="design --record")
-        self.assertIn("loom design --record", dashboard.render(dict(workflow=workflow)))
+        self.assertIn("loomix design --record", dashboard.render(dict(workflow=workflow)))
 
     def test_verified_without_script_and_exact_csp(self):
         rendered = dashboard.render(sample())
+        self.assertIn("Loomix Harness", rendered)
+        self.assertNotIn("Loom Lite", rendered)
+        self.assertIn("<code>loomix handoff</code>", rendered)
+        self.assertIn("<code>loomix test → loomix checkpoint</code>",
+                      dashboard.render(dict(workflow={"next": "test then checkpoint"})))
         for element in ("script", "style"):
             blocks = re.findall(f"<{element}>(.*?)</{element}>", rendered, re.S)
             self.assertEqual(len(blocks), 1)
@@ -123,7 +128,7 @@ class DashboardTests(unittest.TestCase):
         d = sample()
         d["evidence"]["candidate"] = "other"
         self.assertNotIn("Candidate verified", dashboard.render(d))
-        self.assertNotIn("loom handoff", dashboard.render(d))
+        self.assertNotIn("loomix handoff", dashboard.render(d))
         d["plan"] = {}
         d["workflow"].update(state="STALE", reason="<changed>", next="e1")
         d["evidence"] = {"status": "unverified"}
@@ -143,7 +148,7 @@ class DashboardTests(unittest.TestCase):
             self.assertIn(text, page)
         self.assertNotIn("Not applicable", page)
         d["workflow"]["candidate"] = "different"
-        self.assertNotIn("loom handoff", dashboard.render(d))
+        self.assertNotIn("loomix handoff", dashboard.render(d))
         self.assertIn("blocked &amp; waiting", dashboard.render(dict(audit={"reason": "blocked & waiting"})))
 
     def test_blocked_comment_and_issue(self):

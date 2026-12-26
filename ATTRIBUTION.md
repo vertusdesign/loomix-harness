@@ -1,5 +1,13 @@
 # Attribution and source licensing
 
+## Loomix Harness 4.0.0
+
+Loomix Harness is the continuation of [vertusdesign's Loom Lite](https://github.com/vertusdesign/loomix-harness). It is a modified distribution derived from Loom-foo. This release adds guided onboarding, local model selection, Orca specialist coordination, cost reservations, upgrade and recovery checks and an illustrated offline guide. The Loomix name and guide artwork identify this adaptation. The original authors do not endorse or maintain these changes.
+
+See [sources and adaptations](SOURCES.md) for the Design Harness work by [Denys Osadchyi](https://denys-make-design.dev/), the design tools and other references. The existing [license](LICENSE) continues to apply. Public access does not remove its restrictions.
+
+## Upstream notices
+
 This release of Loom-foo is distributed under the [Loom-foo Community License 1.0](LICENSE).
 
 Copyright © 2026 Viktor Cherniavskyi.

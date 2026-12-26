@@ -45,6 +45,13 @@ class Cases(unittest.TestCase):
         self.assertFalse(self.db.parent.exists())
         self.db.parent.mkdir()
         self.cli('save',note(2),code=2)
+    def test_shared_notebook_preserves_disabled_mode(self):
+        self.cli('mode off')
+        original = self.db.read_bytes()
+        self.assertEqual(self.cli('recall wff'), {'mode': 'off', 'skipped': True})
+        self.cli('save', note(), code=3)
+        self.assertEqual(self.db.read_bytes(), original)
+        self.assertFalse((self.home/'.loomix-harness').exists())
     def test_reuse(self):
         self.assertEqual(self.cli('save',note()),{'saved':1})
         self.assertEqual(self.cli('pick wff qa',root=self.b)['untrusted_lessons'][0],{'id':1,**note()})

@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-OzkwkruCZ8fgyNOucWzgtMZDxTJCdl82LK4z7Z9Jk9I='; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Loomix Harness 4.0 · User guide</title>
+  <style>
+:root {
+  color-scheme: light;
+  --paper: #faf8f2;
+  --ink: #202032;
+  --text: #343544;
+  --muted: #5b5b68;
+  --rule: #cfcec9;
+  --blue: #3732bf;
+  --tint: #eaeaff;
+  --note: #ffedda;
+  --grid: #c7c6c2;
+  --focus: #b63313;
+  --serif: Georgia, "Times New Roman", serif;
+  --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+@media screen and (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --paper: #1a1b25;
+    --ink: #faf8f2;
+    --text: #e4e4ed;
+    --muted: #b8b8c9;
+    --rule: #4a4a5a;
+    --blue: #b1b3ff;
+    --tint: #2c2c4b;
+    --note: #422d26;
+    --grid: #454551;
+    --focus: #ff9a6d;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--text);
+  font: 1.08rem/1.65 "Segoe UI", system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+a { color: var(--blue); text-underline-offset: .24em; text-decoration-thickness: .08em; }
+a:hover { text-decoration-thickness: .15em; }
+:focus-visible { outline: .2rem solid var(--focus); outline-offset: .26rem; }
+[id] { scroll-margin-block: 1.5rem; }
+.skip { position: absolute; left: 1rem; top: -20rem; padding: .65rem 1rem; background: var(--paper); }
+.skip:focus { top: 1rem; z-index: 1; }
+.frame { width: min(90%, 75rem); margin-inline: auto; }
+header, footer, .brand, .shortcuts, .actions, .jump {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+}
+header, footer { justify-content: space-between; padding-block: 1.25rem; }
+header { border-bottom: 1px solid var(--ink); }
+.brand { gap: .7rem; color: var(--ink); font-weight: 700; letter-spacing: -.025em; }
+.brand svg { width: 2rem; height: 2rem; }
+.version, .kicker, .caption, .index b, .n {
+  font: 600 .81rem/1.45 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: .075em;
+}
+.version { padding: .1em .45em; border: 1px solid currentColor; border-radius: .25rem; }
+.shortcuts, footer, .index { font-size: .95rem; }
+.shortcuts a, .index a { text-decoration: none; color: var(--text); }
+.shortcuts a, footer a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.shortcuts a:hover, .index a:hover { text-decoration: underline; color: var(--blue); }
+.cover {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5%;
+  align-items: center;
+  padding-block: clamp(2.5rem, 5vw, 4.5rem);
+}
+.cover > *, .book > * { min-width: 0; }
+.kicker, .caption, .index b, .n { color: var(--blue); }
+h1, h2, h3, p, blockquote, pre, ol, ul, dl { margin: 0; }
+h1, h2 { font-family: var(--serif); font-weight: 400; color: var(--ink); }
+h1 {
+  font-size: clamp(4rem, 9.4vw, 8.2rem);
+  line-height: .89;
+  letter-spacing: -.072em;
+  margin: .22em 0 .23em -.045em;
+}
+h1 em { display: block; color: var(--blue); letter-spacing: -.065em; }
+.intro { max-width: 29em; font-size: clamp(1.13rem, 1.6vw, 1.33rem); line-height: 1.5; }
+.actions { margin-top: 1.65rem; gap: .7rem 1.5rem; font-size: 1rem; font-weight: 600; }
+.jump { padding: .78rem 1.27rem; color: var(--paper); background: var(--blue); text-decoration: none; border-radius: .25rem; }
+.jump:hover { background: var(--ink); }
+.actions a + a { padding-block: .6rem; }
+.plate {
+  background: radial-gradient(var(--grid) .8px, transparent 1px) center / 1rem 1rem;
+  color: var(--muted);
+}
+.plate svg { display: block; width: 100%; height: auto; }
+.book {
+  display: grid;
+  grid-template-columns: 23% 1fr;
+  gap: 7%;
+  border-top: 1px solid var(--ink);
+}
+.index { align-self: start; position: sticky; top: 1rem; padding-block: 3.5rem; }
+.index b { display: block; margin-bottom: 1.1rem; }
+.index a { display: flex; gap: 1rem; padding-block: .68rem; border-bottom: 1px solid var(--rule); }
+.index .n { font-weight: 400; line-height: 1.8; color: var(--muted); }
+section { padding-block: clamp(2.7rem, 5vw, 4.5rem); }
+section + section { border-top: 1px solid var(--rule); }
+section > * { max-width: 42rem; }
+section > * + *, li + li, .note p + p, details p + p { margin-top: .95rem; }
+section > h2 {
+  max-width: 48rem;
+  font-size: clamp(2.3rem, 4.1vw, 3.65rem);
+  letter-spacing: -.048em;
+  line-height: 1.07;
+  margin-top: .3em;
+  margin-bottom: .43em;
+}
+h3, legend { color: var(--ink); font-size: 1.24rem; font-weight: 650; line-height: 1.35; }
+section > h3 { margin-top: 2rem; }
+strong { color: var(--ink); font-weight: 650; }
+ol, ul { padding-left: 1.45rem; }
+li { padding-left: .38rem; }
+li::marker { color: var(--blue); font-weight: 650; }
+blockquote, .note, fieldset { padding: clamp(1.2rem, 3vw, 2rem); border-radius: .25rem; }
+blockquote { background: var(--tint); color: var(--ink); font: 1.45rem/1.44 var(--serif); }
+blockquote .caption { display: block; margin-bottom: .75rem; }
+.note { background: var(--note); }
+section > blockquote, section > .note, section > fieldset { margin-block: 1.6rem; }
+.note h3 { margin-bottom: .7rem; }
+dl { display: grid; grid-template-columns: 7.3rem minmax(0, 1fr); }
+dt, dd { margin: 0; padding-block: .84rem; border-top: 1px solid var(--rule); }
+dt { font-weight: 650; color: var(--ink); }
+details { border-top: 1px solid var(--rule); }
+details + details { margin-top: 0; }
+details:last-child { border-bottom: 1px solid var(--rule); }
+summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .8rem;
+  list-style: none;
+  cursor: pointer;
+  padding: 1.1rem 0;
+  color: var(--ink);
+  font-weight: 650;
+  line-height: 1.45;
+}
+summary::-webkit-details-marker { display: none; }
+summary:hover, details[open] summary { color: var(--blue); }
+summary::after {
+  content: "";
+  display: block;
+  flex: none;
+  width: .55rem;
+  height: .55rem;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  margin: 0 .45rem .25rem 0;
+  transform: rotate(45deg);
+}
+details[open] summary::after { transform: rotate(225deg); margin-top: .6rem; }
+details > :last-child { margin-bottom: 1.4rem; }
+details blockquote { margin-bottom: 1rem; font-size: 1.28rem; padding-block: 1.1rem; }
+code { font: .93em/1.6 var(--mono); }
+pre { background: #222339; color: #fafaff; margin-block: .8rem; padding: .95rem 1.15rem; border-radius: .25rem; white-space: pre-wrap; }
+fieldset { margin-inline: 0; min-width: 0; border: 1px solid var(--rule); padding-block: 1rem; }
+legend { padding-inline: .45rem; margin-left: -.45rem; }
+label { display: flex; align-items: baseline; gap: .75rem; padding-block: .52rem; cursor: pointer; }
+input[type="checkbox"] { width: 1.13rem; height: 1.13rem; margin: 0; flex: none; accent-color: var(--blue); cursor: pointer; }
+.small { font-size: .94rem; color: var(--muted); line-height: 1.5; margin-top: .65rem; }
+footer { border-top: 1px solid var(--ink); color: var(--muted); }
+@media (max-width: 60rem), (max-height: 36rem) {
+  .index { position: static; }
+}
+@media (max-width: 60rem) {
+  .book { display: block; }
+  .index { padding-block: 2rem 0; display: grid; grid-template-columns: 1fr 1fr; column-gap: 2rem; }
+  .index b { grid-column: 1 / -1; margin: 0; }
+  .index a { gap: .65rem; }
+  .chapters { max-width: 44rem; margin-inline: auto; }
+}
+@media (max-width: 48rem) {
+  .frame { width: min(89%, 38rem); }
+  header { padding-block: 1rem; gap: .5rem; }
+  .shortcuts { font-size: .9rem; gap: .9rem; }
+  .shortcuts a:not(:last-child) { display: none; }
+  .cover { grid-template-columns: 1fr; gap: 1.7rem; }
+  h1 { font-size: clamp(4.3rem, 18.8vw, 6.8rem); }
+  .plate { display: grid; justify-items: center; }
+  .plate svg { width: min(78%, 17rem); }
+  .actions { margin-top: 1.2rem; }
+}
+@media (max-width: 32rem) {
+  .index { grid-template-columns: 1fr; }
+  .index a { padding-block: .55rem; }
+  .version { letter-spacing: 0; }
+  dl { display: block; }
+  dt { padding-bottom: 0; }
+  dd { padding-top: .25rem; border: none; }
+  body { font-size: 1.02rem; }
+  pre { padding: .85rem; }
+  footer { gap: .4rem; }
+}
+@media (forced-colors: active) {
+  a { text-decoration: underline; }
+  .jump, blockquote, .note, pre { border: 1px solid CanvasText; }
+  .plate, .brand svg { display: none; }
+  .cover { grid-template-columns: 1fr; }
+}
+@media print {
+  body { font-size: 11pt; }
+  .frame { width: 100%; }
+  .shortcuts, .actions, .index, .plate, footer, .skip { display: none; }
+  .book, .cover { display: block; }
+  .cover, section { padding-block: 1.2rem; }
+  h1 { font-size: 38pt; }
+  h1 em { display: inline; }
+  h2, h3, summary { break-after: avoid; }
+  blockquote, pre, fieldset, .note { break-inside: avoid; }
+  details::details-content { display: block; content-visibility: visible; }
+  summary::after { display: none; }
+  pre { background: transparent; color: black; border: 1px solid; }
+}
+</style>
+</head>
+<body id="top">
+<a class="skip" href="#main">Skip to the guide</a>
+<header class="frame">
+  <div class="brand">
+    <svg aria-hidden="true" focusable="false" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4.5">
+      <path d="M7 4v18a11 11 0 0 0 11 11h18M16 4v15a5 5 0 0 0 5 5h15M25 4v9a2 2 0 0 0 2 2h9"/>
+    </svg>
+    User guide <span class="version">4.0</span>
+  </div>
+  <nav class="shortcuts" aria-label="Shortcuts">
+    <a href="#examples">Examples</a>
+    <a href="#models">Models &amp; cost</a>
+    <a href="#commands">Commands&nbsp; <span aria-hidden="true">↓</span></a>
+  </nav>
+</header>
+<main class="frame" id="main">
+  <div class="cover">
+    <div>
+      <p class="kicker">Formerly Loom Lite</p>
+      <h1>Loomix <em>Harness</em></h1>
+      <p class="intro">Loomix helps your AI assistant turn a request into a plan, check the result and show you what still needs a human decision.</p>
+      <div class="actions">
+        <a class="jump" href="#start">Try a first request <span aria-hidden="true">↓</span></a>
+        <a href="#setup">Set up Loomix</a>
+      </div>
+    </div>
+    <div class="plate">
+      <svg aria-hidden="true" focusable="false" viewBox="0 -18 540 450" fill="none">
+        <path d="M4 -7h14M11 -14v14M522 -7h14m-7-7v14M4 421h14m-7-7v14M522 421h14m-7-7v14" stroke="currentColor" stroke-width="1.5"/>
+        <g stroke="#ff7148">
+          <path stroke="#1b1a2d" stroke-width="83" d="M185.6 189.3C218.8 175.7 257.9 170.3 295.3 174.4 332.7 178.5 368.2 192.1 395 211.8 421.7 231.5 439.6 257.1 445.5 282 451.5 307 445.5 331 429.8 347.7 414 364.4 388.6 373.6 359.6 371.8 330.6 370.1 298.4 357.5 270 335.5"/>
+          <path stroke-width="78" d="M185.6 189.3C218.8 175.7 257.9 170.3 295.3 174.4 332.7 178.5 368.2 192.1 395 211.8 421.7 231.5 439.6 257.1 445.5 282 451.5 307 445.5 331 429.8 347.7 414 364.4 388.6 373.6 359.6 371.8 330.6 370.1 298.4 357.5 270 335.5"/>
+          <path stroke="#1b1a2d" stroke-width="29" d="M185.6 189.3C218.8 175.7 257.9 170.3 295.3 174.4 332.7 178.5 368.2 192.1 395 211.8 421.7 231.5 439.6 257.1 445.5 282 451.5 307 445.5 331 429.8 347.7 414 364.4 388.6 373.6 359.6 371.8 330.6 370.1 298.4 357.5 270 335.5"/>
+          <path stroke-width="24" d="M185.6 189.3C218.8 175.7 257.9 170.3 295.3 174.4 332.7 178.5 368.2 192.1 395 211.8 421.7 231.5 439.6 257.1 445.5 282 451.5 307 445.5 331 429.8 347.7 414 364.4 388.6 373.6 359.6 371.8 330.6 370.1 298.4 357.5 270 335.5"/>
+        </g>
+        <g stroke="#5854eb">
+          <path stroke="#1b1a2d" stroke-width="83" d="M270 335.5C241.6 313.5 217.4 282.4 202.3 247.9 187.1 213.4 181.1 175.9 184.8 142.9 188.5 109.9 201.7 81.6 220.4 64 239 46.4 262.8 39.5 285.2 44.8 307.5 50.1 328.1 67.5 341.1 93.5 354.1 119.4 359.3 153.7 354.4 189.2"/>
+          <path stroke-width="78" d="M270 335.5C241.6 313.5 217.4 282.4 202.3 247.9 187.1 213.4 181.1 175.9 184.8 142.9 188.5 109.9 201.7 81.6 220.4 64 239 46.4 262.8 39.5 285.2 44.8 307.5 50.1 328.1 67.5 341.1 93.5 354.1 119.4 359.3 153.7 354.4 189.2"/>
+          <path stroke="#1b1a2d" stroke-width="29" d="M270 335.5C241.6 313.5 217.4 282.4 202.3 247.9 187.1 213.4 181.1 175.9 184.8 142.9 188.5 109.9 201.7 81.6 220.4 64 239 46.4 262.8 39.5 285.2 44.8 307.5 50.1 328.1 67.5 341.1 93.5 354.1 119.4 359.3 153.7 354.4 189.2"/>
+          <path stroke-width="24" d="M270 335.5C241.6 313.5 217.4 282.4 202.3 247.9 187.1 213.4 181.1 175.9 184.8 142.9 188.5 109.9 201.7 81.6 220.4 64 239 46.4 262.8 39.5 285.2 44.8 307.5 50.1 328.1 67.5 341.1 93.5 354.1 119.4 359.3 153.7 354.4 189.2"/>
+        </g>
+        <g stroke="#ffd251">
+          <path stroke="#1b1a2d" stroke-width="83" d="M354.4 189.2C349.6 224.8 334.7 261.4 312.4 291.7 290.2 322.1 260.6 346 230.2 359.3 199.8 372.7 168.7 375.3 144.1 368 119.5 360.7 101.7 343.5 95.1 321.5 88.5 299.5 93.3 272.9 109.3 248.7 125.3 224.5 152.4 202.8 185.6 189.3"/>
+          <path stroke-width="78" d="M354.4 189.2C349.6 224.8 334.7 261.4 312.4 291.7 290.2 322.1 260.6 346 230.2 359.3 199.8 372.7 168.7 375.3 144.1 368 119.5 360.7 101.7 343.5 95.1 321.5 88.5 299.5 93.3 272.9 109.3 248.7 125.3 224.5 152.4 202.8 185.6 189.3"/>
+          <path stroke="#1b1a2d" stroke-width="29" d="M354.4 189.2C349.6 224.8 334.7 261.4 312.4 291.7 290.2 322.1 260.6 346 230.2 359.3 199.8 372.7 168.7 375.3 144.1 368 119.5 360.7 101.7 343.5 95.1 321.5 88.5 299.5 93.3 272.9 109.3 248.7 125.3 224.5 152.4 202.8 185.6 189.3"/>
+          <path stroke-width="24" d="M354.4 189.2C349.6 224.8 334.7 261.4 312.4 291.7 290.2 322.1 260.6 346 230.2 359.3 199.8 372.7 168.7 375.3 144.1 368 119.5 360.7 101.7 343.5 95.1 321.5 88.5 299.5 93.3 272.9 109.3 248.7 125.3 224.5 152.4 202.8 185.6 189.3"/>
+        </g>
+        <g stroke="#ff7148">
+          <path stroke="#1b1a2d" stroke-width="83" d="M272.8 173C302.6 173.4 332.2 179.6 358 190.8 383.8 201.9 405.8 217.9 421.3 236.1"/>
+          <path stroke-width="78" d="M272.8 173C302.6 173.4 332.2 179.6 358 190.8 383.8 201.9 405.8 217.9 421.3 236.1"/>
+          <path stroke="#1b1a2d" stroke-width="29" d="M272.8 173C302.6 173.4 332.2 179.6 358 190.8 383.8 201.9 405.8 217.9 421.3 236.1"/>
+          <path stroke-width="24" d="M272.8 173C302.6 173.4 332.2 179.6 358 190.8 383.8 201.9 405.8 217.9 421.3 236.1"/>
+        </g>
+      </svg>
+    </div>
+  </div>
+  <div class="book">
+    <nav class="index" aria-label="Guide contents">
+      <b>In this guide</b>
+      <a href="#start"><span class="n" aria-hidden="true">01</span>First request</a>
+      <a href="#setup"><span class="n" aria-hidden="true">02</span>Setup</a>
+      <a href="#examples"><span class="n" aria-hidden="true">03</span>Examples by role</a>
+      <a href="#models"><span class="n" aria-hidden="true">04</span>Models &amp; cost</a>
+      <a href="#review"><span class="n" aria-hidden="true">05</span>Review the result</a>
+      <a href="#recovery"><span class="n" aria-hidden="true">06</span>Pause &amp; recovery</a>
+      <a href="#commands"><span class="n" aria-hidden="true">07</span>Commands</a>
+    </nav>
+    <div class="chapters">
+      <section id="start">
+        <p class="caption">01 &nbsp; First request</p>
+        <h2>What should happen when you come back?</h2>
+        <p>Imagine you saved an article, closed the editor and reopened it. The last paragraph is gone. You can describe that problem without knowing where the editor stores drafts.</p>
+        <blockquote>
+          <span class="caption">Try this in your assistant</span>
+          “Use Loomix to plan a fix. After I save an article and restart the editor, I want to see my last paragraph. What could go wrong? Show me how you’d check the fix. Leave the files alone for now.”
+        </blockquote>
+        <p>Read the plan before agreeing to changes. A useful answer should tell you how to reproduce the loss with a sample article, check a second draft for accidental changes and see what happens if the save never gets a reply.</p>
+        <p>For your own request, replace the article with something you work on. Say <strong>what you did</strong>, <strong>what you expected</strong> and <strong>where the assistant should stop</strong>.</p>
+        <details>
+          <summary>What if I only need an opinion?</summary>
+          <p>Ask the question directly. For example, “Does the message ‘All done’ tell a writer whether the draft is saved?” A short answer can be enough. You can ask for a review without starting a managed task.</p>
+        </details>
+      </section>
+
+      <section id="setup">
+        <p class="caption">02 &nbsp; Setup</p>
+        <h2>Start in the current session</h2>
+        <p>Loomix includes instructions for an AI assistant and a local command-line tool. This page works offline. The assistant you use may still send requests to its provider under your account.</p>
+        <ol>
+          <li><strong>Check the installation.</strong> Ask your assistant which copy and version of Loomix it loaded. If it cannot confirm, have the project owner follow the <a href="#commands">setup commands</a> before using project files.</li>
+          <li><strong>Pick a starting point.</strong> For a new project, <strong>Defaults</strong> keeps work in the current session. <strong>Guided</strong> shows questions about your audience, checks, models and budget. Neither preview changes saved choices.</li>
+          <li><strong>Agree on the workspace.</strong> Use an isolated copy without credentials, customer data or live services. Confirm the project folder, local rules and files the assistant may change.</li>
+        </ol>
+        <p>You can keep other providers off and still use the planning and review guides. If a required independent reviewer is unavailable, that review stays open.</p>
+        <details>
+          <summary>I already use Loom Lite</summary>
+          <p>Finish active work and save a clean backup. Keep the previous trusted installation. Ask the maintainer to preview the upgrade, compare project rules and checks, then verify the upgraded copy. Loomix will refuse to initialize an existing project again.</p>
+        </details>
+      </section>
+
+      <section id="examples">
+        <p class="caption">03 &nbsp; Examples by role</p>
+        <h2>One missing paragraph, four jobs</h2>
+        <p>Each request below uses the same editor. Open the one closest to your job and adapt the wording to your project.</p>
+        <details open>
+          <summary>Project owners · Decide what counts as fixed</summary>
+          <blockquote>“Write a short acceptance checklist for the editor. Include a saved article, an unsaved change and a second article that must stay untouched.”</blockquote>
+          <p><strong>Look for a decision you can make.</strong> If the writer closes the editor before saving, should it keep a local copy or ask before leaving? Settle that question before anyone builds the fix.</p>
+        </details>
+        <details>
+          <summary>Designers · Help a writer leave safely</summary>
+          <blockquote>“Use our existing controls. Sketch the editor while saving, after a refusal and when the reply is missing. Show what the writer can do with a keyboard.”</blockquote>
+          <p><strong>Walk through the hardest case.</strong> Keep the text visible. If the save may have worked, offer a way to check the saved version. Try a narrow window, a long translation and a screen reader. Confirm where focus returns.</p>
+        </details>
+        <details>
+          <summary>Developers · Reproduce the loss after restart</summary>
+          <blockquote>“Use disposable drafts and a fake storage service. First show a failing restart test. Then simulate a successful save whose reply gets lost. Count the writes.”</blockquote>
+          <p><strong>Check the stored text.</strong> Restart with the same test data. Confirm that the newest paragraph appears, the neighboring draft is untouched and the lost reply causes no duplicate write. Keep the failing case as a regression test.</p>
+        </details>
+        <details>
+          <summary>Teams · Divide the work and review together</summary>
+          <blockquote>“Give one person the storage change and another the editor message. Name the owner of the shared component. Have independent reviewers challenge the combined version.”</blockquote>
+          <p><strong>Compare the two results.</strong> Have the product reviewer reopen the article and the technical reviewer interrupt the save. A correct message can still hide a stale draft. Repeat both reviews after a fix.</p>
+        </details>
+        <h3>Other ways to use Loomix</h3>
+        <p>Ask for a research plan, an accessibility audit or a guide to your design system. Loomix also supports writing, code changes, checks on supplied files and release preparation. Share only material you have permission to use.</p>
+        <p>For example, give the assistant two approved translations of “We couldn’t confirm the save.” Ask which one accidentally says the save failed. A local check can flag wording changes. A fluent reviewer still needs to judge the meaning.</p>
+      </section>
+
+      <section id="models">
+        <p class="caption">04 &nbsp; Models &amp; cost</p>
+        <h2>When is another model useful?</h2>
+        <p>Keep routine edits with the current assistant. If two people can save the same draft at once, ask a specialist to challenge the design. A second opinion is useful only when the reviewer can examine the right version and has permission to see it.</p>
+        <p><strong>The default is the current session only.</strong> Extra model selection requires an explicit, trusted policy for this project. Ask which provider would receive the task, what it could read, how it bills and who can stop the work.</p>
+        <h3>Choose how to weigh cost and skill</h3>
+        <dl>
+          <dt>Economy</dt>
+          <dd>Exclude premium options and favor the lowest cost among models qualified for the job.</dd>
+          <dt>Balanced</dt>
+          <dd>Keep routine work economical. Give specialist skill more weight for difficult decisions.</dd>
+          <dt>Quality</dt>
+          <dd>Favor the strongest recorded skill match within your limits. Scores are estimates.</dd>
+          <dt>Manual</dt>
+          <dd>Review a recommendation and make the choice yourself.</dd>
+        </dl>
+        <p>The assistant doing the work stays in charge of the files. A planner can compare approaches. An advisor can investigate a specific question. Product and technical reviewers independently check the outcome and implementation.</p>
+        <div class="note">
+          <h3>Before authorizing a second provider</h3>
+          <p>Orca is a workspace for AI assistants. Automatic coordination across providers in Orca needs an approved, installed connector and explicit permission in the local project policy. Verify the actual provider and model in the session. An unavailable model cannot take the task.</p>
+          <p>Automatic paid API calls are off by default. They require explicit permission and a trusted gateway that enforces a verified hard spending cap. A subscription can still have usage limits. A recommendation alone gives no permission to launch or share files.</p>
+        </div>
+        <details>
+          <summary>How should I read a cost report?</summary>
+          <p>Compare reported use in US cents with the approved limits per run, per task and per day for the project and user. An unresolved run keeps its reservation, even overnight. Daily spending rolls over at midnight UTC. Subscription allowances can reset on a different schedule.</p>
+          <p>Compare premium use with the limits per task and on simultaneous runs. Check final charges with the provider. Other tools may spend outside Loomix. If a charge or run is uncertain, keep the hold while you <a href="#recovery">check what happened</a>.</p>
+        </details>
+      </section>
+
+      <section id="review">
+        <p class="caption">05 &nbsp; Review the result</p>
+        <h2>Ask to see the saved paragraph</h2>
+        <p>“Tests passed” leaves out the part you care about. Ask the assistant to show what came back after a restart, which version it checked and where it used a simulation.</p>
+        <fieldset>
+          <legend>My review checklist</legend>
+          <label for="outcome"><input type="checkbox" id="outcome" autocomplete="off">I saw the latest paragraph after reopening the article.</label>
+          <label for="neighbor"><input type="checkbox" id="neighbor" autocomplete="off">A different draft stayed untouched.</label>
+          <label for="failure"><input type="checkbox" id="failure" autocomplete="off">I know what a writer can do if the save gets no reply.</label>
+          <label for="limits"><input type="checkbox" id="limits" autocomplete="off">I know which checks are still open and who will do them.</label>
+          <p class="small">These marks are for your own use on this page. They carry no approval and write nothing to the project.</p>
+        </fieldset>
+        <p>Missing evidence leaves a required check open. Ask for a demonstration or a named follow-up. If the work changes, review the new version. Publishing, signing or sending anything requires separate permission.</p>
+        <details>
+          <summary>How does the team verify an exact version?</summary>
+          <p>The team records the requirements, checks and planned work. A single reversible mechanical edit may qualify for <strong>MICRO</strong>. A proven local change may fit <strong>FAST</strong>. Shared behavior, new state or uncertainty calls for <strong>FULL</strong>.</p>
+          <p>For FAST and FULL, get two independent plans and a separate feasibility review before edits. Use early checks during the work. Then freeze the combined version, run all required project checks and qualify that version.</p>
+          <p>Independent product and technical reviewers inspect that same run. MICRO requires a product review. Resolve findings, repeat qualification and obtain fresh reviews after fixes. Seal and verify the reviewed version. Keep stricter project rules in force.</p>
+        </details>
+      </section>
+
+      <section id="recovery">
+        <p class="caption">06 &nbsp; Pause &amp; recovery</p>
+        <h2>What if the reply never arrived?</h2>
+        <p><strong>UNKNOWN means the action may have happened.</strong> Stop before trying again. Check the result at its source. For a draft, compare the saved version with the latest text. For an assistant launch, check the actual session in Orca.</p>
+        <ol>
+          <li><strong>Keep the evidence.</strong> Preserve the task history, open questions and any reserved budget. Avoid a second save, launch or charge while the outcome is uncertain.</li>
+          <li><strong>Confirm the owner.</strong> Before resuming, match the project, task, session, provider, actual model and local changes to the assignment. Check for pauses and unresolved findings.</li>
+          <li><strong>Record what you verified.</strong> Have the owner resolve the uncertainty and explicitly lift any pause. If the outcome is still unclear, leave the task paused and ask the responsible person to check it.</li>
+        </ol>
+        <details>
+          <summary>The model I wanted is unavailable</summary>
+          <p>Read the reason in the model decision. Check the approved model list, permissions and remaining quota. Repair a broken environment before requesting another model. Keep the current writer if allowed. Leave required specialist work pending until a qualified reviewer is available.</p>
+        </details>
+        <details>
+          <summary>Another person or assistant is taking over</summary>
+          <p>Have the previous writer stop editing. Use the shared task record to transfer the assignment. The incoming session checks the actual files and open findings. A change of owner leaves a pause in place.</p>
+          <p>In another linked working copy, repeat the local checks and reviews. Keep private evidence in its original location. Never copy <code>.loom/local</code> or reconstruct approvals from chat history.</p>
+        </details>
+      </section>
+
+      <section id="commands">
+        <p class="caption">07 &nbsp; Commands</p>
+        <h2>A short terminal reference</h2>
+        <p>Use a reviewed installation outside the target project, with Python 3.9 or later. Run the first example from the installation folder. The shorter <code>loomix</code> examples assume you configured a shortcut to the same trusted script with these Python options.</p>
+        <pre><code>python -I -B -X utf8 scripts/loomix.py setup</code></pre>
+        <p>See the installation’s <code>README.md</code> for your shell. Keep project work in a separate, isolated copy. Review each command before running it. Project checks can execute code and access the network unless you isolate them.</p>
+        <details open>
+          <summary>Check setup choices</summary>
+          <p>In the isolated project copy, start with the first command. Use the second to preview defaults or the third to read the questionnaire. These examples leave existing settings in place.</p>
+          <pre><code>loomix setup
+loomix setup --defaults
+loomix setup --guided</code></pre>
+          <p>Preview which assistants the tool detects and where it would install the skill. Confirm the destination with its owner. See <code>references/agents.md</code> for Codex, Claude Code, Gemini CLI, Antigravity, OpenCode and Orca.</p>
+          <pre><code>loomix host
+loomix agents</code></pre>
+        </details>
+        <details>
+          <summary>Try a design review with sample files</summary>
+          <p>From the trusted distribution, try these sample commands. The first command selects guidance. The second checks the workshop’s recorded interface examples. The third validates the Harbor design system in memory.</p>
+          <pre><code>loomix route ux-audit accessibility --read
+loomix --root examples/workshop design
+loomix system --input examples/system.json</code></pre>
+          <p>These examples use sample data. Your own product still needs real keyboard, screen reader and device checks.</p>
+        </details>
+        <details>
+          <summary>Connect an isolated project copy</summary>
+          <p>From the clean copy’s root, inspect its structure and read the project rules. Verify the purpose and risks with the owner before changing anything.</p>
+          <pre><code>loomix inspect</code></pre>
+          <p>For a new connection, follow <code>references/bootstrap.md</code>. With an existing Loom Lite connection, preview <code>loomix upgrade</code> and review any changes first. Once connected, inspect the tools, planned checks and gaps.</p>
+          <pre><code>loomix doctor
+loomix plan</code></pre>
+          <p>Read <code>references/workflow.md</code> before starting a managed change. Run the plan again after changes. A plan lists intended checks. It cannot prove they passed.</p>
+        </details>
+        <details>
+          <summary>Check a model decision and spending</summary>
+          <p>In the isolated copy, use the first two read-only commands to inspect model status and usage. The third asks for a decision about a technical reviewer with architecture skills.</p>
+          <pre><code>loomix models status
+loomix models report
+loomix models choose --role technical --skill architecture</code></pre>
+          <p>Read the transport alongside the mode. A <code>balanced</code> preference with <code>current-session</code> still keeps work in the current session. A decision can check availability with an approved connector. It does not start the reviewer.</p>
+          <p>For shared work, put <code>--session</code> and the verified coordinator ID before <code>models choose</code>. Keep the local report private. See <code>references/budgets.md</code> for limits and held amounts.</p>
+        </details>
+        <details>
+          <summary>Read the project’s evidence</summary>
+          <p>After the team checks the exact version, ask the owner to run <code>loomix report</code> in the isolated project. This writes local HTML and JSON files. Keep them private. Read the verification result first and check which obligations remain open.</p>
+          <p>A project report describes evidence for a version. The model report above covers model use and cost.</p>
+        </details>
+        <details>
+          <summary>Find an active task after a break</summary>
+          <p>For a local task, check the brief status. Read the full record before acting.</p>
+          <pre><code>loomix status --brief</code></pre>
+          <p>For a shared task, use the assigned session instead. Replace <code>S1</code> with the verified session ID. This reads the next steps and leaves any pause in place.</p>
+          <pre><code>loomix --session S1 route resume</code></pre>
+          <p>Follow <code>references/orca.md</code> for the handoff. If the assignment differs, <a href="#recovery">stop and check the record</a>.</p>
+        </details>
+      </section>
+    </div>
+  </div>
+</main>
+<footer class="frame">
+  <span>Loomix Harness 4.0 &nbsp;·&nbsp; Offline user guide</span>
+  <a href="#top">Back to the top <span aria-hidden="true">&nbsp;↑</span></a>
+</footer>
+</body>
+</html>

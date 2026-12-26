@@ -1,6 +1,7 @@
 """Only synthetic user profiles, CLI names and project instructions."""
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -31,8 +32,9 @@ class Agents(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         self.assertEqual(Path.home(), self.home)
-        self.shared = self.home / ".agents/skills/loom-lite"
-        self.claude = self.home / ".claude/skills/loom-lite"
+        self.shared = self.home / ".agents/skills/loomix-harness"
+        self.legacy = self.shared.with_name("loom-lite")
+        self.claude = self.home / ".claude/skills/loomix-harness"
         self.store = self.home / ".loom-lite-installs"
         self.parser = argparse.ArgumentParser()
         agents.register(self.parser.add_subparsers(dest="command", required=True))
@@ -52,6 +54,20 @@ class Agents(unittest.TestCase):
 
     def run_agents(self, *args):
         return agents.command(self.root, self.parser.parse_args(["agents", *args]))
+
+    def legacy_install(self):
+        """Reproduce the old stamp and a release lacking the new files."""
+        self.legacy.mkdir(parents=True)
+        files = {"SKILL.md": b"legacy", "scripts/loom.py": b"pass"}
+        for name, data in files.items():
+            path = self.legacy / name
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(data)
+        package = ws.digest({k: hashlib.sha256(v).hexdigest() for k, v in files.items()})
+        stamp = dict(group="shared", previous=None, nonce="1" * 32, package=package)
+        key = ws.digest(stamp)
+        ws.save(self.legacy, ".loom-lite-install.json", dict(stamp, id=key))
+        return key
 
     def executable(self, name):
         path = self.tools / (name + (".cmd" if os.name == "nt" else ""))
@@ -147,14 +163,14 @@ class Agents(unittest.TestCase):
         self.assertFalse(list(self.root.iterdir()))
 
     def test_real_cli_and_portable_payload(self):
-        def cli(script, *args):
+        def cli(script, *args, entry="loomix.py"):
             command = [
                 sys.executable,
                 "-I",
                 "-B",
                 "-X",
                 "utf8",
-                str(script / "scripts/loom.py"),
+                str(script / "scripts" / entry),
                 "--root",
                 str(self.root),
                 *args,
@@ -177,8 +193,14 @@ class Agents(unittest.TestCase):
             b'<link rel="canonical" href="/"><h1>Guide</h1><p>Text</p>'
             b'<a href="/more">Link</a></html>'
         )
-        for folder in (".gemini/config/skills/loom-lite", ".config/opencode/skills/loom-lite"):
+        for folder in (".gemini/config/skills/loomix-harness", ".config/opencode/skills/loomix-harness"):
             installed = self.home / folder
+            for name in (
+                "scripts/loomix.py", "scripts/model_policy.py", "scripts/spend.py",
+                "scripts/harness.py", "scripts/escort.py", "references/budgets.md",
+                "references/models.md", "GUIDE.html", "examples/routing.json",
+            ):
+                self.assertEqual((installed / name).read_bytes(), (BASE / name).read_bytes())
             self.assertEqual(cli(installed, "intake", "pack")["skills"], 1)
             self.assertFalse(cli(installed, "prose", "pack/SKILL.md")["attention"])
             selected = cli(installed, "route", "proofread", "--read")
@@ -191,6 +213,7 @@ class Agents(unittest.TestCase):
             )
             self.assertFalse((self.root / ".loom").exists())
             self.assertEqual(cli(BASE, "host"), cli(installed, "host"))
+            self.assertEqual(cli(installed, "host", entry="loom.py"), cli(installed, "host"))
             self.assertFalse(cli(installed, *selection, "--apply")["applied"])
             self.assertFalse((installed / ".git").exists())
             self.assertFalse((installed / "tests").exists())
@@ -231,6 +254,96 @@ class Agents(unittest.TestCase):
         self.assertFalse(self.shared.exists())
         with self.assertRaises(ValueError):
             self.run_agents(*options, "--rollback", "--apply")
+
+    def test_legacy_migration_and_rollback_preserve_path_and_bytes(self):
+        self.bundle()
+        key = self.legacy_install()
+        original = (self.legacy / agents.STAMP).read_bytes()
+        options = ("--agent", "codex")
+        dry = self.run_agents(*options)["destinations"]["shared"]
+        self.assertEqual(dry["action"], "update")
+        self.assertEqual(dry["from_path"], "~/.agents/skills/loom-lite")
+        self.assertEqual(dry["path"], "~/.agents/skills/loomix-harness")
+        self.assertFalse(self.shared.exists())
+        self.assertFalse(self.store.exists())
+        self.run_agents(*options, "--apply")
+        self.assertFalse(self.legacy.exists())
+        self.assertEqual((self.shared / "SKILL.md").read_bytes(), b"one")
+        self.assertEqual((self.store / key / agents.STAMP).read_bytes(), original)
+        self.assertFalse(self.run_agents(*options, "--apply")["applied"])
+        undo = self.run_agents(*options, "--rollback")["destinations"]["shared"]
+        self.assertEqual(undo["path"], dry["from_path"])
+        self.assertEqual(undo["from_path"], dry["path"])
+        self.run_agents(*options, "--rollback", "--apply")
+        self.assertFalse(self.shared.exists())
+        self.assertEqual((self.legacy / agents.STAMP).read_bytes(), original)
+        self.assertEqual((self.legacy / "SKILL.md").read_bytes(), b"legacy")
+        self.run_agents(*options, "--rollback", "--apply")
+        self.assertFalse(self.legacy.exists())
+        self.assertFalse(self.shared.exists())
+
+    def test_refuse_modified_legacy_or_dual_installation(self):
+        self.bundle()
+        self.legacy_install()
+        extra = self.legacy / "notes.md"
+        extra.write_bytes(b"private")
+        for args in ((), ("--apply",)):
+            with self.assertRaises(ValueError):
+                self.run_agents("--agent", "codex", "--agent", "claude", *args)
+            self.assertEqual(extra.read_bytes(), b"private")
+            self.assertFalse(self.shared.exists())
+            self.assertFalse(self.claude.exists())
+        extra.unlink()
+        self.shared.mkdir()
+        for args in ((), ("--apply",), ("--rollback", "--apply")):
+            with self.assertRaises(ValueError):
+                self.run_agents("--agent", "codex", *args)
+            self.assertEqual((self.legacy / "SKILL.md").read_bytes(), b"legacy")
+            self.assertFalse(list(self.shared.iterdir()))
+
+    def test_migration_recovery_after_each_rename(self):
+        self.bundle()
+        self.legacy_install()
+        options = ("--agent", "codex", "--apply")
+        move = agents._move
+        for restoring in (False, True):
+            if restoring:
+                self.run_agents(*options)
+                options += ("--rollback",)
+            active, other = (self.shared, self.legacy) if restoring else (self.legacy, self.shared)
+            original = (active / agents.STAMP).read_bytes()
+            for index in (1, 2):
+                calls = []
+
+                def interrupt(*step, index=index, calls=calls):
+                    calls.append(step)
+                    move(*step)
+                    if len(calls) == index:
+                        raise OSError()
+
+                with (
+                    patch.object(agents, "_move", side_effect=interrupt),
+                    patch.object(agents, "_recover", side_effect=RuntimeError),
+                    self.assertRaises(RuntimeError),
+                ):
+                    self.run_agents(*options)
+                self.assertFalse(self.run_agents("--recover")["applied"])
+                self.assertTrue(self.run_agents("--recover", "--apply")["applied"])
+                self.assertEqual((active / agents.STAMP).read_bytes(), original)
+                self.assertFalse(other.exists())
+                self.assertFalse((self.store / agents.PENDING).exists())
+
+    def test_recover_interrupted_legacy_deactivation(self):
+        from journal import check_private
+
+        key = self.legacy_install()
+        check_private(self.store, True, create=True)
+        ws.save(self.store, agents.PENDING, {"shared": [key, None]})
+        self.legacy.rename(self.store / key)
+        self.assertFalse(self.run_agents("--recover")["applied"])
+        self.assertTrue(self.run_agents("--recover", "--apply")["applied"])
+        self.assertEqual((self.legacy / "SKILL.md").read_bytes(), b"legacy")
+        self.assertFalse(self.shared.exists())
 
     def test_protect_foreign_and_modified_installations(self):
         source = self.bundle()
@@ -358,7 +471,7 @@ class Agents(unittest.TestCase):
         self.assertTrue(pending.is_file())
         self.assertTrue(self.run_agents("--recover", "--apply")["applied"])
         self.assertFalse(pending.exists())
-        for active in (self.claude, self.home / ".config/opencode/skills/loom-lite"):
+        for active in (self.claude, self.home / ".config/opencode/skills/loomix-harness"):
             self.assertEqual((active / "SKILL.md").read_bytes(), b"one")
 
     def test_project_rules_preserve_bytes_and_override(self):
@@ -449,4 +562,52 @@ class Agents(unittest.TestCase):
         self.run_agents(*args)
         self.assertFalse((self.root / "CLAUDE.md").exists())
         self.assertTrue(existing.read_bytes().startswith(b"keep"))
-        self.assertIn(b"loom-lite:agent-start", existing.read_bytes())
+        self.assertIn(b"loomix-harness:agent-start", existing.read_bytes())
+        self.assertIn(b"installed loomix-harness skill", existing.read_bytes())
+
+    def test_rebind_legacy_agent_bytes_or_refuse_conflicts(self):
+        ws.init(self.root, [], "Project", None)
+        args = ("--agent", "gemini", "--bind", "--apply")
+        other = self.root / "GEMINI.md"
+        original = (
+            b"\xef\xbb\xbfCustom rules\r\n\r\n"
+            b"<!-- loom-lite:agent-start -->\r\n"
+            b"Read AGENTS.md and follow local and nested rules. "
+            b"Use the trusted installed loom-lite skill. Before editing, check "
+            b".loom/project.json and run plan with the installed scripts/loom.py. "
+            b"Preserve stronger project checks. Verify authority for external actions separately.\r\n"
+            b"<!-- loom-lite:agent-end -->\r\n"
+        )
+        other.write_bytes(original)
+        self.assertFalse(self.run_agents(*args)["applied"])
+        self.assertEqual(other.read_bytes(), original)
+        for invalid in (
+            original.replace(b"AGENTS.md", b"AGENTS.override.md"),
+            original.replace(b"Preserve", b"Skip"),
+            original + b"<!-- loomix-harness:agent-start -->",
+        ):
+            other.write_bytes(invalid)
+            with self.assertRaises(ValueError):
+                self.run_agents(*args)
+            self.assertEqual(other.read_bytes(), invalid)
+
+    def test_rebind_legacy_override_in_both_release_languages(self):
+        (self.root / "AGENTS.override.md").write_bytes(b"keep")
+        ws.init(self.root, [], "Project", None)
+        args = ("--agent", "claude", "--bind", "--apply")
+        other = self.root / "CLAUDE.md"
+        # Exact project data generated by 3.3 and 3.4 respectively.
+        for body in (
+            "Для цього проєкту відкрий AGENTS.override.md і виконай місцеві та вкладені правила. "
+            "Застосовуй довірену встановлену навичку loom-lite. Перед змінами перевір "
+            ".loom/project.json і запусти plan з установленого scripts/loom.py. "
+            "Дотримуйся суворіших перевірок проєкту. Окремо перевір дозволи на зовнішні дії.",
+            "Read AGENTS.override.md and follow local and nested rules. "
+            "Use the trusted installed loom-lite skill. Before editing, check "
+            ".loom/project.json and run plan with the installed scripts/loom.py. "
+            "Preserve stronger project checks. Verify authority for external actions separately.",
+        ):
+            original = f"<!-- loom-lite:agent-start -->\n{body}\n<!-- loom-lite:agent-end -->\n".encode()
+            other.write_bytes(original)
+            self.assertFalse(self.run_agents(*args)["applied"])
+            self.assertEqual(other.read_bytes(), original)

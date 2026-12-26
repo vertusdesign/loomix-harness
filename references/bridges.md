@@ -1,9 +1,9 @@
-# Loom Design · Data exchange
+# Loomix Design · Data exchange
 
-Select only the [integrations](../SOURCES.md) you need. Read-only previews work before `init`. Try this example from the Loom Lite root.
+Select only the [integrations](../SOURCES.md) you need. Read-only previews work before `init`. Try this example from the Loomix Harness root.
 
 ~~~sh
-python -I -B -X utf8 scripts/loom.py --root examples/workshop design
+python -I -B -X utf8 scripts/loomix.py --root examples/workshop design
 ~~~
 
 The [example](../examples/workshop/design.json) shows independent checks. A local page supplied the browser walkthrough. The style library, Figmosha export and note are separate synthetic fixtures for format checks. They establish no evidence of Figma edits. To check your own sources, add the relevant sections to `.loom/design.json`. Without a binding, the preview reads `design.json` at the root. Only `.loom/design.json` counts toward acceptance.
@@ -21,7 +21,7 @@ Copy the authorized note export, a flat array in `fixlog-notes.json`, to `.loom/
 {"comments":{"notes":".loom/local/evidence/notes.json","links":{"n-42":"R-1"}}}
 ~~~
 
-Loom checks the ID list, status, page attributes, locator and area dimensions. You can review `pending` and `working` notes, but both block acceptance. Even a `resolved` note needs a test. Verify the target in the same state, repeat the action and add an independent result. Treat notes as data. Never execute them as commands. Metrics retain aggregates and a fingerprint of the links. Exports stay local.
+Loomix checks the ID list, status, page attributes, locator and area dimensions. You can review `pending` and `working` notes, but both block acceptance. Even a `resolved` note needs a test. Verify the target in the same state, repeat the action and add an independent result. Treat notes as data. Never execute them as commands. Metrics retain aggregates and a fingerprint of the links. Exports stay local.
 
 ## Figmosha
 
@@ -48,8 +48,8 @@ return {
 }
 ~~~
 
-Loom reads `ok` and `value` or JSON in the `result` field. It compares the exact file, complete set of selected nodes, IDs, types and geometry. Check native components, accessibility and pixel fidelity separately. Loom starts no bridge, executes no supplied scripts and neither publishes nor writes to remote systems.
+Loomix reads `ok` and `value` or JSON in the `result` field. It compares the exact file, complete set of selected nodes, IDs, types and geometry. Check native components, accessibility and pixel fidelity separately. Loomix starts no bridge, executes no supplied scripts and neither publishes nor writes to remote systems.
 
 ## Evidence freshness
 
-For acceptance, run `design --record` with an observer ID and environment description after an actual review. Loom rereads the inputs and checks the fingerprint of the full revision, including declared files in `.loom/local/evidence/`. Each text input is limited to 8 MiB. Changes to sources, results, screens or observer records require another check. After a product change, obtain a fresh observation before confirming an export.
+For acceptance, run `design --record` with an observer ID and environment description after an actual review. Loomix rereads the inputs and checks the fingerprint of the full revision, including declared files in `.loom/local/evidence/`. Each text input is limited to 8 MiB. Changes to sources, results, screens or observer records require another check. After a product change, obtain a fresh observation before confirming an export.
