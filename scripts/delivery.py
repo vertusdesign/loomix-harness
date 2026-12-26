@@ -25,7 +25,11 @@ def command(root, a):
 
 
 @contextmanager
-def admission(root, cfg, active):
+def admission(root, cfg, active, testing=False):
+    if testing and "delivery" in cfg:
+        with lanes.heavy():
+            yield None
+        return
     if not active or "delivery" not in cfg:
         yield None
         return
@@ -33,15 +37,14 @@ def admission(root, cfg, active):
     pair = queue.reserve()
     with lanes.heavy() as elapsed:
         queue.check(pair)
-        yield dict(head=pair[0], base=pair[1], wait_seconds=elapsed)
-        queue.check(pair)
+        yield dict(head=pair[0], base=pair[1], ticket=pair[2], wait_seconds=elapsed)
 
 
 def recheck(root, cfg, record, command):
     if "delivery" not in cfg:
         return
     item = record["delivery"]
-    pair = item["head"], item["base"]
+    pair = item["head"], item["base"], item["ticket"]
     queue = lanes.Queue(root, cfg["delivery"])
     if command in ("verify", "release") and queue.revisions() == (pair[0], pair[0]):
         return

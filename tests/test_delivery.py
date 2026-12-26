@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import subprocess
+import os
 import sys
 import unittest
 from unittest.mock import patch
@@ -38,6 +39,24 @@ class Feedback(test_preflight.Fixture):
         self.store()
         self.cli("plan", fail=True)
 
+    def test_receipt_deferral_retains_models(self):
+        graph = dict(name="draft", states=["new", "saved"], initial="new", terminal=["saved"],
+                     edges=[["new", "save", "saved", False]])
+        self.cfg["models"] = [dict(id="path", graph=graph, argv=["unused"])]
+        self.cfg["reports"] = dict(directory="tmp/proof", files=["stage.json"], check="save")
+        self.store()
+        self.snapshot()
+        self.source.write_bytes(b"state=1")
+        self.assertIn("path", self.cli("preflight")["selected"])
+
+    def test_missing_baseline_and_critical_tier(self):
+        self.cfg["preflight"]["tiers"] = {"draft": "critical"}
+        self.store()
+        self.assertIsNone(self.cli("preflight")["changed_files"])
+        self.snapshot()
+        self.source.write_bytes(b"state=1")
+        self.assertIn("other", self.cli("preflight")["selected"])
+
     def test_local_budgets(self):
         spec = self.cfg["preflight"]
         spec["tiers"] = {"outside": "editorial"}
@@ -49,10 +68,12 @@ class Feedback(test_preflight.Fixture):
 
 class Integration(test_preflight.Fixture):
     def git(self, *args, root=None):
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+        env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
         return subprocess.check_output(
             ["git", "-c", "user.name=QA", "-c", "user.email=test@example.invalid",
              "-c", "commit.gpgsign=false", *args], cwd=root or self.root,
-            stderr=subprocess.DEVNULL).decode().strip()
+            stderr=subprocess.DEVNULL, env=env).decode().strip()
 
     def setUp(self):
         super().setUp()
@@ -75,13 +96,20 @@ class Integration(test_preflight.Fixture):
     def test_fifo_and_duplicate(self):
         one = self.cli("delivery", "reserve")
         self.assertTrue(one["ready"])
-        self.assertEqual(self.a.reserve(), (one["head"], one["base"]))
+        self.assertEqual(self.a.reserve(), (one["head"], one["base"], one["ticket"]))
         with self.assertRaises(ValueError):
             self.b.reserve()
         self.assertEqual(self.cli("coordinate")["delivery"]["pending"], 2)
         self.assertEqual(self.b.update()["position"], 2)
         self.cli("delivery", "cancel")
         self.assertTrue(self.b.update()["ready"])
+
+    def test_same_branch_aliases_cannot_get_two_tickets(self):
+        self.a.reserve()
+        self.git("symbolic-ref", "refs/heads/symbolic", "refs/heads/main")
+        for alias in ("MAIN", "symbolic"):
+            with self.assertRaises(ValueError):
+                lanes.Queue(self.other, alias).reserve()
 
     def test_stale_candidate_cannot_restart(self):
         pair = self.a.reserve()
@@ -90,6 +118,15 @@ class Integration(test_preflight.Fixture):
             with self.assertRaises(ValueError):
                 call()
         self.assertEqual(self.a.update()["retired"], 1)
+        self.git("update-ref", "refs/heads/main", pair[1])
+        self.assertFalse(self.a.update()["ready"])
+
+    def test_cancelled_run_cannot_be_sealed_after_new_reservation(self):
+        with patch.object(Path, "home", return_value=self.base):
+            self.cli("qualify", "--trust", self.key())
+            self.a.update("cancel")
+            self.a.reserve()
+            self.cli("seal", fail=True)
 
     def test_source_heads_must_be_present(self):
         right = self.b.revisions()[0]

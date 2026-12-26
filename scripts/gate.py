@@ -93,7 +93,7 @@ def run(root, p, cfg, trust, qualify, *, selected=None, reason="auto", source=No
     from delivery import admission
     if qualify and "delivery" in cfg:
         need(not p["missing"], "Complete missing obligations in plan")
-    with activity(root), admission(root, cfg, qualify) as ticket:
+    with activity(root), admission(root, cfg, qualify, not qualify and selected is None) as ticket:
         return _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket)
 
 

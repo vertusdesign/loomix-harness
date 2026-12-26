@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import stat
 import subprocess
 import tempfile
@@ -102,6 +103,8 @@ class Queue:
         self.ref = "refs/heads/" + branch
 
     def revisions(self):
+        exact = git(self.root, "for-each-ref", "--format=%(refname):%(symref)", self.ref)
+        require(self.ref + ":" in exact.splitlines(), "Use an exact local branch, never an alias")
         head = git(self.root, "rev-parse", "--verify", "HEAD")
         base = git(self.root, "rev-parse", "--verify", self.ref)
         require(OID.fullmatch(head) and OID.fullmatch(base), "Missing Git revision")
@@ -114,9 +117,10 @@ class Queue:
         rows = json.loads(path.read_bytes())
         require(type(rows) is list and len(rows) <= 64, "Invalid integration queue")
         for row in rows:
-            require(type(row) is dict and set(row) == {"owner", "head", "base", "expires"}
+            require(type(row) is dict and set(row) == {"owner", "head", "base", "expires", "ticket"}
                     and all(type(row[k]) is str and OID.fullmatch(row[k])
                             for k in ("owner", "head", "base"))
+                    and type(row["ticket"]) is str and re.fullmatch("[0-9a-f]{32}", row["ticket"])
                     and len(row["owner"]) == 64 and type(row["expires"]) is int,
                     "Invalid integration entry")
         require(len({r["owner"] for r in rows}) == len(rows), "Duplicate integration entry")
@@ -138,7 +142,7 @@ class Queue:
             if action in ("reserve", "check"):
                 require(head != base and not git(self.root, "status", "--porcelain", "-uall"),
                         "Freeze a clean candidate in a separate worktree")
-                require(expected is None or (head, base) == expected,
+                require(expected is None or (mine and (head, base, mine["ticket"]) == expected),
                         "Candidate or destination changed. Integrate and recheck")
                 require(len(include) <= 32 and len(set(include)) == len(include),
                         "Use distinct source commits")
@@ -151,17 +155,17 @@ class Queue:
                     require(mine["head"] == head, "Cancel the old reservation before changing head")
                 else:
                     require(len(rows) < 64, "Integration queue full")
-                    mine = dict(owner=self.owner, head=head, base=base)
+                    mine = dict(owner=self.owner, head=head, base=base, ticket=secrets.token_hex(16))
                     rows.append(mine)
                 mine["expires"] = now + TTL
                 require((head, base) == self.revisions(), "Git changed during reservation")
-            if action != "status":
+            if action != "status" or rows != prior:
                 with tempfile.NamedTemporaryFile(dir=self.folder, delete=False) as stream:
                     stream.write(json.dumps(rows).encode())
                     stream.flush()
                     os.fsync(stream.fileno())
                 Path(stream.name).replace(path)
-            return dict(head=head, base=base, pending=len(rows), retired=len(prior) -
+            return dict(head=head, base=base, pending=len(rows), ticket=mine["ticket"] if mine else None, retired=len(prior) -
                         sum(r in rows for r in prior), position=rows.index(mine) + 1 if mine else None,
                         ready=bool(mine and mine == rows[0] and mine["head"] == head),
                         candidates=[r["head"] for r in rows], admission=False)
@@ -169,7 +173,7 @@ class Queue:
     def reserve(self, include=()):
         result = self.update("reserve", include)
         require(result["ready"], "Same destination queued. Combine approved commits or wait and rebase")
-        return result["head"], result["base"]
+        return result["head"], result["base"], result["ticket"]
 
     def check(self, pair):
         self.update("check", expected=pair)

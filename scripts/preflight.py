@@ -148,18 +148,23 @@ def command(root, p, cfg, a, files):
         selected.update(task["requirements"].values())
     if isinstance(prior, dict) and prior.keys() != current.keys():
         selected, reason = all_ids, "inventory-change"
+    from delivery import effort, elapsed
+    budget = effort(spec, changed, reason, p["level"])
+    if not isinstance(prior, dict):
+        budget["changed_files"] = None
+    if spec and "tiers" in spec and budget["tier"] == "critical":
+        selected = all_ids
     # Receipt validation cannot run before the native cut. Never drop a model or a final gate.
     deferred = set()
     if "reports" in cfg and early and spec.get("always"):
         final = cfg["reports"]["check"]
         if final in selected and final not in spec["always"]:
             deferred.add(final)
-            selected = selected - deferred
+            selected = (selected - deferred) | {m["id"] for m in cfg["models"]}
     need(selected and selected <= all_ids, "Incomplete preflight selection")
     import time
-    from delivery import effort, elapsed
     summary = dict(candidate=p["candidate"], selection=reason, selected=sorted(selected),
-                   deferred=sorted(deferred), **effort(spec, changed, reason, p["level"]),
+                   deferred=sorted(deferred), **budget,
                    missing=p["missing"], admission=False)
     if not a.trust:
         return dict(summary, status="preview")
