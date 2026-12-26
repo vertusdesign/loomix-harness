@@ -111,6 +111,16 @@ class Integration(test_preflight.Fixture):
             with self.assertRaises(ValueError):
                 lanes.Queue(self.other, alias).reserve()
 
+    def test_after_transfer_only_exact_destination_can_verify(self):
+        pair = self.a.reserve()
+        self.git("update-ref", "refs/heads/main", pair[0])
+        self.a.check(pair, allow_promoted=True)
+        with self.assertRaises(ValueError):
+            self.a.check(pair)
+        self.git("update-ref", "refs/heads/main", pair[1])
+        with self.assertRaises(ValueError):
+            self.a.check(pair, allow_promoted=True)
+
     def test_stale_candidate_cannot_restart(self):
         pair = self.a.reserve()
         self.git("update-ref", "refs/heads/main", self.b.revisions()[0])

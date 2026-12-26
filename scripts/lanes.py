@@ -134,7 +134,7 @@ class Queue:
             os.fsync(stream.fileno())
         Path(stream.name).replace(path)
 
-    def update(self, action="status", include=(), expected=None):
+    def update(self, action="status", include=(), expected=None, allow_promoted=False):
         require(action in ("status", "reserve", "cancel", "check"), "Invalid queue operation")
         require(not include or action == "reserve", "List source commits when reserving")
         path = self.folder / (self.key + ".json")
@@ -146,6 +146,9 @@ class Queue:
             # Even a rejected check must fence an observed base change or expiry.
             if rows != prior:
                 self.save(path, rows)
+            if (allow_promoted and action == "check" and expected is not None
+                    and head == base == expected[0]):
+                return dict(promoted=True, admission=False)
             mine = next((r for r in rows if r["owner"] == self.owner), None)
             if action == "cancel":
                 rows = [r for r in rows if r["owner"] != self.owner]
@@ -186,5 +189,5 @@ class Queue:
         require(result["ready"], "Same destination queued. Combine approved commits or wait and rebase")
         return result["head"], result["base"], result["ticket"]
 
-    def check(self, pair):
-        self.update("check", expected=pair)
+    def check(self, pair, *, allow_promoted=False):
+        self.update("check", expected=pair, allow_promoted=allow_promoted)

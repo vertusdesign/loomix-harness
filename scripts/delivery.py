@@ -46,9 +46,7 @@ def recheck(root, cfg, record, command):
     item = record["delivery"]
     pair = item["head"], item["base"], item["ticket"]
     queue = lanes.Queue(root, cfg["delivery"])
-    if command in ("verify", "release") and queue.revisions() == (pair[0], pair[0]):
-        return
-    queue.check(pair)
+    queue.check(pair, allow_promoted=command in ("verify", "release"))
 
 
 def effort(spec, changed, reason, level):
