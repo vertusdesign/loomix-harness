@@ -43,14 +43,15 @@ FILES = set(
     "SKILL.md README.md PROFILES.md SOURCES.md ATTRIBUTION.md CHANGELOG.md LICENSE GUIDE.html "
     "agents/openai.yaml scripts/probe.js examples/capture_ui.py skills/loom-ux/SKILL.md "
     "examples/system.json examples/localization.json examples/study.json examples/preflight.json "
-    "examples/routing.json".split()
+    "examples/impact.json examples/impact-code.json examples/performance-baseline.json "
+    "examples/performance-loomix.json examples/routing.json".split()
 )
 FILES.update(
     f"scripts/{stem}.py"
     for stem in (
         "adapter agents benchmark bridges dashboard design flow gate journal loom models orca profiles "
         "relay tokens workspace yamleer intake presence prose routing preflight timing receipts "
-        "design_system localization study loomix model_policy spend harness escort parallel coordination"
+        "design_system localization study loomix model_policy spend harness escort parallel coordination performance impact"
     ).split()
 )
 FILES.update(
@@ -58,7 +59,7 @@ FILES.update(
     for stem in (
         "acceptance agents benchmark bootstrap bridges design engineering handoff macos memory orca "
         "plan product-design release research tokens transfer visual wff workflow writing yamleer intake presence routing "
-        "design-system localization preflight accessibility teams budgets models"
+        "design-system localization preflight accessibility teams budgets models performance impact"
     ).split()
 )
 FILES.update(

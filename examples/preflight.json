@@ -15,6 +15,26 @@
           "-I",
           "tools/quick.py"
         ]
+      },
+      {
+        "id": "fields",
+        "argv": [
+          "{python}",
+          "-I",
+          "-B",
+          "-S",
+          "tools/check_fields.py"
+        ]
+      },
+      {
+        "id": "schema",
+        "argv": [
+          "{python}",
+          "-I",
+          "-B",
+          "-S",
+          "tools/check_schema.py"
+        ]
       }
     ],
     "areas": [
@@ -24,7 +44,8 @@
           "store/*"
         ],
         "tests": [
-          "storage"
+          "storage",
+          "schema"
         ],
         "depends": []
       },
@@ -35,7 +56,8 @@
           "tests/editor/*"
         ],
         "tests": [
-          "draft"
+          "draft",
+          "fields"
         ],
         "depends": [
           "store"
@@ -51,6 +73,18 @@
         ],
         "depends": []
       }
-    ]
+    ],
+    "isolated": {
+      "fields": [
+        "tools/check_fields.py",
+        "editor/fields.json"
+      ],
+      "schema": [
+        "tools/check_schema.py",
+        "store/schema.json"
+      ]
+    },
+    "workers": 2,
+    "reuse": true
   }
 }

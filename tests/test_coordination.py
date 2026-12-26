@@ -55,6 +55,10 @@ class SharedPlans(unittest.TestCase):
         self.assertEqual(f.cli("coordinate")["overlaps"], [])
 
     def test_path_boundaries_and_case(self):
+        left = {"a", "d/e", "a-b", "a/b", "z/q", "file", "test.txt", "v/ab"}
+        right = {"a/c", "d", "z/q/n", "a-baz", "file", "v/a"}
+        self.assertEqual(co.overlap((left, set(), set()), (right, set(), set()))["files"],
+                         ["a", "d/e", "file", "z/q"])
         self.assertTrue(co.overlap(({"src/a"}, {"api"}, set()), ({"src/a/b"}, set(), set()))["files"])
         self.assertFalse(co.overlap(({"src/a"}, set(), set()), ({"src/ab"}, set(), set()))["files"])
         self.assertEqual(co.overlap(co.scopes({"packages": [
@@ -90,6 +94,17 @@ class SharedPlans(unittest.TestCase):
               root=f.b, fail=True)
         f.cli("coordinate", "--target", str(f.root), "--include", "T1", "--verify-combined",
               root=f.b, fail=True)
+
+    def test_one_snapshot_per_task_even_for_the_local_conflict_summary(self):
+        from unittest.mock import patch
+        import relay
+
+        self.setup_tasks()
+        with patch.object(relay, "validate_packet", wraps=relay.validate_packet) as validate:
+            report = self.f.cli("coordinate")
+        self.assertEqual(validate.call_count, 2)
+        self.assertEqual(len(report["tasks"]), 2)
+        self.assertEqual(len(report["current_conflicts"]), 1)
 
     def test_preapproved_local_plan_cannot_bypass_shared_ownership(self):
         self.setup_tasks(enroll_second=False)

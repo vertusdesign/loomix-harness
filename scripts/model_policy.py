@@ -139,7 +139,8 @@ def demand(role, skill, signals, failures=0, level="standard"):
     return "routine"
 
 
-def choose(policy, host, client, installed, owner, role, skill, risk, excluded, usage, quality):
+def choose(policy, host, client, installed, owner, role, skill, risk, excluded, usage, quality,
+           outcomes=None):
     """Intersect runtime facts, consent, capability, quality and budget, in that order."""
     def stop(why):
         return dict(status="pending" if role != "worker" else "current", reason=why, risk=risk)
@@ -185,6 +186,15 @@ def choose(policy, host, client, installed, owner, role, skill, risk, excluded, 
         candidates.append((rank, identity(r), r, score))
     if not candidates:
         return stop("no-eligible-model")
-    _, _, best, score = min(candidates)
+    first = min(candidates)
+    finalists = [item for item in candidates if item[0] == first[0]]
+    extra = {}
+    if len(finalists) > 1 and outcomes:
+        samples = [(outcomes(item[2]), item) for item in finalists]
+        if all(sample is not None for sample, _ in samples):
+            metrics, first = min(samples)
+            extra["tie_break"] = dict(defect_rate=metrics[0], retry_rate=metrics[1],
+                                      median_settlement_seconds=metrics[2])
+    _, _, best, score = first
     return dict(status="recommend" if native or mode == "manual" else "eligible",
-                reason="capability-and-budget", risk=risk, score=score, choice=best)
+                reason="capability-and-budget", risk=risk, score=score, choice=best, **extra)

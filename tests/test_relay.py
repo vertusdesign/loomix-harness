@@ -170,6 +170,34 @@ class Linked(unittest.TestCase):
             **opts,
         )
 
+    def test_measurement_segments_follow_active_owner_and_pause_on_roundtrip(self):
+        self.begin()
+        self.link()
+        self.do("pause", "--reason", "waiting")
+        self.do("performance", "finish", "--outcome", "blocked")
+        version = self.offer()
+        self.cli("performance", "start", root=self.b, session="other", fail=True)
+        self.take(version)
+        self.cli("performance", "start", root=self.b, session="maker", fail=True)
+        self.do("performance", "start", fail=True)
+
+        def destination(*args):
+            return self.cli(*args, root=self.b, session="other")
+
+        self.assertEqual(destination("performance", "start")["phase"], "wait-user")
+        destination("resume", "--reason", "ready")
+        destination("e1")
+        self.assertEqual(destination("performance", "report")["running"]["phase"], "plan")
+        destination("performance", "finish", "--outcome", "blocked")
+        back = destination("relay", "offer", "--reason", "return")
+        self.cli("relay", "take", "--task", "T1", "--revision", back["revision"],
+                 "--reason", "return", *who("back"))
+        self.session = "back"
+        self.assertEqual(self.do("performance", "start")["phase"], "intake")
+        report = self.do("performance", "report")
+        self.assertEqual(report["arms"]["loomix"]["tasks"], 1)
+        self.assertEqual(report["running"]["metrics"]["full_runs"], 0)
+
     def test_open_issue_pause_and_transfer(self):
         self.begin()
         self.concern()

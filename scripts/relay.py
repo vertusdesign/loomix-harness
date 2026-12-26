@@ -102,7 +102,12 @@ def store(root, task, create=False):
 def load(root, task):
     d, name = store(root, task)
     need(safe(d, name).is_file(), "Missing shared journal. Reconcile before continuing")
-    packet = read(d, name)
+    return validate_packet(read(d, name), task)
+
+
+def validate_packet(packet, task):
+    """Validate exactly the snapshot read, including for the multi-task registry."""
+    flow.identifier(task)
     s = packet["state"]
     need(
         s["schema"] == 1

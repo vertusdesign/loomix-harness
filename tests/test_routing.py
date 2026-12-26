@@ -48,6 +48,25 @@ class Routing(unittest.TestCase):
         self.assertNotIn("guides", result)
         self.assertNotIn("private_content", json.dumps(result))
 
+    def test_repeat_guides_require_an_exact_match(self):
+        full = self.route("feature", "--read")
+        known = ["--read", "--known", full["guide_key"]]
+        again = self.route("feature", *known)
+        self.assertTrue(again["guides_unchanged"])
+        self.assertNotIn("guides", again)
+        self.assertEqual(again["mode"], full["mode"])
+        self.assertEqual(again["use"], full["use"])
+        self.assertIn("guides", self.route("feature", "--risk", "shared", *known))
+        self.assertIn("guides", self.route("ui", *known))
+        self.assertIn("guides", self.cli("--session", "fresh", "route", "feature", *known))
+        self.cli("route", "feature", "--known", full["guide_key"], fail=True)
+        self.cli("route", "feature", "--read", "--known", "fake", fail=True)
+
+    def test_new_methods_remain_on_demand(self):
+        self.assertEqual(self.route("performance")["use"], ["performance"])
+        self.assertEqual(self.route("impact", "--input")["tools"], ["impact"])
+        self.assertNotIn("impact", self.route("ui")["use"])
+
     def test_proofreading_needs_explicit_input_for_prose(self):
         (self.root / "draft.md").touch()
         (self.root / "references").mkdir()

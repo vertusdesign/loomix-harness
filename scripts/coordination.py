@@ -1,6 +1,7 @@
 """Coordinate declared scopes in the existing shared Git relay journals."""
 
 from contextlib import contextmanager
+from bisect import bisect_left
 from pathlib import Path, PurePosixPath
 import re
 
@@ -52,7 +53,15 @@ def scopes(task):
 def overlap(left, right):
     lp, lc, lt = left
     rp, rc, rt = right
-    files = {a for a in lp if any(a == b or a.startswith(b + "/") or b.startswith(a + "/") for b in rp)}
+    # Preserve side and directory boundaries without comparing every pair of paths.
+    ordered = sorted(rp)
+    files = set()
+    for name in lp:
+        prefix = name + "/"
+        i = bisect_left(ordered, prefix)
+        if (name in rp or (i < len(ordered) and ordered[i].startswith(prefix))
+                or any(name[:j] in rp for j, c in enumerate(name) if c == "/")):
+            files.add(name)
     return dict(files=sorted(files), components=sorted(lc & rc), contracts=sorted(lt & rt))
 
 
@@ -72,7 +81,7 @@ def registry(root, include_closed=False):
         packet = ws.read(folder, path.name)
         task = packet["state"]["task"]["id"]
         ws.need(path.name == ws.digest(task.casefold()) + ".json", "Check shared task identity")
-        state = relay.load(root, task)
+        state = relay.validate_packet(packet, task)
         if state["phase"] == "closed" and not include_closed:
             continue
         book, t = state["book"], state["task"]
@@ -104,10 +113,10 @@ def planning_guard(root):
         yield
 
 
-def conflicts(root, task):
+def conflicts(root, task, records=None):
     proposed = scopes(task)
     found = []
-    for record in registry(root):
+    for record in registry(root) if records is None else records:
         if record["id"].casefold() == task["id"].casefold():
             continue
         hit = overlap(proposed, record["scope"])
@@ -122,7 +131,8 @@ def command(root, a):
 
     ws.need(a.base is None or (a.target and re.fullmatch("[0-9a-f]{64}", a.base)),
             "Check target and base")
-    records = registry(root)
+    snapshot = registry(root, include_closed=bool(a.include))
+    records = [r for r in snapshot if r["phase"] != "closed"]
     own = ws.read(root, flow.TASK) if flow.active(root) else None
     pairs = []
     for i, left in enumerate(records):
@@ -137,7 +147,7 @@ def command(root, a):
                          for r in sorted(records, key=lambda r: r["id"].casefold())],
                   overlaps=sorted(pairs, key=lambda p: p["tasks"]),
                   current=own["id"] if own else None,
-                  current_conflicts=conflicts(root, own) if own else [],
+                  current_conflicts=conflicts(root, own, records) if own else [],
                   integration="review-overlaps-then-qualify-combined", admission=False)
     if a.target:
         _, token = destination(root, a.target)
@@ -153,7 +163,7 @@ def command(root, a):
         ws.need(a.target and len(a.include) <= LIMIT and
                 len(set(k.casefold() for k in a.include)) == len(a.include),
                 "Select distinct archived tasks and a destination")
-        closed = {r["id"].casefold(): r for r in registry(root, True) if r["phase"] == "closed"}
+        closed = {r["id"].casefold(): r for r in snapshot if r["phase"] == "closed"}
         ws.need(all(k.casefold() in closed for k in a.include), "Confirm archived task identities")
         selected = [closed[k.casefold()] for k in a.include]
         ws.need(all(r["approved"] for r in selected), "Confirm archived task plans")

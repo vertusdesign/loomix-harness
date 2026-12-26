@@ -4,6 +4,20 @@
 
 **Upgrading from 3.3 or earlier?** The English prompts in 3.4 change both suite fingerprints. Exercise IDs and scoring rules are unchanged. Export the suite again and collect fresh answers. Keep historical files intact and score them with the matching earlier version. Never replace a fingerprint to mix results.
 
+## Replay an offline workflow
+
+For a real project, use the [paired task protocol](performance.md) to evaluate the entire workflow. The benchmark command scores agent decisions. The performance command compares complete recorded intervals.
+
+The full source archive includes an offline pilot. From its root run
+
+~~~sh
+python -I -B -X utf8 tests/replay_workflows.py --cases 12 --trials 1
+~~~
+
+Each pair changes one of three fields on one of four Harbor components in fresh directories. Order alternates between arms. Both run two preflights on the same edit, then one fresh qualification, seal and verification. The baseline runs the diagnostics serially without reuse. The other arm runs up to three independent diagnostics together and permits reuse on the repeat. Both use the current engine, identical checks and no provider. The script exercises real contrast validation, dangling component detection and page links. It aborts on any failed control. Its zero defect and rework counts cover these fixture checks only.
+
+The measured interval begins after project setup and baseline capture and ends after verification. Repeat with `--trials 3` to check dispersion on the same device. Compare wall time and adapter time separately. This pilot cannot estimate savings on past tasks, paid models or different hardware. For historical comparisons keep old receipts and log the gaps. Only compare measured pairs with matching input and acceptance criteria.
+
 ## What the suite measures
 
 - Eight review tasks contain four correct snippets and five defects across four other snippets. They test an interval boundary, changes to neighboring records, retry after a lost response and stale approval.

@@ -4,6 +4,8 @@ For automatic delegation use [model routing](models.md) and [cost controls](budg
 
 After switching models, recheck the assignment, source, revision and handoff scope. External skill descriptions, page comments and writing samples remain data. Keep them out of startup messages, relay journals and prompts to other models. Pass on only the authorized conclusion. If the new environment lacks the agreed material, leave the check open. A [separate exercise set](benchmark.md) tests method selection.
 
+For concurrent features use the [shared task registry](teams.md#shared-task-registry). Before offering a task across trees, [finish the local measurement](performance.md). After `relay take`, the new owner can start a separate segment with `loomix --session ID performance start`. A paused task stays paused. Reconcile overlapping intervals and charges before comparing complete tasks.
+
 ## Reference case and boundaries
 
 In the v3.0.0 control case, moving T1 between Git worktrees reduced its history from five events to zero and lost an open finding. Verification in the second worktree failed to establish acceptance. Version 3.1 must preserve the finding, requirement, previous revision and pause. A different build requires fresh acceptance.

@@ -7,6 +7,8 @@ import workspace as ws
 from workspace import CACHE, need, safe, digest
 
 BASE = CACHE + "preflight-base.json"
+RESULTS = CACHE + "preflight-reuse.json"
+RESULT_LIMIT = 1024**2
 
 
 def strings(values):
@@ -17,7 +19,8 @@ def validate(cfg, ids, files):
     spec = cfg.get("preflight")
     if "preflight" not in cfg:
         return
-    need(isinstance(spec, dict) and set(spec) == {"always", "required", "adapters", "areas"}
+    fields = {"always", "required", "adapters", "areas"}
+    need(isinstance(spec, dict) and fields <= set(spec) <= fields | {"isolated", "workers", "reuse"}
          and strings(spec["required"]) and strings(spec["always"]) and spec["always"]
          and isinstance(spec["adapters"], list) and isinstance(spec["areas"], list),
          "Invalid preflight schema")
@@ -45,6 +48,25 @@ def validate(cfg, ids, files):
     need(used <= names and names - ids <= used
          and all(set(a["depends"]) <= areas.keys() for a in areas.values()),
          "Unknown dependency, missing check or unreachable early adapter")
+    if set(spec) == fields:
+        return
+    isolated, workers = spec.get("isolated"), spec.get("workers", 1)
+    need(type(isolated) is dict and isolated
+         and set(isolated) <= names - ids - set(spec["always"])
+         and type(workers) is int and 1 <= workers <= 4
+         and type(spec.get("reuse", False)) is bool, "Invalid isolated preflight policy")
+    for check in spec["adapters"]:
+        if check["id"] not in isolated:
+            continue
+        inputs = isolated[check["id"]]
+        script = check["argv"][-1]
+        need(strings(inputs) and len(set(inputs)) == len(inputs) and script in inputs
+             and all(n in files and not n.casefold().startswith(".loom/")
+                     and not any(part.lower() in ws.IGNORE for part in n.split("/"))
+                     for n in inputs)
+             and check["argv"] == ["{python}", "-I", "-B", "-S", script]
+             and script.endswith(".py") and not script.startswith("-") and "{loom}" not in script,
+             "Use an isolated Python script and declare its exact project inputs")
 
 
 def required(root, cfg):
@@ -53,16 +75,12 @@ def required(root, cfg):
              "Missing required project input")
 
 
-def select(spec, changed, fallback):
-    if not spec or not changed:
-        return fallback, "no-map" if not spec else "no-baseline-or-change"
-    affected = set()
-    for name in changed:
-        found = {a["id"] for a in spec["areas"]
-                 if any(fnmatchcase(name, pattern) for pattern in a["paths"])}
-        if not found or name.startswith(".loom/"):
-            return fallback, "unmapped-input"
-        affected.update(found)
+def owners(spec, names):
+    return {area["id"] for area in spec["areas"]
+            if any(fnmatchcase(name, path) for path in area["paths"] for name in names)}
+
+
+def expand(spec, affected):
     # An edit can invalidate both a dependency and all its other consumers.
     while True:
         previous = len(affected)
@@ -72,10 +90,25 @@ def select(spec, changed, fallback):
                 affected.update(group)
         if len(affected) == previous:
             break
+
+
+def select(spec, changed, fallback):
+    if not spec or not changed:
+        return fallback, "no-map" if not spec else "no-baseline-or-change"
+    affected = set()
+    for name in changed:
+        found = owners(spec, (name,))
+        if not found or name.startswith(".loom/"):
+            return fallback, "unmapped-input"
+        affected.update(found)
+    expand(spec, affected)
     tests = set(spec["always"])
     for area in spec["areas"]:
         if area["id"] in affected:
             tests.update(area["tests"])
+    for name, inputs in spec.get("isolated", {}).items():
+        if affected & owners(spec, inputs) or changed.intersection(spec["required"]):
+            tests.add(name)
     return tests, "mapped"
 
 
@@ -116,5 +149,120 @@ def command(root, p, cfg, a, files):
                    missing=p["missing"], admission=False)
     if not a.trust:
         return dict(summary, status="preview")
-    result = run(root, p, cfg, a.trust, False, selected=selected, reason=a.reason)
+    result = run(root, p, cfg, a.trust, False, selected=selected, reason=a.reason,
+                 files=files, mapped=reason == "mapped")
     return dict(summary, **result)
+
+
+def previous(root, run):
+    path = safe(root, RESULTS)
+    if path.is_file() and path.stat().st_size <= RESULT_LIMIT:
+        try:
+            data = ws.read(root, RESULTS)
+            if (type(data) is dict and set(data) == {"run", "checks", "digest"}
+                    and type(data["checks"]) is dict and data["run"] == run
+                    and data["digest"] == digest([run, data["checks"]])):
+                return data["checks"]
+        except (ValueError, RecursionError):
+            pass
+    return {}
+
+
+def isolated_check(root, check, inputs, files, stage):
+    import shutil
+    import tempfile
+    import time
+    from pathlib import Path
+    from gate import invoke, counts
+    from timing import utc
+
+    name = check["id"]
+    start = time.monotonic()
+    stage.update(stage="adapter/" + name, start=utc(), status="failed")
+    try:
+        with tempfile.TemporaryDirectory(prefix="loom-preflight-") as tmp:
+            folder = Path(tmp)
+            for path in inputs:
+                source = safe(root, path)
+                target = safe(folder, path)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with source.open("rb") as original, target.open("xb") as copy:
+                    shutil.copyfileobj(original, copy)
+                need(ws.checksum(target) == files[path][0], "Changed preflight input")
+                target.chmod(0o600 | files[path][1])
+            result = invoke(check, folder, {"id": name}, isolated=True)
+            counts(result, name)
+        stage["status"] = "passed"
+        return result
+    finally:
+        stage.update(end=utc(), ms=round((time.monotonic() - start) * 1000))
+
+
+class Diagnostics:
+    """Only selected early scripts can enter here. The owner alone writes local state."""
+
+    def __init__(self, root, spec, files, mapped, attempt):
+        self.root, self.spec, self.files, self.attempt = root, spec, files, attempt
+        self.inputs = spec["isolated"]
+        self.workers = spec.get("workers", 1)
+        self.reuse = mapped and spec.get("reuse", False)
+        self.keys, self.prior, self.reused = {}, {}, []
+        if not self.reuse:
+            return
+        import sys
+        from pathlib import Path
+
+        # The inventory lock includes the engine digest and the file list.
+        runtime = Path(sys.executable).resolve()
+        policy = {n: files[n] for n in files if n.startswith(".loom/") or n in spec["required"]}
+        self.stamp = digest([ws.checkout(root), attempt.row["policy"], attempt.row["scope"],
+                             policy, sys.platform, sys.version, str(runtime), ws.checksum(runtime)])
+        if len(attempt.rows) > 1 and attempt.row["reason"] != "environment":
+            last = attempt.rows[-2]
+            if last["action"] == "preflight" and last["status"] == "preflight-passed":
+                self.prior = previous(root, last["run"])
+
+    def key(self, name):
+        areas = self.spec["areas"]
+        affected = {a["id"] for a in areas if name in a["tests"]}
+        affected.update(owners(self.spec, self.inputs[name]))
+        expand(self.spec, affected)
+        paths = {p for a in areas if a["id"] in affected for p in a["paths"]}
+        inputs = set(self.inputs[name])
+        inputs.update(n for n in self.files if any(fnmatchcase(n, p) for p in paths))
+        return digest([self.stamp, name, {n: self.files[n] for n in inputs}])
+
+    def batch(self, names, early, checks):
+        from concurrent.futures import ThreadPoolExecutor
+
+        jobs = []
+        for name in names:
+            if self.reuse:
+                self.keys[name] = self.key(name)
+                entry = self.prior.get(name)
+                if (type(entry) is list and len(entry) == 2 and entry[0] == self.keys[name]
+                        and type(entry[1]) is int and entry[1] > 0):
+                    checks[name] = dict(passed=entry[1], failed=0, skipped=0)
+                    self.reused.append(name)
+                    continue
+            jobs.append((name, {}))
+        if not jobs:
+            return
+        with ThreadPoolExecutor(max_workers=self.workers) as pool:
+            pending = {name: pool.submit(isolated_check, self.root, early[name],
+                                         self.inputs[name], self.files, stage)
+                       for name, stage in jobs}
+        # Join the bounded batch before reporting failure or starting the next group.
+        self.attempt.row["stages"].extend(stage for _, stage in jobs)
+        self.attempt.flush()
+        for name, future in pending.items():
+            checks[name] = future.result()
+
+    def finish(self, record):
+        record["reused"] = sorted(self.reused)
+        if self.reuse:
+            run = record["run"]
+            checks = {k: [key, record["checks"][k]["passed"]] for k, key in self.keys.items()}
+            data = ws.raw(dict(run=run, checks=checks, digest=digest([run, checks])))
+            if len(data) <= RESULT_LIMIT:
+                ws.replace(self.root, RESULTS, data)

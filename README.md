@@ -1,14 +1,19 @@
-# Loomix Harness 4.1 · Development preview
-
-For parallel features, [coordinate shared plans and verify the combined candidate](references/teams.md#shared-task-registry) across linked Git worktrees.
+# Loomix Harness 4.2
 
 **Keep everyday work simple. Bring in a second opinion when the decision warrants it.**
 
-[Download the 4.0 guide](https://github.com/vertusdesign/loomix-harness/releases/download/v4.0.0/GUIDE.html) · [Get version 4.0](https://github.com/vertusdesign/loomix-harness/releases/tag/v4.0.0) · [Changes](CHANGELOG.md) · [Upgrade from Loom Lite](#upgrade-an-adapted-project)
+[Download the illustrated guide](https://github.com/vertusdesign/loomix-harness/releases/download/v4.2.0/GUIDE.html) · [Get version 4.2](https://github.com/vertusdesign/loomix-harness/releases/tag/v4.2.0) · [Changes](CHANGELOG.md) · [Upgrade from Loom Lite](#upgrade-an-adapted-project)
 
 Loomix Harness, formerly Loom Lite, gives coding agents a repeatable way to understand a project, pick the right checks and verify what will actually ship. A portable skill guides the conversation. A local Python CLI checks evidence. The core needs Python 3.9+ with the standard library and SQLite. Bring your own target SDKs, trusted host and independent reviewers.
 
 **First visit?** Open [GUIDE.html](GUIDE.html) from the download in any modern browser. It works offline. Then tell your agent “Connect Loomix to this project, keep our current checks and show me what is missing.” Choose defaults to keep working or guided setup to decide how much the agent may do.
+
+## What changed in 4.2?
+
+- **Find out where time went.** [Task measurements](references/performance.md) separate declared waits, repeated checks and work between milestones. Compare matched trials with quality and cost data. An incomplete pair stays visible and blocks the speed comparison.
+- **Shorten the editing loop.** [Isolated diagnostics](references/preflight.md#optional-isolated-diagnostics) can run concurrently and reuse unchanged inputs when explicitly configured. The final qualification always runs fresh.
+- **See who else is editing.** [Shared plans](references/teams.md#shared-task-registry) flag competing claims on files, components and contracts. A session can end while its isolated test keeps running.
+- **Trace a library change.** Follow a [token or component](references/impact.md) to affected screens and platforms, compare four local exports and generate an [offline site for four audiences](references/design-system.md#publish-guides-for-different-roles).
 
 ## What happens in a real task?
 
@@ -38,7 +43,16 @@ python -I -B -X utf8 scripts/loomix.py system --input examples/system.json --out
 
 Open index.html offline. The Harbor example demonstrates theme tokens, components, failure and recovery, writing, platforms and releases. The same file can be hosted on a domain or under a subpath after approval. [Guide and schema](references/design-system.md).
 
-Two exercises intentionally return **exit 1**. The watch study has contrary evidence. The multilingual example awaits human and device review. Exit 2 indicates invalid input or execution failure.
+Try these additional offline examples in a fresh copy. The comparison uses fictional data to explain the report. To run a measured paired pilot with the full source checkout, see [the replay instructions](references/benchmark.md#replay-an-offline-workflow).
+
+~~~sh
+python -I -B -X utf8 scripts/loomix.py performance compare examples/performance-baseline.json examples/performance-loomix.json
+python -I -B -X utf8 scripts/loomix.py impact --input examples/impact.json --system examples/system.json --change blue-600 --check
+python -I -B -X utf8 scripts/loomix.py system --input examples/system.json --site harbor
+python -I -B -X utf8 scripts/loomix.py system --input examples/system.json --site harbor --check
+~~~
+
+The watch study and multilingual examples intentionally return **exit 1**. The watch study has contrary evidence. The multilingual example awaits human and device review. Passing `examples/impact-code.json` as the code snapshot with `--check` also returns **exit 1** because its component API differs. Exit 2 indicates invalid input or execution failure.
 
 ~~~sh
 python -I -B -X utf8 scripts/loomix.py study --input examples/study.json
@@ -130,6 +144,7 @@ Review every command, executable and input before trusting a candidate. Adapters
 | `qualify --trust HASH` | Require complete obligations and rerun every final adapter and model on this candidate. |
 | `review` | Record actual independent findings for that exact run. Managed tasks and strict or higher levels require independent review. |
 | `seal` and `verify` | Bind and recheck results, required reviews and the candidate. |
+| `performance report` | Review task intervals, waits and repeated runs. Keep unmeasured costs and unknown outcomes visible. |
 | `report` and `timings` | Inspect local evidence and attempts. A report may explicitly say unverified. |
 
 Use the complete hash from the inspected plan. Follow [acceptance](references/acceptance.md) and [preflight](references/preflight.md) for early review, native receipts, retry reasons and safe fallback. Each executed test, preflight or qualification invalidates the prior result for that candidate. Any failure, skipped test, material change or interruption requires resolution. Final approval always refers to the frozen candidate. For release name the artifacts, validate package contents with a native adapter, use release level throughout and finish with `loomix release`. Publishing and signing require separate authorization.

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-OzkwkruCZ8fgyNOucWzgtMZDxTJCdl82LK4z7Z9Jk9I='; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Loomix Harness 4.1 preview · User guide</title>
+  <title>Loomix Harness 4.2 · User guide</title>
   <style>
 :root {
   color-scheme: light;
@@ -236,7 +236,7 @@ footer { border-top: 1px solid var(--ink); color: var(--muted); }
     <svg aria-hidden="true" focusable="false" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4.5">
       <path d="M7 4v18a11 11 0 0 0 11 11h18M16 4v15a5 5 0 0 0 5 5h15M25 4v9a2 2 0 0 0 2 2h9"/>
     </svg>
-    User guide <span class="version">4.1 preview</span>
+    User guide <span class="version">4.2</span>
   </div>
   <nav class="shortcuts" aria-label="Shortcuts">
     <a href="#examples">Examples</a>
@@ -454,6 +454,23 @@ loomix system --input examples/system.json</code></pre>
           <p>These examples use sample data. Your own product still needs real keyboard, screen reader and device checks.</p>
         </details>
         <details>
+          <summary>Where did the time go?</summary>
+          <p>Ask the agent to separate waiting, work and repeated tests. Managed tasks start a private measurement. The agent can mark waits for a person, a service or another worker. Unmarked idle time stays in the current phase.</p>
+          <pre><code>loomix performance report
+loomix timings --last 20</code></pre>
+          <p>A fair comparison uses the same starting revision, task, model, budget and acceptance checks. Read this fictional example from the distribution. Missing trials or worse quality prevent a favorable comparison.</p>
+          <pre><code>loomix performance compare examples/performance-baseline.json examples/performance-loomix.json</code></pre>
+          <p>Use isolated parallel diagnostics for early feedback only. A repeated check can reuse a matching diagnostic result. Final qualification and independent review still cover what will ship.</p>
+        </details>
+        <details>
+          <summary>Which screens would change with a new color?</summary>
+          <p>Try Harbor’s blue accent. The dependency report follows the color through button variants to three screens. It compares local design, code, documentation and library exports. Check export dates and coverage with each owner.</p>
+          <pre><code>loomix impact --input examples/impact.json --system examples/system.json --change blue-600 --check</code></pre>
+          <p>Build one overview and four linked reading paths in a new folder. Open <code>harbor/index.html</code> to compare the designer, developer, content and owner views. Nothing is published.</p>
+          <pre><code>loomix system --input examples/system.json --site harbor
+loomix system --input examples/system.json --site harbor --check</code></pre>
+        </details>
+        <details>
           <summary>Connect an isolated project copy</summary>
           <p>From the clean copy’s root, inspect its structure and read the project rules. Verify the purpose and risks with the owner before changing anything.</p>
           <pre><code>loomix inspect</code></pre>
@@ -489,7 +506,7 @@ loomix models choose --role technical --skill architecture</code></pre>
   </div>
 </main>
 <footer class="frame">
-  <span>Loomix Harness 4.1 preview &nbsp;·&nbsp; Offline user guide</span>
+  <span>Loomix Harness 4.2 &nbsp;·&nbsp; Offline user guide</span>
   <a href="#top">Back to the top <span aria-hidden="true">&nbsp;↑</span></a>
 </footer>
 </body>

@@ -1,7 +1,7 @@
 name: Loomix Harness checks
 on:
   push:
-    branches: [main, loom-3.0, loom-3.1, loom-3.2, loom-3.3, loom-3.4, loom-next-design, loomix-4.0]
+    branches: [main, loom-3.0, loom-3.1, loom-3.2, loom-3.3, loom-3.4, loom-next-design, loomix-4.0, loomix-4.2]
   pull_request:
 permissions:
   contents: read
@@ -31,6 +31,10 @@ jobs:
       - run: python -I -B -X utf8 scripts/loomix.py --root examples/workshop design
       - run: python -I -B -X utf8 scripts/loomix.py system --input examples/system.json --output harbor.html
       - run: python -I -B -X utf8 scripts/loomix.py system --input examples/system.json --output harbor.html --check
+      - run: python -I -B -X utf8 scripts/loomix.py system --input examples/system.json --site harbor
+      - run: python -I -B -X utf8 scripts/loomix.py system --input examples/system.json --site harbor --check
+      - run: python -I -B -X utf8 scripts/loomix.py impact --input examples/impact.json --system examples/system.json --change blue-600 --check
+      - run: python -I -B -X utf8 scripts/loomix.py performance compare examples/performance-baseline.json examples/performance-loomix.json
       - run: python -I -B -X utf8 scripts/loomix.py host
       - run: python -I -B -X utf8 scripts/loomix.py agents --agent codex --agent claude --agent gemini --agent antigravity --agent opencode --agent orca
   orca:

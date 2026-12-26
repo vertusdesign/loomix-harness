@@ -72,6 +72,8 @@ Replace zero with the verified charge. Use `reworked`, `rejected` or `stopped` a
 
 ## Measure the benefit
 
+When the existing quality and cost ranking ties, Loomix uses local outcomes only if every tied candidate has five or more comparable finished assessments. Among the last twenty per model, it prefers fewer runs with defects or rework, then fewer retries, then shorter median time from launch to settlement. Settlement can include human or queue delays. A missing sample keeps the deterministic tie order. This step cannot override the capability floor, vendor permissions, availability or budget.
+
 Compare matched tasks by capability and risk. Track first-pass acceptance, missed defects, revisions, elapsed time, quota and total cost including reviews. After five comparable outcomes, up to twenty recent results can reduce a prior score by at most a quarter. They cannot expand permissions or raise its ceiling. `models calibrate --input FILE` recomputes a suggestion from a complete [benchmark](benchmark.md), including scope. Add `--routing` for routing cases. Inspect recovery separately. Fixtures do not establish real model quality and suggestions never rewrite a policy.
 
 ## Optional broker protocol

@@ -35,12 +35,21 @@ SECTIONS = {
     "review": "Design review",
     "releases": "Releases",
 }
+AUDIENCES = {
+    "index": ("Overview", "A shared reference", tuple(SECTIONS)),
+    "design": ("Designers", "Choose a pattern", ("patterns", "foundations", "components", "platforms", "review")),
+    "code": ("Developers", "Implement the contract", ("components", "foundations", "platforms", "review", "releases")),
+    "content": ("Content", "Write for each state", ("writing", "patterns", "components", "platforms")),
+    "owners": ("Owners", "Plan the rollout", ("releases", "review", "platforms", "components")),
+}
 
 
 def register(sub):
     parser = sub.add_parser("system", allow_abbrev=False, help="Validate or build a design guide")
     parser.add_argument("--input", required=True, help="Project-relative design system JSON")
-    parser.add_argument("--output", help="New project-relative HTML file in an existing directory")
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("--output", help="New project-relative HTML file in an existing directory")
+    target.add_argument("--site", help="New directory for a linked overview and four role guides")
     parser.add_argument("--check", action="store_true", help="Check exact output without writing")
 
 
@@ -167,14 +176,42 @@ def _path(root, name, extension):
     return safe(root, name)
 
 
+def _site(root, name, data, count, check):
+    need(isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9_/-]{1,256}", name),
+         "Choose a simple project-relative directory")
+    directory = _path(root, name + "/index.html", ".html").parent
+    pages = {key + ".html": _render(data, key).encode("utf8") for key in AUDIENCES}
+    if check:
+        need(directory.is_dir() and {p.name for p in directory.iterdir()} == set(pages),
+             "Check the exact site inventory")
+        for filename, content in pages.items():
+            need(read_local(root, name + "/" + filename, len(content)) == content,
+                 "The site differs from the current build")
+    else:
+        need(directory.parent.is_dir() and not directory.exists(), "Choose a new site directory")
+        directory.mkdir()
+        # Publish the entry point last. Preserve a partial directory for inspection on interruption.
+        for filename in sorted(pages, key=lambda f: f == "index.html"):
+            with safe(directory, filename).open("xb") as stream:
+                stream.write(pages[filename])
+                stream.flush()
+                os.fsync(stream.fileno())
+    return dict(status="current" if check else "created", version=data["version"],
+                components=len(data["components"]), contrast_checks=count,
+                pages={k: hashlib.sha256(v).hexdigest() for k, v in pages.items()})
+
+
 def command(root, a):
-    need(not a.check or a.output is not None, "Pass --output with --check")
+    site = getattr(a, "site", None)
+    need(not a.check or a.output is not None or site is not None, "Pass --output or --site with --check")
     _path(root, a.input, ".json")
     try:
         data = parse(read_local(root, a.input, 1024 * 1024).decode("utf-8-sig"))
     except (OSError, ValueError, RecursionError):
         raise ValueError("Check the UTF-8 input, duplicate keys and 1 MiB size limit") from None
     count = validate(data)
+    if site is not None:
+        return _site(root, site, _escaped(data), count, a.check)
     content = _render(_escaped(data)).encode("utf8")
     status = "validated"
     if a.output is not None:
@@ -318,7 +355,33 @@ def _sections(data, variables):
     )
 
 
-def _render(data):
+def _audience(data, key):
+    """Compose each reading path from the same escaped system contract."""
+    if key == "index":
+        return ""
+    rows = []
+    for c in data["components"]:
+        ref = f'<a href="#component-{c["id"]}">{c["name"]}</a>'
+        if key == "content":
+            body = "<dl>" + "".join(
+                f"<dt><strong>{escape(s)}</strong></dt><dd>{v}</dd>" for s, v in c["states"].items()
+            ) + "</dl>"
+        elif key == "design":
+            body = f'<p>{c["use"]}</p><p class="muted">Avoid · {c["avoid"]}</p>'
+        elif key == "code":
+            body = f'<code>{c["id"]}</code><p>{c["access"]}</p>'
+        else:
+            patterns = [p["name"] for p in data["patterns"] if c["id"] in p["components"]]
+            body = f'<p><strong>{c["status"].title()}</strong> · {", ".join(patterns) or "No linked pattern"}</p>'
+        rows.append(f'<li>{ref}{body}</li>')
+    intro = {"content": data["writing"]["localization"], "owners": data["governance"],
+             "code": "Check the ID, behavior and accessible name before binding each control.",
+             "design": "Compare the intended use of each control before introducing another variant."}
+    return (f'<section><h2>{AUDIENCES[key][1]}</h2><p class="intro">{intro[key]}</p>'
+            f'<ul class="decisions">{"".join(rows)}</ul></section>')
+
+
+def _render(data, audience=None):
     t = data["tokens"]
     variables = f""":root {{
   --body: {t['body'] / 16}rem;
@@ -333,18 +396,28 @@ def _render(data):
     swatches = "\n".join(f".chip-{role} {{ background: var(--{role}); }}" for role in ROLES)
     css = f"\n{variables}\n{swatches}\n{STYLE}\n"
     signature = base64.b64encode(hashlib.sha256(css.encode("utf8")).digest()).decode("ascii")
-    nav = "".join(f'<a href="#{key}">{name}</a>' for key, name in SECTIONS.items())
+    label, _, order = AUDIENCES[audience or "index"]
+    tabs = ""
+    if audience:
+        links = "".join(
+            f'<a href="{k}.html"' + (' aria-current="page"' if k == audience else "") + f'>{item[0]}</a>'
+            for k, item in AUDIENCES.items())
+        tabs = f'<div class="wrap audiences" role="navigation" aria-label="Guides">{links}</div>'
+    nav = "".join(f'<a href="#{key}">{SECTIONS[key]}</a>' for key in order)
+    contents = dict(zip(SECTIONS, _sections(data, variables)))
     sections = "".join(
-        f'<section id="{key}"><h2>{title}</h2>{content}</section>\n'
-        for (key, title), content in zip(SECTIONS.items(), _sections(data, variables))
+        f'<section id="{key}"><h2>{SECTIONS[key]}</h2>{contents[key]}</section>\n'
+        for key in order
     )
+    title = f"{data['name']} · {label}" if audience else data["name"]
+    version_link = "index.html#releases" if "releases" not in order else "#releases"
     return f"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-{signature}'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{data['name']} · Design system v{data['version']}</title>
+<title>{title} · Design system v{data['version']}</title>
 <style>{css}</style>
 </head>
 <body>
@@ -355,11 +428,12 @@ def _render(data):
 <div class="brand"><span aria-hidden="true"></span>Design system</div>
 <label for="night" class="switch">Dark theme</label>
 </div></header>
+{tabs}
 <div class="wrap layout">
 <nav aria-label="Sections">{nav}</nav>
 <main id="main" tabindex="-1">
 <div class="cover">
-<div><a href="#releases">Version {data['version']}</a>
+<div><a href="{version_link}">Version {data['version']}</a>
 <h1>{data['name']}</h1><p>{data['purpose']}</p></div>
 <svg aria-hidden="true" viewBox="0 0 300 300" fill="currentColor">
 <path opacity=".28" d="M0 0h150v150A150 150 0 0 1 0 0M150 150h150v150a150 150 0 0 1-150-150"/>
@@ -367,7 +441,7 @@ def _render(data):
 <path d="M0 300a150 150 0 0 1 150-150v150z"/>
 <path fill="none" stroke="currentColor" stroke-width="5" d="M0 0a150 150 0 0 0 150 150M30 0a120 120 0 0 0 120 120M60 0a90 90 0 0 0 90 90M90 0a60 60 0 0 0 60 60M120 0a30 30 0 0 0 30 30"/>
 </svg></div>
-{sections}
+{_audience(data, audience or "index")}{sections}
 <footer><a href="#top">Back to top</a></footer>
 </main>
 </div></div>
@@ -382,6 +456,15 @@ body, h1, h2, h3, p, ul, ol, pre { margin: 0; }
 body { font: var(--body)/1.55 system-ui, sans-serif; overflow-wrap: anywhere; }
 .page { min-height: 100vh; background: var(--canvas); color: var(--ink); }
 .wrap { width: min(94%, 78rem); margin-inline: auto; }
+.audiences { display: flex; flex-wrap: wrap; gap: .25em 1.5em; padding-block: .75rem; }
+.audiences a { display: inline-block; padding: .55rem .2rem; text-decoration: none; }
+.audiences a[aria-current], .audiences a:hover { text-decoration: underline; text-decoration-thickness: .18em; }
+.decisions { padding: 0; list-style: none; display: grid; gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); }
+.decisions li { padding: 1.35rem; background: var(--surface); border-radius: 1rem; }
+.decisions li > a { display: block; margin-bottom: .7rem; font-size: 1.12em; }
+.decisions dd { margin: .15rem 0 1rem; }
+.decisions p + p { margin-top: .7rem; }
 header { background: var(--surface); border-bottom: 1px solid var(--canvas); }
 header .wrap { padding-block: .85rem; }
 .line, .brand, .switch, .links, .preview, .swatches {

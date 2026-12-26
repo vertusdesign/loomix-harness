@@ -2,6 +2,10 @@
 
 Adapted from Design Harness by [Denys Osadchyi](https://denys-make-design.dev/). See [sources](../SOURCES.md). In [Orca](orca.md) include `--session ID` before commands. Start a continuing session with `loomix --session ID route resume --read`. Use one task per isolated tree.
 
+## Measure the work
+
+Managed tasks start [local measurement](performance.md) at intake. Label waits for other workers and infrastructure and record actual rework, observed quality and available cost totals before archiving. Preserve all trials, including interruptions. Use early diagnostics while making corrections and verify the final result independently.
+
 ## Selecting reviewers
 
 Keep the current writer. For required independent work or a concrete escalation use [specialist routing](models.md) after E1 or after qualification for final review. Respect the current scope, risk, access and budget. A launch receipt cannot stand in for findings.

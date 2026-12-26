@@ -13,7 +13,7 @@ from workspace import CACHE, HOME, digest, need, parse, plan, read, safe, save
 LIMIT = 16 * 1024**2
 
 
-def invoke(c, root, packet):
+def invoke(c, root, packet, *, isolated=False):
     argv = [a.replace("{loom}", str(HOME)) for a in c["argv"]]
     if argv[0] == "{python}":
         argv[0] = sys.executable
@@ -23,6 +23,12 @@ def invoke(c, root, packet):
         with tempfile.TemporaryDirectory(prefix="loom-cache-") as cache:
             if c["argv"][0] == "{python}":
                 argv[1:1] = ["-X", "utf8", "-X", "pycache_prefix=" + cache]
+            if isolated:
+                system = ("SystemRoot", "WINDIR") if os.name == "nt" else ()
+                env = {k: os.environ[k] for k in system if k in os.environ}
+                env.update(HOME=cache, USERPROFILE=cache, TMP=cache, TEMP=cache, TMPDIR=cache)
+            else:
+                env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONPYCACHEPREFIX=cache)
             result = subprocess.run(
                 argv,
                 input=wire,
@@ -30,7 +36,7 @@ def invoke(c, root, packet):
                 stderr=subprocess.DEVNULL,
                 cwd=root,
                 timeout=300,
-                env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONPYCACHEPREFIX=cache),
+                env=env,
             )
         need(result.returncode == 0 and len(result.stdout) <= LIMIT, "Process failed")
         return parse(result.stdout.decode("utf8"))
@@ -78,18 +84,20 @@ def validate(record, p, cfg):
     need(digest(expected) == digest(record["models"]), "Model coverage changed")
 
 
-def run(root, p, cfg, trust, qualify, *, selected=None, reason="auto", source=None):
+def run(root, p, cfg, trust, qualify, *, selected=None, reason="auto", source=None,
+        files=None, mapped=False):
     from parallel import activity
 
     need(trust == p["candidate"], "Review the checkout and adapters first. Supply --trust with the full candidate")
     need(not qualify or selected is None, "Qualification cannot be filtered")
     with activity(root):
-        return _run(root, p, cfg, qualify, selected, reason, source)
+        return _run(root, p, cfg, qualify, selected, reason, source, files, mapped)
 
 
-def _run(root, p, cfg, qualify, selected, reason, source):
+def _run(root, p, cfg, qualify, selected, reason, source, files, mapped):
+    from collections import deque
     from timing import Attempt
-    from preflight import required
+    from preflight import Diagnostics, required
 
     key = p["candidate"]
     action = "qualify" if qualify else "test" if selected is None else "preflight"
@@ -97,6 +105,8 @@ def _run(root, p, cfg, qualify, selected, reason, source):
     path = CACHE + key + ".json"
     save(root, path, {"status": "incomplete"})
     attempt = Attempt(root, p, cfg, action, reason, record["run"])
+    spec = cfg.get("preflight", {})
+    diagnostics = None
     try:
         with attempt.stage("composition"):
             if qualify:
@@ -105,16 +115,26 @@ def _run(root, p, cfg, qualify, selected, reason, source):
             if source is not None or "reports" in cfg and selected is None:
                 import receipts
                 record["reports"] = receipts.prepare(root, cfg, source)
-        spec = cfg.get("preflight", {})
+            if selected is not None and spec.get("isolated"):
+                need(files is not None, "Missing isolated preflight inputs")
+                diagnostics = Diagnostics(root, spec, files, mapped, attempt)
         always = spec.get("always", [])
         checks = {c["id"]: c for c in cfg["checks"]}
         models = {c["id"]: c for c in cfg["models"]}
         early = {c["id"]: c for c in spec.get("adapters", [])}
-        order = list(dict.fromkeys([*always, *early, *checks, *models]))
-        for name in order:
-            if selected is not None and name not in selected:
-                continue
-            if selected is None and name in early and name not in always:
+        if selected is None:
+            order = deque(dict.fromkeys([*always, *checks, *models]))
+        else:
+            names = dict.fromkeys([*always, *early, *checks, *models])
+            order = deque(n for n in names if n in selected)
+        while order:
+            name = order.popleft()
+            if diagnostics and name in diagnostics.inputs:
+                batch = [name]
+                while (order and order[0] in diagnostics.inputs
+                       and len(batch) < diagnostics.workers):
+                    batch.append(order.popleft())
+                diagnostics.batch(batch, early, record["checks"])
                 continue
             with attempt.stage("adapter/" + name):
                 if name in models:
@@ -137,6 +157,8 @@ def _run(root, p, cfg, qualify, selected, reason, source):
             else:
                 need(set(record["checks"]) | set(record["models"]) == selected,
                      "Incomplete preflight run")
+                if diagnostics:
+                    diagnostics.finish(record)
             if qualify:
                 from flow import compare
                 compare(p, record)

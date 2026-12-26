@@ -1,6 +1,7 @@
 """Select reference material from explicit task facts. No execution or approval."""
 
 from argparse import Namespace
+import re
 
 import workspace as ws
 from profiles import LEVELS, discover
@@ -30,6 +31,8 @@ METHODS = {
     "presence": ("presence",),
     "intake": ("intake",),
     "benchmark": ("benchmark",),
+    "performance": ("performance",),
+    "impact": ("impact",),
     "release": ("release", "acceptance"),
     "handoff": ("handoff",),
     "switch": ("orca",),
@@ -57,6 +60,7 @@ def register(sub):
     parser.add_argument("--input", action="store_true", help="Approved local input is available")
     parser.add_argument("--explain", action="store_true", help="Explain selections and omissions")
     parser.add_argument("--read", action="store_true", help="Include relevant guidance")
+    parser.add_argument("--known", help="Skip identical guide text already read in this session")
 
 
 def brief_plan(p):
@@ -168,6 +172,8 @@ def _select(a, d, cfg, active, bound):
                 tools.append("localization")
             if "design-system" in intents:
                 tools.append("system")
+            if "impact" in intents:
+                tools.append("impact")
             if intents & TEXT:
                 tools.append("prose")
         if active.get("design"):
@@ -220,12 +226,22 @@ def _select(a, d, cfg, active, bound):
             elevated or risks or shared_effects or "audit" in intents,
             a.input,
         )
+        if result["guides"] and not stopped:
+            # Recompute the route and session every time. Only prose may be omitted.
+            token = ws.digest([ws.VERSION, getattr(a, "session", None), sorted(intents), sorted(risks),
+                               a.input, a.scope, result])
+            result["guide_key"] = token
+            if getattr(a, "known", None) == token:
+                del result["guides"]
+                result["guides_unchanged"] = True
     return result
 
 
 def command(root, a):
     from flow import active, command as workflow
 
+    if getattr(a, "known", None) is not None:
+        need(a.read and re.fullmatch("[a-f0-9]{64}", a.known), "Use a previous guide key with --read")
     if not ws.safe(root, ".loom").exists():
         # A standalone editorial or material review needs no directory traversal.
         d = (

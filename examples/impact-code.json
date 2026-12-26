@@ -1,0 +1,15 @@
+{
+  "source": "code",
+  "version": "1.1.0",
+  "revision": "harbor-12",
+  "catalog": {
+    "blue-600": {"kind":"primitive","value":"#3848C7"},
+    "light.accent": {"kind":"alias","target":"blue-600"},
+    "save-draft": {"kind":"component","api":"SaveDraft(pending, onCommit)","status":"stable","uses":["light.accent"]},
+    "save-primary": {"kind":"variant","of":"save-draft","api":"tone=primary","status":"stable","uses":[]},
+    "save-legacy": {"kind":"variant","of":"save-draft","api":"tone=legacy","status":"retiring","replacement":"save-primary","uses":[]},
+    "draft-title": {"kind":"component","api":"DraftTitle(text, error)","status":"stable","uses":[]},
+    "save-result": {"kind":"component","api":"SaveResult(outcome)","status":"trial","uses":[]},
+    "revision-list": {"kind":"component","api":"RevisionList(items, onRestore)","status":"trial","uses":["save-primary"]}
+  }
+}

@@ -79,6 +79,42 @@ class GuideTests(unittest.TestCase):
             self.run_system(*check)
         self.assertEqual(self.out.read_bytes(), original + b"\n")
 
+    def test_site_is_one_version_with_role_specific_content(self):
+        command = ("--site", "docs")
+        built = self.run_system(*command)
+        folder = self.root / "docs"
+        self.assertEqual(self.run_system(*command, "--check")["pages"], built["pages"])
+        files = {p.name: p.read_text(encoding="utf8") for p in folder.iterdir()}
+        self.assertEqual(set(files), {"index.html", "design.html", "code.html", "content.html",
+                                      "owners.html"})
+        for name, text in files.items():
+            self.assertEqual(hashlib.sha256(text.encode()).hexdigest(), built["pages"][name])
+            self.assertIn(self.data["version"], text)
+            self.assertIn(f'href="{name}" aria-current="page"', text)
+            self.assertNotIn("<script", text)
+            for tag, attrs in Page(text).elements:
+                if tag == "a":
+                    dest, _, anchor = attrs["href"].partition("#")
+                    self.assertIn(dest or name, files)
+                    if anchor:
+                        self.assertIn(f'id="{anchor}"', files[dest or name])
+        self.assertIn("Choose a pattern", files["design.html"])
+        self.assertIn("Implement the contract", files["code.html"])
+        self.assertIn("Write for each state", files["content.html"])
+        self.assertIn("Plan the rollout", files["owners.html"])
+        with self.assertRaises(ValueError):
+            self.run_system(*command)
+        (folder / "unknown").touch()
+        with self.assertRaises(ValueError):
+            self.run_system(*command, "--check")
+        (folder / "unknown").unlink()
+        (folder / "code.html").write_bytes(b"stale")
+        with self.assertRaises(ValueError):
+            self.run_system(*command, "--check")
+        for unsafe in ("", "..", "../live", ".loom", "docs//sub", "/absolute", "nul"):
+            with self.assertRaises(ValueError):
+                self.run_system("--site", unsafe)
+
     def test_page_is_portable_and_all_references_resolve(self):
         self.build()
         self.run_system("--output", "portable.html")

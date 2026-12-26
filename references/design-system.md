@@ -107,6 +107,19 @@ artifact. Keep unreviewed output outside a served directory.
   project gates for the same candidate. An exact match says only that
   the artifact reproduces from these inputs and this generator.
 
+## Publish guides for different roles
+
+Use the same JSON for a standalone HTML file and a linked site. In an isolated copy choose a new folder under an existing parent.
+
+~~~sh
+loomix system --input examples/system.json --site harbor
+loomix system --input examples/system.json --site harbor --check
+~~~
+
+Open `harbor/index.html`. Follow the role links to choose a control, implement an accessible component, compare every state label or plan a migration. The four paths are `design.html`, `code.html`, `content.html` and `owners.html`. Each selects relevant sections and provides a role-specific index. Links stay relative under a domain subpath or offline. The original `--output` mode remains a portable single file.
+
+The build writes the overview last and never replaces a directory. After interruption, inspect the partial files and rebuild in a new folder. Check compares the exact five filenames and bytes. Review the rendered pages and [trace affected consumers](impact.md) before publishing. Hosting and access controls stay with the project owner.
+
 ## Define the contract
 
 Copy the [example JSON](../examples/system.json) into the target project.

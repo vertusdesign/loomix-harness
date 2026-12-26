@@ -181,15 +181,33 @@ def persist(home, project, history):
     ws.save(home, project + "-runs.json", dict(project=project, checksum=ws.digest(history), runs=history))
 
 
-def adjusted(row, history, skill, role, risk, host):
-    """Shrink a bounded, same-context sample toward the reviewed prior."""
-    prior = row["scores"][skill]
+def _sample(row, history, skill, role, risk, host):
     key = mp.identity(row)
     recent = [r for r in history.values()
               if r["model_key"] == key and r["skill"] == skill and r["risk"] == risk
               and r["role"] == role and r["host"] == host
               and r.get("outcome") in ("accepted", "reworked", "rejected")]
-    recent = sorted(recent, key=lambda r: r["started"])[-20:]
+    return sorted(recent, key=lambda r: r["started"])[-20:]
+
+
+def outcomes(row, history, skill, role, risk, host):
+    """Use measured turnaround only between equally eligible, equally priced choices."""
+    from statistics import median
+
+    recent = _sample(row, history, skill, role, risk, host)
+    if len(recent) < 5 or any(r.get("state") != "finished" or
+                             not all(mp.number(r.get(k)) for k in ("defects", "retries", "seconds"))
+                             for r in recent):
+        return None
+    return (sum(r["defects"] > 0 or r["outcome"] != "accepted" for r in recent) / len(recent),
+            sum(r["retries"] > 0 for r in recent) / len(recent),
+            median(r["seconds"] for r in recent))
+
+
+def adjusted(row, history, skill, role, risk, host):
+    """Shrink a bounded, same-context sample toward the reviewed prior."""
+    prior = row["scores"][skill]
+    recent = _sample(row, history, skill, role, risk, host)
     if len(recent) < 5:
         return prior
     performance = sum(100 if r["outcome"] == "accepted" else 50 if r["outcome"] == "reworked"
@@ -295,7 +313,8 @@ def decide(root, home, project, task, state, a, policy):
         return checks[key]
 
     decision = mp.choose(policy, host, client, installed, owner, role, skill, risk, excluded, eligible,
-                         lambda row: adjusted(row, previous, skill, role, risk, host))
+                         lambda row: adjusted(row, previous, skill, role, risk, host),
+                         lambda row: outcomes(row, previous, skill, role, risk, host))
     if "choice" not in decision:
         return decision
     row = decision["choice"]

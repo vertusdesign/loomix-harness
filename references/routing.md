@@ -4,6 +4,8 @@ The host agent selects intents from the actual request. The CLI maps them to tru
 
 | Need | Example |
 |---|---|
+| Diagnose a slow task | `loomix route performance --read` |
+| Trace a component or token | `loomix route impact --input --read` |
 | Specialist choice, quotas or setup | `loomix route models --read` |
 | Resume or change provider | `loomix --session ID route resume switch --read` |
 | Implement or debug | `loomix route change debug preflight --risk shared --read` |
@@ -13,6 +15,8 @@ The host agent selects intents from the actual request. The CLI maps them to tru
 | Editorial or outside material | `loomix route proofread --input` or `loomix route intake --input` |
 | Design engineering | `loomix route team feature ui --read` |
 | Release | `loomix route release --explain` |
+
+On repeated calls in the same live conversation, pass the previous `guide_key` to `route INTENT --read --known KEY`. The agent must still have that guidance in context. Only a matching route and guide body can yield `guides_unchanged`. The command always evaluates the current state. A pause or uncertain launch still shows recovery guidance. Never carry the key into a new session, after a handoff, or after compacting away the text.
 
 Combine review-only topics with change, feature or ui for implementation. The agent selects UX for research and audit work, localization for resource changes and design-system for component contracts. UI receives a reuse reminder and localized UI gets terminology guidance. Simple prose needs no UX package. `route --help` lists all intents. Tools are suggestions. Only run a reviewed tool with an approved input and authority.
 

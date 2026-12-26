@@ -199,6 +199,9 @@ class Agents(unittest.TestCase):
                 "scripts/loomix.py", "scripts/model_policy.py", "scripts/spend.py",
                 "scripts/harness.py", "scripts/escort.py", "references/budgets.md",
                 "scripts/parallel.py", "references/teams.md",
+                "scripts/impact.py", "scripts/performance.py", "references/impact.md",
+                "references/performance.md", "examples/impact.json", "examples/impact-code.json",
+                "examples/performance-baseline.json", "examples/performance-loomix.json",
                 "references/models.md", "GUIDE.html", "examples/routing.json",
             ):
                 self.assertEqual((installed / name).read_bytes(), (BASE / name).read_bytes())

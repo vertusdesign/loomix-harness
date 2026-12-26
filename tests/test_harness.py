@@ -110,6 +110,36 @@ class Decisions(unittest.TestCase):
         model["effort"] = "high"
         self.assertEqual(score(5), 90)
 
+    def test_only_break_exact_ties_with_sufficient_matched_observations(self):
+        first = self.policy["models"][0]
+        second = dict(first, model="gpt-example-b")
+        self.policy["models"] = [first, second]
+        options = {escort.selector(row) for row in self.policy["models"]}
+        history = {}
+
+        def pick():
+            return mp.choose(self.policy, "orca", "codex", options, dict(agent="codex", provider="openai"),
+                             "advisor", "architecture", "specialist", (), lambda r: True,
+                             lambda r: r["scores"]["architecture"],
+                             lambda r: harness.outcomes(r, history, "architecture", "advisor",
+                                                        "specialist", "orca"))
+
+        slow, fast = sorted([first, second], key=mp.identity)
+        for row, seconds in [(slow, 90), (fast, 5)]:
+            for run in range(5):
+                key = (row["model"], run)
+                history[key] = dict(model_key=mp.identity(row), skill="architecture", host="orca",
+                                    risk="specialist", role="advisor", outcome="accepted", state="finished",
+                                    started=run, defects=0, retries=0, seconds=seconds)
+        self.assertEqual(pick()["choice"], fast)
+        history[key]["host"] = "codex"
+        self.assertNotIn("tie_break", pick())
+        history[key].update(host="orca", defects=1)
+        self.assertEqual(pick()["choice"], slow)
+        fast["scores"] = dict(architecture=69)
+        self.assertNotIn("tie_break", pick())
+        self.assertEqual(pick()["choice"], slow)
+
     def test_unknown_policy_cost_and_flags(self):
         for field, value in (("provider", "malicious;"), ("effort", "unlimited"),
                              ("billing", "api"), ("model", "--other"), ("cents", True),

@@ -1,6 +1,14 @@
 # Changelog
 
-## 4.1.0-dev · Unreleased
+## 4.2.0 · Measured workflows and design systems
+
+- Added private task intervals, repeat and delay reports, and paired [performance comparisons](references/performance.md). Incomplete, failed and lower-quality trials cannot support a speed claim.
+- Added optional isolated parallel diagnostics and reuse for unchanged inputs during [preflight](references/preflight.md). Native and final checks always run again.
+- Added a [design impact graph](references/impact.md), local checks across four exports and a role-specific site from one design contract. The single-file guide remains available.
+- Repeated requests can skip identical guidance in the same session. Specialist selection can use comparable local outcomes to break exact ties.
+- Includes the parallel work and shared plan changes developed in the 4.1 preview. Existing projects should preview `upgrade` and verify their local rules and adapters after applying it.
+
+### From the unpublished 4.1 preview
 
 - Add a shared task registry view, scope conflict checks at W1 and relay enrollment, and an integration plan with combined-candidate verification. See [shared task coordination](references/teams.md#shared-task-registry).
 

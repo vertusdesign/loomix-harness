@@ -1,0 +1,122 @@
+{
+  "schema": "loomix-performance-v1",
+  "source": "fixture",
+  "admission": false,
+  "arm": "loomix",
+  "trials": [
+    {
+      "arm": "loomix",
+      "match": {
+        "case": 1,
+        "trial": 1,
+        "model": 1,
+        "environment": 1,
+        "checks": 1,
+        "budget": 1
+      },
+      "outcome": "passed",
+      "managed": true,
+      "verified": true,
+      "issues": 0,
+      "phases_ms": {
+        "intake": 500,
+        "plan": 500,
+        "implementation": 4500,
+        "qualification": 2000,
+        "review": 1000,
+        "wait-agent": 500
+      },
+      "defects": 0,
+      "regressions": 0,
+      "rework": 0,
+      "tokens": 1000,
+      "cost_micros": 2000,
+      "history_complete": true,
+      "attempts": [
+        {
+          "action": "qualify",
+          "reason": "first",
+          "status": "qualified",
+          "ms": 2000,
+          "adapter_ms": 1800
+        }
+      ]
+    },
+    {
+      "arm": "loomix",
+      "match": {
+        "case": 1,
+        "trial": 2,
+        "model": 1,
+        "environment": 1,
+        "checks": 1,
+        "budget": 1
+      },
+      "outcome": "passed",
+      "managed": true,
+      "verified": true,
+      "issues": 0,
+      "phases_ms": {
+        "intake": 500,
+        "plan": 500,
+        "implementation": 10000,
+        "qualification": 2000,
+        "review": 1000,
+        "wait-agent": 3000
+      },
+      "defects": 0,
+      "regressions": 0,
+      "rework": 0,
+      "tokens": 2000,
+      "cost_micros": 4000,
+      "history_complete": true,
+      "attempts": [
+        {
+          "action": "qualify",
+          "reason": "first",
+          "status": "qualified",
+          "ms": 2000,
+          "adapter_ms": 1800
+        }
+      ]
+    },
+    {
+      "arm": "loomix",
+      "match": {
+        "case": 1,
+        "trial": 3,
+        "model": 1,
+        "environment": 1,
+        "checks": 1,
+        "budget": 1
+      },
+      "outcome": "passed",
+      "managed": true,
+      "verified": true,
+      "issues": 0,
+      "phases_ms": {
+        "intake": 500,
+        "plan": 500,
+        "implementation": 13000,
+        "qualification": 2000,
+        "review": 1000,
+        "wait-agent": 3000
+      },
+      "defects": 0,
+      "regressions": 0,
+      "rework": 0,
+      "tokens": 2500,
+      "cost_micros": 5000,
+      "history_complete": true,
+      "attempts": [
+        {
+          "action": "qualify",
+          "reason": "first",
+          "status": "qualified",
+          "ms": 2000,
+          "adapter_ms": 1800
+        }
+      ]
+    }
+  ]
+}

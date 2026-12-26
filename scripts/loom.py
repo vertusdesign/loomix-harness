@@ -32,9 +32,11 @@ CORE = (
     "inspect init plan audit doctor adapt upgrade rollback test qualify review seal "
     "verify release report checkpoint handoff design preflight timings"
 ).split() + ACTIONS
-ATTENTION = ("intake", "presence", "prose", "localization", "study")
-LOCAL = (*ATTENTION, "route", "system", "parallel", "coordinate")
+ATTENTION = ("intake", "presence", "prose", "localization", "study", "impact")
+LOCAL = (*ATTENTION, "route", "system", "parallel", "coordinate", "performance")
 MODULES = {
+    "performance": "performance",
+    "impact": "impact",
     "coordinate": "coordination",
     "parallel": "parallel",
     "setup": "harness",
@@ -115,7 +117,7 @@ def execute(a):
     need(root.is_dir(), "Select project root")
     cmd = a.command
     if cmd in MODULES:
-        if cmd == "system" and a.output and not a.check and (root / ".loom").exists():
+        if cmd == "system" and (a.output or a.site) and not a.check and (root / ".loom").exists():
             import relay
             with lease(root), relay.guard(root, a):
                 plan(root)
@@ -298,7 +300,7 @@ def main():
         need(__debug__, "Do not run with optimization")
         if (
             (a.command == "design" and not a.record)
-            or a.command in ("setup", "models", "coordinate")
+            or a.command in ("setup", "models")
             or a.command in LOCAL
             or a.command
             in ("inspect", "init", "plan", "doctor", "audit", "agents", "host", "benchmark")
@@ -324,6 +326,11 @@ def main():
                     coordination_guard = nullcontext()
                 with coordination_guard, relay.guard(resolved, a):
                     result = execute(a)
+                    if a.command in ("start", "e1", "i1", "w1", "pause", "resume", "raise-issue",
+                                     "resolve", "qualify", "review", "seal", "verify", "archive"):
+                        from performance import observe
+
+                        observe(resolved, a.command, a, result)
         if (a.command in ("plan", "status") or
                 (a.command == "route" and set(getattr(a, "intent", ())) &
                  {"change", "feature", "debug", "ui", "team", "release", "resume", "switch", "onboard"})):
@@ -339,7 +346,7 @@ def main():
                 print(json.dumps(result, indent=2, ensure_ascii=False))
             if a.command in ATTENTION and result["attention"]:
                 return 1
-            if a.command == "benchmark" and result.get("complete") is False:
+            if a.command in ("benchmark", "performance") and result.get("complete") is False:
                 return 1
         return 0
     except (
@@ -352,7 +359,7 @@ def main():
         RecursionError,
     ) as err:
         text = str(err) if type(err) is ValueError else "Check root, files, schema and evidence"
-        if (a.command in LOCAL and a.command != "system") or a.command == "coordinate":
+        if a.command in LOCAL and a.command != "system":
             text = "Check local files, format, size and required parameters."
         if a.command == "route":
             text = (
