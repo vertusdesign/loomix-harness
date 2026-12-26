@@ -51,6 +51,16 @@ For a session wait, the **agent** runs `loomix parallel --wait-sessions --observ
 | `continue-isolated` | Proceed only with independent, authorized work. Keep required test results pending. |
 | Integration `hold`, `reintegrate` or `recheck` | Defer conflicting effects, rebuild against the changed destination or perform the native final checks, respectively. Every response has `admission: false`. |
 
+## Shared task registry
+
+For parallel features, open a relay for each managed task in its own linked worktree. The existing private Git relay journals form the shared registry. `loomix coordinate` lists enrolled active tasks, planned paths, component IDs, contract IDs and overlaps. A package may include an optional `contracts` list of stable IDs alongside `paths` and `components`. Use the same ID for a shared API, data contract, token or other interface. Different IDs cannot reveal a semantic conflict. Review dependencies and undeclared effects yourself.
+
+W1 serializes shared plan approvals and rejects overlap with an already approved task. A local plan enrolled later is checked at enrollment. Split ownership or agree on a single owner for shared work before approval. Keep unregistered tasks and separate clones in the host coordination process. Loomix cannot discover their planned changes from relay journals.
+
+For completed features, archive their relay tasks after the required work is finished. In the integration worktree run `loomix coordinate --target ABSOLUTE_PATH --include T1 --include T2`. This proposes the supplied order and reports declared overlaps. The report names task and package owners. The current worktree's relay owner is proposed for integration when available. Use `--integration-owner ACTOR` to name the agreed owner explicitly. Confirm that person's authority through the project's normal process. Verify source revisions, resolve conflicts with the owners and recheck the target using `--base TOKEN` from the earlier result. Preserve unrelated changes and use the project's authorized Git integration process.
+
+After combining the features, run the normal `plan`, `qualify`, independent reviews, `seal` and `verify` on the combined tree. Run `coordinate --target ABSOLUTE_PATH --include T1 --include T2 --verify-combined` to check that tree's native seal. The seal check does not establish source inclusion. Verify each source revision and its inclusion separately. The report never authorizes a merge or deployment. A changed candidate requires fresh evidence.
+
 ## GitHub workflow
 
 Use an isolated branch or worktree per writer. Reserve shared files for one integration owner. A PR should state decision and scope, issue IDs, affected variants, before and after evidence, failure and recovery, changed contracts, checks and exclusions, migration and rollback. Keep private captures and local receipts out of comments. After merge or rebase verify the actual combined candidate. A review of a previous diff cannot approve new code.

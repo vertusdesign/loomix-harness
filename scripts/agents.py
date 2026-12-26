@@ -50,7 +50,7 @@ FILES.update(
     for stem in (
         "adapter agents benchmark bridges dashboard design flow gate journal loom models orca profiles "
         "relay tokens workspace yamleer intake presence prose routing preflight timing receipts "
-        "design_system localization study loomix model_policy spend harness escort parallel"
+        "design_system localization study loomix model_policy spend harness escort parallel coordination"
     ).split()
 )
 FILES.update(

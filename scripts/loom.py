@@ -33,8 +33,9 @@ CORE = (
     "verify release report checkpoint handoff design preflight timings"
 ).split() + ACTIONS
 ATTENTION = ("intake", "presence", "prose", "localization", "study")
-LOCAL = (*ATTENTION, "route", "system", "parallel")
+LOCAL = (*ATTENTION, "route", "system", "parallel", "coordinate")
 MODULES = {
+    "coordinate": "coordination",
     "parallel": "parallel",
     "setup": "harness",
     "models": "harness",
@@ -297,7 +298,7 @@ def main():
         need(__debug__, "Do not run with optimization")
         if (
             (a.command == "design" and not a.record)
-            or a.command in ("setup", "models")
+            or a.command in ("setup", "models", "coordinate")
             or a.command in LOCAL
             or a.command
             in ("inspect", "init", "plan", "doctor", "audit", "agents", "host", "benchmark")
@@ -309,8 +310,20 @@ def main():
             import relay
 
             resolved = a.root.resolve(strict=True)
-            with lease(resolved), relay.guard(resolved, a):
-                result = execute(a)
+            from contextlib import nullcontext
+            with lease(resolved):
+                shared_plan = a.command == "relay" and a.action == "open"
+                if a.command == "w1":
+                    import flow
+                    from workspace import read
+                    shared_plan = "relay" in read(resolved, flow.TASK)
+                if shared_plan:
+                    from coordination import planning_guard
+                    coordination_guard = planning_guard(resolved)
+                else:
+                    coordination_guard = nullcontext()
+                with coordination_guard, relay.guard(resolved, a):
+                    result = execute(a)
         if (a.command in ("plan", "status") or
                 (a.command == "route" and set(getattr(a, "intent", ())) &
                  {"change", "feature", "debug", "ui", "team", "release", "resume", "switch", "onboard"})):
@@ -339,7 +352,7 @@ def main():
         RecursionError,
     ) as err:
         text = str(err) if type(err) is ValueError else "Check root, files, schema and evidence"
-        if a.command in LOCAL and a.command != "system":
+        if (a.command in LOCAL and a.command != "system") or a.command == "coordinate":
             text = "Check local files, format, size and required parameters."
         if a.command == "route":
             text = (

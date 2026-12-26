@@ -282,10 +282,10 @@ def workplan(t, ids, protected):
     paths, components, workers = set(), set(), set()
     for job in t["packages"]:
         need(
-            set(job) == {"worker", "paths", "components"}
+            set(job) in ({"worker", "paths", "components"}, {"worker", "paths", "components", "contracts"})
             and type(job["paths"]) is list
             and job["paths"]
-            and type(job["components"]) is list,
+            and type(job["components"]) is list and type(job.get("contracts", [])) is list,
             "Incomplete package",
         )
         workers.add(identifier(job["worker"]).casefold())
@@ -306,6 +306,8 @@ def workplan(t, ids, protected):
         for key in job["components"]:
             need(identifier(key).casefold() not in components, "Overlapping component ownership")
             components.add(key.casefold())
+        contracts = [identifier(key).casefold() for key in job.get("contracts", [])]
+        need(len(contracts) == len(set(contracts)), "Duplicate contract IDs")
     if t["mode"] == "MICRO":
         need(
             len(t["packages"]) == len(paths) == 1
@@ -570,6 +572,12 @@ def command(root, a):
             if "mode" in b:
                 need(MODES.index(t["mode"]) >= MODES.index(b["mode"]), "Do not lower mode")
             if b.get("E1") == e:
+                if "relay" in t:
+                    import relay
+                    if relay.local(root, t)["task"] != t:
+                        for key in ("W1", "behavior"):
+                            b.pop(key, None)
+                        note(root, b, cmd)
                 return {"E1": e}
             need(
                 set(b.get("policies", []))
@@ -599,8 +607,11 @@ def command(root, a):
             workplan(t, ids, protected)
             if "relay" in t:
                 import relay
+                from coordination import conflicts
 
                 relay.check_plan(root, t)
+                need(not any(hit["approved"] for hit in conflicts(root, t)),
+                     "Shared scope overlaps an approved task. Coordinate ownership before W1")
             if not b.get("started"):
                 need(scope(files) == b["baseline"], "Reconcile early changes before first W1")
             b["started"] = True

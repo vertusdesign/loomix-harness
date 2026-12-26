@@ -1,5 +1,7 @@
 # Loomix Harness 4.1 · Development preview
 
+For parallel features, [coordinate shared plans and verify the combined candidate](references/teams.md#shared-task-registry) across linked Git worktrees.
+
 **Keep everyday work simple. Bring in a second opinion when the decision warrants it.**
 
 [Download the 4.0 guide](https://github.com/vertusdesign/loomix-harness/releases/download/v4.0.0/GUIDE.html) · [Get version 4.0](https://github.com/vertusdesign/loomix-harness/releases/tag/v4.0.0) · [Changes](CHANGELOG.md) · [Upgrade from Loom Lite](#upgrade-an-adapted-project)

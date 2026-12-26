@@ -2,6 +2,8 @@
 
 ## 4.1.0-dev · Unreleased
 
+- Add a shared task registry view, scope conflict checks at W1 and relay enrollment, and an integration plan with combined-candidate verification. See [shared task coordination](references/teams.md#shared-task-registry).
+
 - [Coordinate parallel work](references/teams.md#parallel-work) across linked worktrees. The agent distinguishes a live session from a check that outlived it and resumes independent work when the user's condition is met.
 - Show active Loomix checks in relevant CLI views. Compare a target branch and commit before integration. Activity never grants approval or changes the candidate or its evidence.
 

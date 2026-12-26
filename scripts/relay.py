@@ -117,6 +117,8 @@ def load(root, task):
 
 
 def write(root, state, event, reason=None, member=None):
+    from coordination import invalidate_stale
+    invalidate_stale(state["task"], state["book"])
     state["revision"] += 1
     state["events"].append(
         dict(
@@ -504,6 +506,12 @@ def command(root, a):
         )
         b = flow.book(root, current)
         before = digest(b)
+        from coordination import invalidate_stale
+        invalidate_stale(current, b)
+        if b.get("W1"):
+            from coordination import conflicts
+            need(not any(hit["approved"] for hit in conflicts(root, current)),
+                 "Existing plan overlaps an approved shared task. Coordinate before opening relay")
         token = secrets.token_hex(16)
         t = dict(current, relay=token)
         b.update(tree=tree, relay=token, visit=token)
