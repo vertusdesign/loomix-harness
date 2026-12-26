@@ -126,6 +126,14 @@ class Queue:
         require(len({r["owner"] for r in rows}) == len(rows), "Duplicate integration entry")
         return rows
 
+    @staticmethod
+    def save(path, rows):
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+            stream.write(json.dumps(rows).encode())
+            stream.flush()
+            os.fsync(stream.fileno())
+        Path(stream.name).replace(path)
+
     def update(self, action="status", include=(), expected=None):
         require(action in ("status", "reserve", "cancel", "check"), "Invalid queue operation")
         require(not include or action == "reserve", "List source commits when reserving")
@@ -135,6 +143,9 @@ class Queue:
             now = int(time.time())
             prior = self.read(path)
             rows = [r for r in prior if r["expires"] > now and r["base"] == base]
+            # Even a rejected check must fence an observed base change or expiry.
+            if rows != prior:
+                self.save(path, rows)
             mine = next((r for r in rows if r["owner"] == self.owner), None)
             if action == "cancel":
                 rows = [r for r in rows if r["owner"] != self.owner]
@@ -159,12 +170,8 @@ class Queue:
                     rows.append(mine)
                 mine["expires"] = now + TTL
                 require((head, base) == self.revisions(), "Git changed during reservation")
-            if action != "status" or rows != prior:
-                with tempfile.NamedTemporaryFile(dir=self.folder, delete=False) as stream:
-                    stream.write(json.dumps(rows).encode())
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                Path(stream.name).replace(path)
+            if action != "status":
+                self.save(path, rows)
             return dict(head=head, base=base, pending=len(rows), ticket=mine["ticket"] if mine else None, retired=len(prior) -
                         sum(r in rows for r in prior), position=rows.index(mine) + 1 if mine else None,
                         ready=bool(mine and mine == rows[0] and mine["head"] == head),

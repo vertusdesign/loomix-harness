@@ -117,9 +117,10 @@ class Integration(test_preflight.Fixture):
         for call in (lambda: self.a.check(pair), self.a.reserve):
             with self.assertRaises(ValueError):
                 call()
-        self.assertEqual(self.a.update()["retired"], 1)
         self.git("update-ref", "refs/heads/main", pair[1])
         self.assertFalse(self.a.update()["ready"])
+        with self.assertRaises(ValueError):
+            self.a.check(pair)
 
     def test_cancelled_run_cannot_be_sealed_after_new_reservation(self):
         with patch.object(Path, "home", return_value=self.base):
@@ -141,6 +142,8 @@ class Integration(test_preflight.Fixture):
         with patch("lanes.time.time", return_value=lanes.time.time() + lanes.TTL + 1):
             with self.assertRaises(ValueError):
                 self.a.check(pair)
+        with self.assertRaises(ValueError):
+            self.a.check(pair)
         self.source.write_bytes(b"state=3")
         with self.assertRaises(ValueError):
             self.a.reserve()
