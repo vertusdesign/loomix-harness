@@ -72,7 +72,8 @@ class Project(test_preflight.Fixture):
             self.assertEqual(preview["tier"], expected, preview)
         with patch.object(gate, "invoke", wraps=gate.invoke) as calls:
             receipt = self.cli("qualify", "--trust", key)
-            self.assertEqual(sorted(c.args[0]["id"] for c in calls.call_args_list), preview["fresh"])
+            self.assertEqual(sorted(c.args[0]["id"] for c in calls.call_args_list),
+                             sorted(preview["fresh"] + preview["prerequisites"]))
         self.assertEqual(set(receipt["checks"]), {c["id"] for c in self.cfg["checks"]})
         self.cli("seal", fail=True)
         self.cli("review", "--candidate", key, "--reviewer", "final-peer",

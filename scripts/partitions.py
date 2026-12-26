@@ -247,9 +247,12 @@ class Plan:
                 self.sources[name] = "resumed" if exact else "inherited"
 
     def describe(self):
-        return dict(candidate=self.p["candidate"], tier=self.tier, reason=self.reason,
+        early = set(self.cfg.get("preflight", {}).get("always", []))
+        final = set(self.p["checks"]) | set(self.p["models"])
+        probes = set(self.cfg.get("admission", {}).get("probes", []))
+        return dict(prerequisites=sorted((early - final) | probes), candidate=self.p["candidate"], tier=self.tier, reason=self.reason,
                     target_seconds=BUDGETS[self.tier],
-                    fresh=sorted((set(self.p["checks"]) | set(self.p["models"])) - self.sources.keys()),
+                    fresh=sorted(final - self.sources.keys()),
                     inherited=sorted(n for n in self.sources if self.sources[n] == "inherited"),
                     resumed=sorted(n for n in self.sources if self.sources[n] == "resumed"),
                     admission=False)

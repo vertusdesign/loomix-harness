@@ -112,6 +112,25 @@ class Readiness(test_preflight.Fixture):
         self.cli("seal", fail=True)
         self.assertEqual(self.cli("qualify", "--trust", self.key())["status"], "qualified")
 
+    def test_drift_during_readiness_stops_before_running_unreviewed_code(self):
+        self.cfg["admission"]["heavy"] = ["save"]
+        self.store()
+        freeze(self.cli, self.cli("plan"))
+        invoke = gate.invoke
+
+        def drift(c, *args, **kwargs):
+            result = invoke(c, *args, **kwargs)
+            if c["id"] == "lint":
+                self.source.write_bytes(b"state=2")
+            return result
+
+        with patch.object(gate, "invoke", side_effect=drift) as launch:
+            err = self.cli("qualify", "--trust", self.key(), fail=True)
+            self.assertIn("changed during readiness", err)
+            self.assertEqual([c.args[0]["id"] for c in launch.call_args_list], ["lint"])
+        self.source.write_bytes(b"state=1")
+        self.cli("seal", fail=True)
+
     def test_unknown_requirements_or_gui_ids_do_not_guess(self):
         for change in [dict(required=["../app.py"]), dict(probes=["save"]), dict(tools=["node -v"])]:
             self.cfg["admission"] = change

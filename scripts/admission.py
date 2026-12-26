@@ -184,10 +184,12 @@ def readiness(root, p, cfg, attempt=None):
     capacity = resources.ready(root, cfg)
     need(capacity["available_workers"] > 0, "No available worker capacity")
     adapters = {c["id"]: c for c in cfg.get("preflight", {}).get("adapters", [])}
-    for name in spec.get("probes", []):
+    probes = list(dict.fromkeys([*spec.get("probes", []),
+                                *(n for n in cfg.get("preflight", {}).get("always", []) if n in adapters)]))
+    for name in probes:
         with slots(root, p, cfg, [name]), (attempt.stage("adapter/" + name) if attempt else nullcontext()):
             gate.counts(gate.invoke(adapters[name], root, {"id": name}), name)
-    return dict(status="ready", capacity=capacity, probes=spec.get("probes", []), admission=False)
+    return dict(status="ready", capacity=capacity, probes=probes, admission=False)
 
 
 def command(root, a):

@@ -129,6 +129,7 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket,
     attempt = Attempt(root, p, cfg, action, reason, record["run"])
     spec = cfg.get("preflight", {})
     diagnostics = parts = None
+    probed = set()
     try:
         with attempt.stage("composition"):
             if qualify:
@@ -137,7 +138,13 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket,
             if selected is None and stamp:
                 need(precheck.frozen(root, p, cfg) == stamp, "Stale review")
             if selected is None and (precheck.roles(p, cfg) or "resources" in cfg):
-                precheck.readiness(root, p, cfg, attempt)
+                if ticket:
+                    need(plan(root, p["level"])[0] == p, "Project changed while queued")
+                probed.update(precheck.readiness(root, p, cfg, attempt)["probes"])
+                if probed:
+                    need(plan(root, p["level"])[0] == p, "Project changed during readiness")
+                    if stamp:
+                        need(precheck.frozen(root, p, cfg) == stamp, "Stale review")
             if "admission" in cfg:
                 import partitions
                 if files is None:
@@ -159,7 +166,6 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket,
         models = {c["id"]: c for c in cfg["models"]}
         early = {c["id"]: c for c in spec.get("adapters", [])}
         if selected is None:
-            probed = set(cfg.get("admission", {}).get("probes", []))
             order = deque(n for n in dict.fromkeys([*always, *checks, *models]) if n not in probed)
         else:
             names = dict.fromkeys([*always, *early, *checks, *models])
