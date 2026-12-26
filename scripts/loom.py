@@ -42,6 +42,7 @@ MODULES = {
     "performance": "performance",
     "impact": "impact",
     "coordinate": "coordination",
+    "admit": "admission",
     "delivery": "delivery",
     "parallel": "parallel",
     "setup": "harness",

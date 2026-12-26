@@ -1,5 +1,7 @@
 # Compare models on identical tasks
 
+The historical benchmark uses `qualify` as a stage label. Keep its fixed comparison protocol separate from live execution. For real projects follow `status` and [admission](admission.md), including required early reviews before qualification.
+
 `loomix benchmark` works without `init`. Use an empty directory for JSON files and a verified [Loomix Harness](../README.md) installation. Export and comparison are local. Only `run --allow-external` launches the specified program.
 
 **Upgrading from 3.3 or earlier?** The English prompts in 3.4 change both suite fingerprints. Exercise IDs and scoring rules are unchanged. Export the suite again and collect fresh answers. Keep historical files intact and score them with the matching earlier version. Never replace a fingerprint to mix results.

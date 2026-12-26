@@ -351,8 +351,12 @@ def launch(root, home, project, task, state, a, policy, row, decision, previous,
     need(a.role != "worker" and a.session not in state.get("dispatches", {}),
          "No nested delegation")
     need(task["mode"] != "MICRO" or a.role == "product", "Check the task mode")
-    if a.role in ("technical", "product"):
-        # Avoid invalidating a reviewer prematurely. Assign a new reviewer only on a qualified run.
+    if a.role in ("technical", "product") and a.part == "pre-review":
+        import admission
+        plan, cfg = ws.plan(root, a.level)
+        revision = admission.revision(root, plan, cfg, a.role)
+    elif a.role in ("technical", "product"):
+        # Ordinary reviewer launches must still bind to a real qualification run.
         plan = ws.plan(root, a.level)[0]
         item = ws.read(root, ws.CACHE + plan["candidate"] + ".json")
         need(item["status"] in ("qualified", "reviewing") and a.role not in item.get("reviews", {}),
@@ -499,7 +503,11 @@ def command(root, a):
             need(status == "current" and not state["book"].get("pause"), "Check current session")
             receipt = state["dispatches"][a.session]
             need(not receipt.get("finished"), "This specialist already finished")
-            if member["role"] in ("product", "technical"):
+            if member["role"] in ("product", "technical") and receipt["packet"]["part"] == "pre-review":
+                import admission
+                plan, cfg = ws.plan(root, receipt["packet"]["level"])
+                revision = admission.revision(root, plan, cfg, member["role"])
+            elif member["role"] in ("product", "technical"):
                 plan = ws.plan(root, receipt["packet"]["level"])[0]
                 current = ws.read(root, ws.CACHE + plan["candidate"] + ".json")
                 need(current["status"] in ("qualified", "reviewing"), "Review is no longer open")

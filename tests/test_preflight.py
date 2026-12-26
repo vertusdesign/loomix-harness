@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_flow
+from freeze_fixture import freeze, reopen
 import gate
 import receipts
 import workspace as ws
@@ -235,9 +236,27 @@ class Reports(Fixture):
         self.file.write_bytes(b'{"ok":true}')
         self.local = self.root / receipts.DEST
 
-    def transfer(self, fail=False):
-        return self.cli("qualify", "--trust", self.key(), "--reports-from", str(self.peer),
-                        fail=fail)
+    def transfer(self, fail=False, source=None):
+        # A rejected transfer must reach receipt validation, even after a failed attempt.
+        with patch.object(receipts, "prepare", wraps=receipts.prepare) as prepare:
+            result = self.cli("qualify", "--trust", self.key(),
+                              "--reports-from", str(source or self.peer), fail=fail)
+            prepare.assert_called_once()
+            return result
+
+    def test_native_challenge_does_not_survive_reopening(self):
+        self.cfg["reports"]["freeze"] = "gate.json"
+        self.store()
+        self.git(self.root, "commit", "-am", "bind native receipts")
+        self.git(self.peer, "checkout", "--detach", receipts.git(self.root, "rev-parse", "HEAD"))
+        freeze(self.cli, self.cli("plan"))
+        ticket = self.cli("admit", "ready", "--trust", self.key())["freeze"]
+        self.file.write_text(json.dumps({"loomix_freeze": ticket}))
+        self.transfer()
+        self.local.rename(self.local.with_name("previous"))
+        reopen(self.cli, "A report was incomplete and needs new observations.")
+        freeze(self.cli, self.cli("plan"))
+        self.assertIn("Regenerate", self.transfer(fail=True))
 
     def test_two_pass_first_transfer_and_changed_report(self):
         self.source.write_bytes(b"state=0")
@@ -257,10 +276,12 @@ class Reports(Fixture):
         self.git(self.root, "commit", "-am", "presentation")
         self.git(self.peer, "checkout", "--detach", receipts.git(self.root, "rev-parse", "HEAD"))
         self.file.write_bytes(b'{"ok":true,"pass":"B"}')
+        freeze(self.cli, self.cli("plan"))
         self.assertEqual(self.transfer()["status"], "qualified")
 
     def test_stage_exact_set_and_recheck_on_verify(self):
         self.file.with_name("private.txt").write_bytes(b"unrelated")
+        freeze(self.cli, self.cli("plan"))
         self.transfer()
         self.assertEqual([p.name for p in self.local.iterdir()], ["gate.json"])
         self.cli("seal")
@@ -268,18 +289,23 @@ class Reports(Fixture):
         staged = self.local / "gate.json"
         staged.write_bytes(b'{"ok":false}')
         self.cli("verify", fail=True)
-        self.transfer(fail=True)
+        reopen(self.cli, "Recheck native receipts after the staged report changed.")
+        freeze(self.cli, self.cli("plan"))
+        self.assertIn("empty destination", self.transfer(fail=True))
         self.assertEqual(staged.read_bytes(), b'{"ok":false}')
         staged.unlink()
-        self.cli("qualify", "--trust", self.key(), fail=True)
+        error = self.cli("qualify", "--trust", self.key(), fail=True)
+        self.assertIn("exact local native report set", error)
 
     def test_copied_link_is_rejected(self):
         duplicate = self.base / "duplicate"
         shutil.copytree(self.peer, duplicate)
-        self.cli("qualify", "--trust", self.key(), "--reports-from", str(duplicate), fail=True)
+        freeze(self.cli, self.cli("plan"))
+        self.transfer(fail=True, source=duplicate)
         self.assertFalse(self.local.exists())
 
     def test_invalid_dirty_ambiguous_linked_and_wrong_head(self):
+        freeze(self.cli, self.cli("plan"))
         for body in [b"[]", b'{"x":1,"x":2}', b'{"x":NaN}', b'{"x":']:
             self.file.write_bytes(body)
             self.transfer(fail=True)

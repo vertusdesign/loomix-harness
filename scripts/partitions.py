@@ -1,0 +1,300 @@
+"""Content-bound final check units. A stored unit never grants admission."""
+
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import platform
+import re
+import sys
+
+import admission
+from delivery import BUDGETS
+import flow
+import lanes
+from preflight import isolated_check, strings
+import workspace as ws
+from workspace import digest, need
+
+LOCAL = ws.CACHE + "units.json"
+FRESH = {"recovery", "mutation", "isolation", "faults", "boundaries", "package",
+         "security", "native", "payments", "delivery", "destructive", "migration"}
+SENSITIVE = re.compile(
+    r"(^|[._/\\-])(agents|claude|polic(y|ies)|contracts?|requirements?|specs?|locks?|"
+    r"migrations?|recovery|access|auth|security|secrets?|schema|tests?|checks?|adapters?|"
+    r"deployment|packag(e|ing)|workflows?|dependencies|permissions?|fixtures?)([._/\\-]|$)", re.I)
+
+
+def names(items, choices):
+    return strings(items) and len(set(items)) == len(items) and set(items) <= set(choices)
+
+
+def validate(cfg, files):
+    spec = cfg["admission"]
+    need(type(spec) is dict and set(spec) <= {"environment", "areas", "units", "tools", "probes", "required", "heavy"},
+         "Invalid admission policy")
+    inputs = {n for n in files if not n.startswith(".loom/")}
+    early = cfg.get("preflight", {})
+    need(names(spec.get("required", []), inputs)
+         and names(spec.get("probes", []), [c["id"] for c in early.get("adapters", [])])
+         and strings(spec.get("tools", [])) and all(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._+-]{0,80}", n)
+             and not n.lower().endswith((".cmd", ".bat")) for n in spec.get("tools", [])),
+         "Declare exact required inputs, tools and readiness adapters")
+    need(names(spec.get("heavy", []), [c["id"] for c in cfg["checks"]])
+         and not set(spec.get("heavy", [])) & set(early.get("always", [])),
+         "Heavy final adapters must be distinct from early always checks")
+    if not set(spec) & {"areas", "units", "environment"}:
+        return
+    areas, units = spec.get("areas"), spec.get("units")
+    need(type(areas) is dict and areas and type(units) is dict and units
+         and flow.string(spec.get("environment")) and len(spec["environment"]) <= 128,
+         "Pin a reviewed runtime and nonempty area and unit maps")
+    for name, area in areas.items():
+        need(re.fullmatch("[a-z0-9_-]{1,64}", name) and type(area) is dict
+             and set(area) == {"tier", "files", "depends"} and area["tier"] in BUDGETS
+             and names(area["files"], inputs) and area["files"] and names(area["depends"], areas),
+             "Check admission area, tier and exact files")
+    checks = {c["id"]: c for c in cfg["checks"]}
+    blocked = set(early.get("always", [])) | set(cfg.get("resources", {}).get("gui", []))
+    blocked.add(cfg.get("reports", {}).get("check"))
+    for name, unit in units.items():
+        need(name in checks and name not in blocked and type(unit) is dict
+             and not FRESH.intersection(checks[name]["covers"])
+             and set(unit) == {"areas", "inputs"} and names(unit["areas"], areas) and unit["areas"]
+             and names(unit["inputs"], inputs), "Keep protected checks fresh. Declare exact unit dependencies")
+        argv = checks[name]["argv"]
+        need(argv == ["{python}", "-I", "-B", "-S", argv[-1]] and argv[-1] in unit["inputs"]
+             and argv[-1].endswith(".py") and not argv[-1].startswith("-") and "{loom}" not in argv[-1],
+             "Use a reviewed, isolated Python check with its own declared script")
+
+
+def closure(areas, keys):
+    seen, todo = set(), list(keys)
+    while todo:
+        key = todo.pop()
+        if key not in seen:
+            seen.add(key)
+            todo.extend(areas[key]["depends"])
+    return seen
+
+
+def runtime():
+    exe = Path(sys.executable).resolve()
+    return [sys.version, sys.platform, platform.machine(), platform.release(), str(exe), ws.checksum(exe)]
+
+
+def load(root, name):
+    path = ws.safe(root, name)
+    if path.is_file() and path.stat().st_size <= 32 * 1024**2:
+        try:
+            data = ws.read(root, name)
+            body = data["body"]
+            if (data["digest"] == digest(body) and type(body["files"]) is dict
+                    and type(body["proofs"]) is dict and body["policy"]):
+                return body
+        except (ValueError, TypeError, KeyError, RecursionError):
+            pass
+    return {}
+
+
+def save(root, name, body):
+    ws.save(root, name, dict(body=body, digest=digest(body)))
+
+
+def shared(root, cfg):
+    queue = lanes.Queue(root, cfg["delivery"])
+    return queue, "units-" + queue.key + ".json"
+
+
+def baseline(root, cfg):
+    if ws.safe(root, LOCAL).exists():
+        data = load(root, LOCAL)
+        return data if data.get("checkout") == ws.checkout(root) else {}
+    if "delivery" in cfg:
+        queue, name = shared(root, cfg)
+        with lanes.lock(queue.folder, queue.key):
+            data = load(queue.folder, name)
+            if data and data.get("seal"):
+                return data
+    return {}
+
+
+def publish(root, p, cfg, obj):
+    if not cfg["admission"].get("units"):
+        return
+    body = load(root, LOCAL)
+    if body.get("run") != obj["record"]["run"] or body.get("proofs") != obj["record"]["execution"]["proofs"]:
+        return  # Damaged or discarded optimization state cannot be propagated.
+    body["seal"] = obj["seal"]
+    save(root, LOCAL, body)
+    if "delivery" in cfg:
+        queue, name = shared(root, cfg)
+        with lanes.lock(queue.folder, queue.key):
+            save(queue.folder, name, body)
+
+
+def shape(root, path, tier):
+    if tier not in ("editorial", "visual"):
+        return None
+    target = ws.safe(root, path)
+    if target.stat().st_size > 1024 * 1024:
+        return None
+    try:
+        if tier == "editorial" and path.lower().endswith((".md", ".txt", ".rst")):
+            text = target.read_text(encoding="utf8")
+            if not any(mark in text for mark in ("```", "~~~", "<script", ".. code", "``")):
+                return "prose"
+        if tier == "visual" and path.endswith(".json"):
+            data = ws.read(root, path)
+            if type(data) is dict and data and all(
+                    re.fullmatch(r"(font|color|spacing|size|radius|palette)([._-][a-z0-9_-]+)?", k, re.I)
+                    and (type(v) in (int, float) or type(v) is str and
+                         re.fullmatch(r"[a-zA-Z0-9# .,_%-]{1,80}", v)) for k, v in data.items()):
+                return digest({k: type(v).__name__ for k, v in data.items()})
+    except (ValueError, RecursionError):
+        pass
+    return None
+
+
+class Plan:
+    def __init__(self, root, p, cfg, files, stamp, reason="auto"):
+        self.root, self.p, self.cfg, self.files = root, p, cfg, files
+        spec = cfg.get("admission", {})
+        self.areas, self.units = spec.get("areas", {}), spec.get("units", {})
+        self.inputs, self.keys, self.proofs = {}, {}, {}
+        self.sources = {}
+        self.tier, self.reason = "critical", "no-units"
+        if not self.units:
+            return
+        old = baseline(root, cfg)
+        task = ws.read(root, flow.TASK) if "task" in p else {}
+        required = set(spec.get("required", [])) | set(cfg.get("preflight", {}).get("required", []))
+        contract = {r["source"] for r in task.get("requirements", [])}
+        protected = required | set(cfg["artifacts"])
+        protected.update(c["argv"][-1] for c in cfg["checks"] + cfg["models"]
+                         + cfg.get("preflight", {}).get("adapters", []))
+        self.scope = {k: v for k, v in files.items() if k != flow.TASK}
+        domain = (lanes.digest(lanes.Queue(root, cfg["delivery"]).folder) if "delivery" in cfg
+                  else ws.checkout(root))
+        self.policy = digest([cfg, p["level"], p["obligations"], runtime(), files[ws.LOCK], domain,
+                              {k: files[k] for k in protected if k in files},
+                              sorted(self.scope)])
+        protected.update(contract)
+        protected.update(old.get("contract", []))
+        self.shapes = {}
+        owners = {}
+        for key, area in self.areas.items():
+            for path in area["files"]:
+                owners.setdefault(path, set()).add(key)
+                self.shapes[path] = shape(root, path, area["tier"])
+        deps = {}
+        for name, unit in self.units.items():
+            keys = set(unit["areas"])
+            for path in unit["inputs"]:
+                keys.update(owners.get(path, []))
+            deps[name] = closure(self.areas, keys)
+            inputs = set(unit["inputs"]) | {path for key in deps[name] for path in self.areas[key]["files"]}
+            self.inputs[name] = sorted(inputs)
+            self.keys[name] = digest([self.policy, name, {k: files[k] for k in inputs}])
+        previous = old.get("files", {})
+        changed = {k for k, val in self.scope.items() if previous.get(k) != val}
+        self.body = dict(candidate=p["candidate"], freeze=digest(stamp), policy=self.policy,
+                         checkout=ws.checkout(root), contract=sorted(contract),
+                         files=self.scope, shapes=self.shapes, proofs=self.proofs)
+        exact = old.get("candidate") == p["candidate"] and old.get("freeze") == digest(stamp)
+        from escalation import assess
+        risk = assess(task=task, changed=changed)["risk"]
+        affected = {key for path in changed for key in owners.get(path, [])}
+        tiers = [self.areas[k]["tier"] for k in affected]
+        self.reason = "fresh"
+        if p["level"] == "release" or task.get("two_pass"):
+            self.reason = "mandatory-full"
+            return
+        if reason == "environment" or (not exact and stamp.get("cause") in ("environment", "evidence")):
+            self.reason = "reset"
+            return
+        if old.get("policy") != self.policy or self.scope.keys() != previous.keys():
+            self.reason = "baseline-or-policy"
+            return
+        if exact and not old.get("seal"):
+            self.reason = "resume"
+        elif (risk == "critical" or "critical" in tiers or changed & protected
+              or not changed <= owners.keys() or any(SENSITIVE.search(n) or n.startswith(".loom/")
+              or self.scope[n][1] != previous[n][1] for n in changed)
+              or any(not any(k in d for d in deps.values()) for k in affected)):
+            self.reason = "protected-or-unknown"
+            return
+        elif any(self.areas[k]["tier"] in ("visual", "editorial") and
+                 (not self.shapes[n] or self.shapes[n] != old["shapes"].get(n))
+                 for n in changed for k in owners[n]):
+            self.reason = "unproven-presentation"
+            return
+        else:
+            self.tier = max(tiers or ["integration"], key=list(BUDGETS).index)
+            if len(affected) > 1 or risk != "routine":
+                self.tier = "integration"
+            self.reason = "mapped" if changed else "same-inputs"
+        forced = set(p.get("task", {}).get("requirements", {}).values())
+        for name, key in self.keys.items():
+            proof = old["proofs"].get(name)
+            if (name not in forced and type(proof) is dict and proof.get("key") == key
+                    and type(proof.get("passed")) is int and proof["passed"] > 0
+                    and re.fullmatch("[a-f0-9]{32}", str(proof.get("run", "")))):
+                self.proofs[name] = proof
+                self.sources[name] = "resumed" if exact else "inherited"
+
+    def describe(self):
+        return dict(candidate=self.p["candidate"], tier=self.tier, reason=self.reason,
+                    target_seconds=BUDGETS[self.tier],
+                    fresh=sorted((set(self.p["checks"]) | set(self.p["models"])) - self.sources.keys()),
+                    inherited=sorted(n for n in self.sources if self.sources[n] == "inherited"),
+                    resumed=sorted(n for n in self.sources if self.sources[n] == "resumed"),
+                    admission=False)
+
+    def begin(self, record):
+        record["execution"] = dict(self.describe(), proofs=self.proofs)
+        if self.units:
+            self.body["run"] = record["run"]
+            save(self.root, LOCAL, self.body)
+
+    def batch(self, names, checks, record, attempt):
+        jobs = []
+        for name in names:
+            if name in self.sources:
+                record["checks"][name] = dict(passed=self.proofs[name]["passed"], failed=0, skipped=0)
+            else:
+                jobs.append(name)
+        while jobs:
+            with admission.slots(self.root, self.p, self.cfg, jobs) as grant:
+                group = jobs[:grant["workers"]]
+                del jobs[:len(group)]
+                stages = {n: {} for n in group}
+                with ThreadPoolExecutor(max_workers=len(group)) as pool:
+                    pending = {n: pool.submit(isolated_check, self.root, checks[n],
+                               self.inputs[n], self.files, stages[n]) for n in group}
+                attempt.row["stages"].extend(stages.values())
+                attempt.flush()
+                for n, job in pending.items():
+                    if not job.exception():
+                        result = record["checks"][n] = job.result()
+                        self.proofs[n] = dict(key=self.keys[n], passed=result["passed"], run=record["run"])
+                save(self.root, LOCAL, self.body)
+                for job in pending.values():
+                    job.result()
+
+    def complete(self, record):
+        need(set(self.proofs) == set(self.units), "Missing isolated checks")
+        record["execution"]["digest"] = digest([record["run"], record["freeze"], self.proofs])
+
+
+def verify(root, p, cfg, record):
+    if not cfg["admission"].get("units"):
+        return
+    data = record["execution"]
+    proofs = data["proofs"]
+    need(set(proofs) == set(cfg["admission"]["units"])
+         and data["digest"] == digest([record["run"], record["freeze"], proofs])
+         and all(proof["passed"] == record["checks"][n]["passed"] for n, proof in proofs.items()),
+         "Check unit receipts")
+    files = {}
+    need(ws.plan(root, p["level"], snapshot=files)[0] == p, "Project drift")
+    plan = Plan(root, p, cfg, files, {})
+    need(all(plan.keys[n] == proof["key"] for n, proof in proofs.items()), "Unit environment drift")

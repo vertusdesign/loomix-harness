@@ -161,7 +161,10 @@ def command(root, p, cfg, a, files):
         if final in selected and final not in spec["always"]:
             deferred.add(final)
             selected = (selected - deferred) | {m["id"] for m in cfg["models"]}
-    need(selected and selected <= all_ids, "Incomplete preflight selection")
+    # Never let a broad diagnostic fallback start an explicitly final-only native suite.
+    deferred.update(selected.intersection(cfg.get("admission", {}).get("heavy", [])))
+    selected -= deferred
+    need(selected and selected <= all_ids, "No eligible diagnostics. Configure a cheap readiness adapter")
     import time
     summary = dict(candidate=p["candidate"], selection=reason, selected=sorted(selected),
                    deferred=sorted(deferred), **budget,
@@ -221,7 +224,8 @@ def isolated_check(root, check, inputs, files, stage):
 class Diagnostics:
     """Only selected early scripts can enter here. The owner alone writes local state."""
 
-    def __init__(self, root, spec, files, mapped, attempt):
+    def __init__(self, root, spec, files, mapped, attempt, p, cfg):
+        self.plan, self.config = p, cfg
         self.root, self.spec, self.files, self.attempt = root, spec, files, attempt
         self.inputs = spec["isolated"]
         self.workers = spec.get("workers", 1)
@@ -253,8 +257,6 @@ class Diagnostics:
         return digest([self.stamp, name, {n: self.files[n] for n in inputs}])
 
     def batch(self, names, early, checks):
-        from concurrent.futures import ThreadPoolExecutor
-
         jobs = []
         for name in names:
             if self.reuse:
@@ -266,9 +268,15 @@ class Diagnostics:
                     self.reused.append(name)
                     continue
             jobs.append((name, {}))
-        if not jobs:
-            return
-        with ThreadPoolExecutor(max_workers=self.workers) as pool:
+        from admission import slots
+        while jobs:
+            with slots(self.root, self.plan, self.config, [name for name, _ in jobs]) as grant:
+                self.execute(jobs[:grant["workers"]], early, checks)
+                del jobs[:grant["workers"]]
+
+    def execute(self, jobs, early, checks):
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
             pending = {name: pool.submit(isolated_check, self.root, early[name],
                                          self.inputs[name], self.files, stage)
                        for name, stage in jobs}

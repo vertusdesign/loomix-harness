@@ -8,7 +8,9 @@ import unittest
 from unittest.mock import patch
 
 BASE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(BASE/"tests"))
 sys.path.insert(0, str(BASE/"scripts"))
+from freeze_fixture import freeze, reopen
 from profiles import discover
 import workspace
 
@@ -28,6 +30,9 @@ class Cases(unittest.TestCase):
         self.root = Path(t.name).resolve()/"Новий проєкт"
         self.root.mkdir()
         self.cfg = self.root/".loom/project.json"
+        home = patch.dict(os.environ, HOME=t.name, USERPROFILE=t.name)
+        home.start()
+        self.addCleanup(home.stop)
 
     def cli(self,*args,fail=False,env=None):
         p = subprocess.run([sys.executable,"-I","-B",str(BASE/"scripts/loom.py"),
@@ -35,6 +40,7 @@ class Cases(unittest.TestCase):
         self.assertNotIn(b'Traceback',p.stderr)
         if fail:
             self.assertNotEqual(p.returncode,0,args)
+            return p.stderr
         else:
             self.assertEqual(p.returncode,0,(args,p.stderr))
             return json.loads(p.stdout)
@@ -124,6 +130,7 @@ class Cases(unittest.TestCase):
         key=self.setup_project("strict",True)
         self.cli("test","--trust",key)
         self.cli("seal",fail=True)
+        freeze(self.cli, self.cli("plan"))
         result=self.cli("qualify","--trust",key)
         self.assertEqual(result["models"]["state"]["pairs"],2)
         self.assertGreater(result["models"]["state"]["steps"],100)
@@ -135,11 +142,17 @@ class Cases(unittest.TestCase):
         self.cli("verify")
         self.cli("release",fail=True)
         self.assertEqual(self.cli("report")["status"],"verified")
+        reopen(self.cli, "Regenerate the fixture evidence for the current model.")
+        freeze(self.cli, self.cli("plan"))
         self.cli("qualify","--trust",key)
         self.cli("verify",fail=True)
         self.cli("seal",fail=True)
         self.program.write_text(TEST.replace("'done'","'oops'"))
-        self.cli("qualify","--trust",self.cli("plan")["candidate"],fail=True)
+        reopen(self.cli, "Recheck the changed model adapter for the terminal state.")
+        changed = self.cli("plan")
+        freeze(self.cli, changed)
+        error = self.cli("qualify","--trust",changed["candidate"],fail=True)
+        self.assertIn(b"State trace mismatch", error)
 
     def test_incomplete(self):
         key=self.setup_project()
@@ -248,7 +261,9 @@ class Cases(unittest.TestCase):
         cfg=self.load()
         cfg["artifacts"]=["bundle.bin"]
         self.store(cfg)
-        key=self.cli("plan")["candidate"]
+        plan = self.cli("plan")
+        key = plan["candidate"]
+        freeze(self.cli, plan)
         self.cli("qualify","--trust",key)
         self.cli("review","--candidate",key,"--reviewer","qa","--finding","checked package on fixture")
         self.cli("seal")
@@ -316,4 +331,6 @@ with (local/'entered').open('x'):
         cfg["models"][0]["graph"]["edges"][1][1]="завершити"
         self.program.write_bytes(TEST.replace("'stop'","'завершити'").encode())
         self.store(cfg)
-        self.cli("qualify","--trust",self.cli("plan")["candidate"])
+        plan = self.cli("plan")
+        freeze(self.cli, plan)
+        self.cli("qualify","--trust",plan["candidate"])

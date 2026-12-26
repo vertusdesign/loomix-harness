@@ -286,7 +286,7 @@ def authorize(root, t, a):
         need(all(not entry.get("operation_key") or entry.get("finished")
                  for entry in s.get("dispatches", {}).values()),
              "Finish outstanding specialist costs before archive")
-    if a.command == "review":
+    if a.command == "review" or (a.command == "admit" and a.action == "review"):
         m = assigned(s, a.role)
         need(
             m and a.session == m["session"] and m["actor"] == a.reviewer,

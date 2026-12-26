@@ -36,6 +36,7 @@ METHODS = {
     "localization": ("localization",),
     "team": ("teams",),
     "preflight": ("preflight",),
+    **{name: (name,) for name in ("admission", "combine", "delivery", "resources")},
     "onboard": ("bootstrap",),
     "presence": ("presence",),
     "intake": ("intake",),
@@ -86,9 +87,11 @@ def brief_plan(p):
 def _guides(use, intents, active, sensitive, supplied):
     """Select complete named sections, not arbitrary token truncations."""
     sections = {}
+    if "admission" in use and "admission" not in intents:
+        sections["admission"] = {"Finish one change", "When work stops"}
     if "workflow" in use:
         state = active.get("state")
-        if state in {"DUAL_REVIEW", "REVIEWED", "READY"}:
+        if state in {"PRE_REVIEW", "CHANGES_REQUESTED", "REOPEN", "DUAL_REVIEW", "REVIEWED", "READY"}:
             sections["workflow"] = {"Acceptance and handoff"}
         elif state in {"PLAN_APPROVED", "IMPLEMENTING"}:
             sections["workflow"] = {"Implementation and two passes", "Acceptance and handoff"}
@@ -223,6 +226,8 @@ def _select(a, d, cfg, active, bound):
         if a.input:
             tools.extend(key for key in ("architecture", "assurance", "capacity", "model-trials")
                          if key in reasons)
+        if active.get("state") in {"PRE_REVIEW", "CHANGES_REQUESTED", "REOPEN", "IMPLEMENTING"}:
+            add("admission", "active-gate")
         if active.get("design"):
             add("design", "active-design")
             add("product-design", "active-design")

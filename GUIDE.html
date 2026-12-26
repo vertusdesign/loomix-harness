@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-OzkwkruCZ8fgyNOucWzgtMZDxTJCdl82LK4z7Z9Jk9I='; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Loomix Harness 4.4 · User guide</title>
+  <title>Loomix Harness 4.5 · User guide</title>
   <style>
 :root {
   color-scheme: light;
@@ -236,7 +236,7 @@ footer { border-top: 1px solid var(--ink); color: var(--muted); }
     <svg aria-hidden="true" focusable="false" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4.5">
       <path d="M7 4v18a11 11 0 0 0 11 11h18M16 4v15a5 5 0 0 0 5 5h15M25 4v9a2 2 0 0 0 2 2h9"/>
     </svg>
-    User guide <span class="version">4.4</span>
+    User guide <span class="version">4.5</span>
   </div>
   <nav class="shortcuts" aria-label="Shortcuts">
     <a href="#examples">Examples</a>
@@ -415,8 +415,10 @@ footer { border-top: 1px solid var(--ink); color: var(--muted); }
           <summary>How does the team verify an exact version?</summary>
           <p>The team records the requirements, checks and planned work. A single reversible mechanical edit may qualify for <strong>MICRO</strong>. A proven local change may fit <strong>FAST</strong>. Shared behavior, new state or uncertainty calls for <strong>FULL</strong>.</p>
           <p>For FAST and FULL, get two independent plans and a separate feasibility review before edits. Start with the affected behavior. Check the test environment before expensive runs. If a check times out, diagnose that group first.</p>
+          <p>Ask “What needs to run again?” For a font change, check the real screen and affected components. A project with a reviewed dependency map can keep evidence for an unchanged parser. A migration, an unknown dependency or a release calls for a fresh run.</p>
+          <p>Use <code>loomix admit plan</code> to see which checks will run and <code>loomix admit status</code> to see who still needs to review the work. Resolve objections before starting a long run. Sessions share available capacity and take turns using the desktop for marked checks.</p>
           <p>Two features can compete for the same branch even if their files never overlap. Check the integration queue, combine reviewed work where appropriate and freeze one version. Qualify the combined result and check the destination again before transfer.</p>
-          <p>Independent product and technical reviewers inspect that same run. MICRO requires a product review. Resolve findings, repeat qualification and obtain fresh reviews after fixes. Seal and verify the reviewed version. Keep stricter project rules in force.</p>
+          <p>Independent product and technical reviewers inspect that same run. MICRO requires a product review. Resolve findings, repeat qualification and obtain fresh reviews after fixes. Seal and verify the reviewed version. Keep stricter project rules in force. Once the result is verified, put cosmetic ideas on a follow-up list and finish.</p>
         </details>
       </section>
 
@@ -517,7 +519,7 @@ loomix models choose --role technical --skill architecture</code></pre>
   </div>
 </main>
 <footer class="frame">
-  <span>Loomix Harness 4.4 &nbsp;·&nbsp; Offline user guide</span>
+  <span>Loomix Harness 4.5 &nbsp;·&nbsp; Offline user guide</span>
   <a href="#top">Back to the top <span aria-hidden="true">&nbsp;↑</span></a>
 </footer>
 </body>

@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_relay as fixture
+from freeze_fixture import freeze_relay
 from test_relay import flow, orca, relay, who, ws
 
 
@@ -35,7 +36,7 @@ class Brief(unittest.TestCase):
         f.write("app.py", "def unit():return 1")
         brief = self.brief(None)
         self.assertNotIn("relay", brief)
-        self.assertEqual(brief["next"], "qualify")
+        self.assertEqual(brief["next"], "admit review")
         self.assertEqual(brief["candidate"], f.cli("status")["candidate"])
         self.assertEqual(brief["risks"], ["data", "integration"])
         self.assertEqual(brief["requirements"], [f"R{i}" for i in range(8)])
@@ -70,12 +71,14 @@ class Brief(unittest.TestCase):
             self.assertEqual(r["relay"]["owner"]["model"], "v3/model-3.1")
             self.assertTrue(r["relay"]["diverse"])
             self.assertNotIn("PRIVATE", json.dumps(r))
-        self.assertEqual(f.cli("status")["next"], "qualify")
+        self.assertEqual(f.cli("status")["next"], "admit review")
 
     def test_verified_candidate_and_replaced_review(self):
         f = self.f
         f.begin()
         key = self.brief()["candidate"]
+        freeze_relay(f, key)
+        self.assertEqual(self.brief()["next"], "qualify")
         f.do("qualify", "--trust", key)
         f.assign("p", "product")
         f.assign("q", "technical", "v2")

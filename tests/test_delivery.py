@@ -28,6 +28,8 @@ class Feedback(test_preflight.Fixture):
         self.assertEqual(preview["selected"], ["dep", "lint", "peer"])
         run = self.cli("preflight", "--trust", self.key())
         self.assertFalse(run["admission"])
+        from freeze_fixture import freeze
+        freeze(self.cli, self.cli("plan"))
         self.cli("qualify", "--trust", self.key(), fail=True)
         self.assertIn("inspect", delivery.elapsed(preview, 901)["next_step"])
 
@@ -93,7 +95,12 @@ class Integration(test_preflight.Fixture):
         self.a = lanes.Queue(self.root)
         self.b = lanes.Queue(self.other)
 
+    def freeze(self):
+        from freeze_fixture import freeze
+        freeze(self.cli, self.cli("plan"))
+
     def test_fifo_and_duplicate(self):
+        self.freeze()
         one = self.cli("delivery", "reserve")
         self.assertTrue(one["ready"])
         self.assertEqual(self.a.reserve(), (one["head"], one["base"], one["ticket"]))
@@ -134,6 +141,7 @@ class Integration(test_preflight.Fixture):
 
     def test_cancelled_run_cannot_be_sealed_after_new_reservation(self):
         with patch.object(Path, "home", return_value=self.base):
+            self.freeze()
             self.cli("qualify", "--trust", self.key())
             self.a.update("cancel")
             self.a.reserve()
@@ -155,8 +163,10 @@ class Integration(test_preflight.Fixture):
 
     def test_source_heads_must_be_present(self):
         right = self.b.revisions()[0]
-        self.cli("delivery", "reserve", "--include", right, fail=True)
+        with self.assertRaises(ValueError):
+            self.a.reserve([right])
         self.git("merge", "--no-edit", right)
+        self.freeze()
         self.assertTrue(self.cli("delivery", "reserve", "--include", right)["ready"])
         self.cli("delivery", "reserve", "--include=--help", fail=True)
         self.cli("delivery", "reserve", "--branch", "other", fail=True)
@@ -174,6 +184,7 @@ class Integration(test_preflight.Fixture):
 
     def test_gate_and_drift_between_checks_and_seal(self):
         with patch.object(Path, "home", return_value=self.base):
+            self.freeze()
             key = self.key()
             result = self.cli("qualify", "--trust", key)
             self.assertEqual(result["delivery"]["base"], self.b.revisions()[1])

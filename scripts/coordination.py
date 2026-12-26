@@ -152,8 +152,8 @@ def command(root, a):
     if (root / ws.CONFIG).is_file():
         cfg = ws.config(root)
         if "delivery" in cfg:
-            import lanes
-            result["delivery"] = lanes.Queue(root, cfg["delivery"]).update()
+            import delivery
+            result["delivery"] = delivery.status(root, cfg["delivery"])
     if a.target:
         _, token = destination(root, a.target)
         result["base"] = token

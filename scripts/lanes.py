@@ -134,7 +134,7 @@ class Queue:
             os.fsync(stream.fileno())
         Path(stream.name).replace(path)
 
-    def update(self, action="status", include=(), expected=None, allow_promoted=False):
+    def update(self, action="status", include=(), expected=None, allow_promoted=False, before_reserve=None):
         require(action in ("status", "reserve", "cancel", "check"), "Invalid queue operation")
         require(not include or action == "reserve", "List source commits when reserving")
         path = self.folder / (self.key + ".json")
@@ -153,6 +153,8 @@ class Queue:
             if action == "cancel":
                 rows = [r for r in rows if r["owner"] != self.owner]
                 mine = None
+            if action == "reserve" and before_reserve:
+                before_reserve(self, head, now)
             if action in ("reserve", "check"):
                 require(head != base and not git(self.root, "status", "--porcelain", "-uall"),
                         "Freeze a clean candidate in a separate worktree")
@@ -184,8 +186,8 @@ class Queue:
                         ready=bool(mine and mine == rows[0] and mine["head"] == head),
                         candidates=[r["head"] for r in rows], admission=False)
 
-    def reserve(self, include=()):
-        result = self.update("reserve", include)
+    def reserve(self, include=(), before_reserve=None):
+        result = self.update("reserve", include, before_reserve=before_reserve)
         require(result["ready"], "Same destination queued. Combine approved commits or wait and rebase")
         return result["head"], result["base"], result["ticket"]
 

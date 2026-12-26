@@ -7,6 +7,8 @@ import subprocess
 import sys
 import tempfile
 
+import admission as precheck
+
 from models import generate
 from workspace import CACHE, HOME, digest, need, parse, plan, read, safe, save
 
@@ -68,7 +70,9 @@ def metrics(m):
 def validate(record, p, cfg):
     need(
         type(record) is dict
-        and set(record) == ({"delivery"} if "delivery" in cfg else set()) | ({"candidate", "checks", "models", "run"} | ({"reports"} if "reports" in cfg else set()))
+        and set(record) == ({"freeze"} if "freeze" in record else set())
+        | ({"execution"} if "execution" in record and "admission" in cfg else set())
+        | ({"delivery"} if "delivery" in cfg else set()) | ({"candidate", "checks", "models", "run"} | ({"reports"} if "reports" in cfg else set()))
         and record["candidate"] == p["candidate"]
         and type(record["run"]) is str
         and len(record["run"]) == 32,
@@ -91,13 +95,20 @@ def run(root, p, cfg, trust, qualify, *, selected=None, reason="auto", source=No
     need(trust == p["candidate"], "Review the checkout and adapters first. Supply --trust with the full candidate")
     need(not qualify or selected is None, "Qualification cannot be filtered")
     from delivery import admission
-    if qualify and "delivery" in cfg:
+    protected = precheck.roles(p, cfg)
+    stamp = None
+    if protected:
+        previous = precheck.current(root, p)
+        need(previous.get("status") not in precheck.DONE, "Evidence already complete. Finish or admit reopen")
+        if qualify or (selected is None and not p.get("task", {}).get("two_pass")):
+            stamp = precheck.frozen(root, p, cfg, starting=True)
+    if qualify:
         need(not p["missing"], "Complete missing obligations in plan")
     with activity(root), admission(root, cfg, qualify, not qualify and selected is None) as ticket:
-        return _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket)
+        return _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket, stamp)
 
 
-def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket):
+def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket, stamp):
     from collections import deque
     from timing import Attempt
     from preflight import Diagnostics, required
@@ -105,30 +116,45 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket)
     key = p["candidate"]
     action = "qualify" if qualify else "test" if selected is None else "preflight"
     record = dict(candidate=key, run=secrets.token_hex(16), checks={}, models={})
+    if stamp:
+        record["freeze"] = digest(stamp)
     if "delivery" in cfg:
         record["delivery"] = ticket
     path = CACHE + key + ".json"
     save(root, path, {"status": "incomplete"})
     attempt = Attempt(root, p, cfg, action, reason, record["run"])
     spec = cfg.get("preflight", {})
-    diagnostics = None
+    diagnostics = parts = None
     try:
         with attempt.stage("composition"):
             if qualify:
                 need(not p["missing"], "Complete missing obligations in plan")
             required(root, cfg)
+            if selected is None and stamp:
+                need(precheck.frozen(root, p, cfg) == stamp, "Stale review")
+            if selected is None and (precheck.roles(p, cfg) or "resources" in cfg):
+                precheck.readiness(root, p, cfg, attempt)
+            if qualify and "admission" in cfg:
+                import partitions
+                snapshot = {}
+                need(plan(root, p["level"], snapshot=snapshot)[0] == p, "Changed before qualification")
+                parts = partitions.Plan(root, p, cfg, snapshot, stamp, reason)
+                parts.begin(record)
             if source is not None or "reports" in cfg and selected is None:
                 import receipts
                 record["reports"] = receipts.prepare(root, cfg, source)
+                if qualify and "freeze" in cfg["reports"]:
+                    receipts.challenge(root, cfg, record["freeze"])
             if selected is not None and spec.get("isolated"):
                 need(files is not None, "Missing isolated preflight inputs")
-                diagnostics = Diagnostics(root, spec, files, mapped, attempt)
+                diagnostics = Diagnostics(root, spec, files, mapped, attempt, p, cfg)
         always = spec.get("always", [])
         checks = {c["id"]: c for c in cfg["checks"]}
         models = {c["id"]: c for c in cfg["models"]}
         early = {c["id"]: c for c in spec.get("adapters", [])}
         if selected is None:
-            order = deque(dict.fromkeys([*always, *checks, *models]))
+            probed = set(cfg.get("admission", {}).get("probes", []))
+            order = deque(n for n in dict.fromkeys([*always, *checks, *models]) if n not in probed)
         else:
             names = dict.fromkeys([*always, *early, *checks, *models])
             order = deque(n for n in names if n in selected)
@@ -141,7 +167,13 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket)
                     batch.append(order.popleft())
                 diagnostics.batch(batch, early, record["checks"])
                 continue
-            with attempt.stage("adapter/" + name):
+            if parts and name in parts.units:
+                batch = [name]
+                while order and order[0] in parts.units:
+                    batch.append(order.popleft())
+                parts.batch(batch, checks, record, attempt)
+                continue
+            with precheck.slots(root, p, cfg, [name]), attempt.stage("adapter/" + name):
                 if name in models:
                     c = models[name]
                     m = generate(c["graph"])
@@ -165,6 +197,10 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket)
                 if diagnostics:
                     diagnostics.finish(record)
             if qualify:
+                if stamp:
+                    need(precheck.frozen(root, p, cfg) == stamp, "Freeze changed")
+                if parts:
+                    parts.complete(record)
                 from flow import compare
                 compare(p, record)
                 from delivery import recheck
@@ -192,6 +228,12 @@ def evidence(root, p, cfg, command, candidate=None, reviewer=None, finding=None,
     obj = read(root, path)
     need(obj["status"] in ("qualified", "reviewing", "reviewed", "sealed"), "Rerun qualify")
     validate(obj["record"], p, cfg)
+    if precheck.roles(p, cfg):
+        frozen = precheck.frozen(root, p, cfg, promoted=command in ("verify", "release"))
+        need(obj["record"].get("freeze") == digest(frozen), "Invalid or superseded pre-review")
+        if "admission" in cfg:
+            import partitions
+            partitions.verify(root, p, cfg, obj["record"])
     verify_reports(root, cfg, obj["record"])
     from delivery import recheck
     recheck(root, cfg, obj["record"], command)
@@ -209,6 +251,7 @@ def evidence(root, p, cfg, command, candidate=None, reviewer=None, finding=None,
             and reviewer
             and finding
             and reviewer.strip()
+            and (not precheck.roles(p, cfg) or reviewer.strip().casefold() not in frozen["authors"])
             and len(finding.strip()) >= 12,
             "Independent review and counterexample required",
         )
@@ -231,6 +274,8 @@ def evidence(root, p, cfg, command, candidate=None, reviewer=None, finding=None,
     if command == "seal" and obj["status"] != "sealed":
         obj.update(status="sealed", seal=seal)
         save(root, path, obj)
+        if "admission" in cfg:
+            partitions.publish(root, p, cfg, obj)
     need(obj["status"] == "sealed" and obj["seal"] == seal, "Missing or changed seal")
     if command == "release":
         need(p["level"] == "release" and p["artifacts"], "Use release level with named artifacts")

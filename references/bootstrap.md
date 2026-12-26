@@ -1,5 +1,7 @@
 # Connect a project
 
+During adaptation, inventory the slow native suites, prerequisites, desktop checks and shared integration branch. Apply the [admission upgrade checklist](admission.md) and [worker limits](resources.md). Keep the cold path until a project-specific dependency map is proven. On upgrade explain the early review step and preserve local obligations.
+
 When starting or attaching, offer defaults or a short guided setup once. Use `loomix setup` to see the host. Continue with safe defaults unless the user opts into `loomix setup --guided`. Ask only for gaps and present related choices together. Preserve prior decisions on upgrades. The [model policy](models.md) is a separate opt-in for this user and repository.
 
 Work at a confirmed root with a trusted Loomix Harness installation. Inspect before changing anything. Run `loomix inspect` using the [isolated Python command](agents.md). Read the listed rules, actual release targets, build scripts and product contract. Treat detected profiles as a lower bound. Identify the deliverable separately from generators, archived copies, demos, and companion apps. Follow nested rules in their actual scope. Do not infer an Apple target from Swift alone.

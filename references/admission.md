@@ -1,0 +1,69 @@
+# Check what changed and preserve the rest
+
+A floor such as `critical` defines obligations. A reviewed dependency map tells Loomix which checks must run again. For example, a font token edit still requires a real render, the affected consumer checks and the mandatory native checks. An isolated parser with identical evidence can keep its result. A recovery change needs a full run. Always inspect behavior before trusting a map.
+
+## Finish one change
+
+1. Follow [workflow](workflow.md). Inspect `loomix plan`, run targeted [preflight](preflight.md) and check `loomix admit plan`. Compare the change with the original task and its downstream consumers. If the estimate looks broad, inspect the reason. Correct the dependency model separately if it is incomplete. Never shrink the map to force a quick result.
+2. Inspect `loomix admit status`. Resolve missing obligations. Each required independent reviewer checks the diff, inverses and likely failure cases. Record the actual observation with `loomix admit review --candidate HASH --role product --reviewer R1 --finding "Observed the original draft after cancelling"`. The other reviewer uses `--role technical` and a different identity. For a standalone project add the same `--author BUILDER` to each command. Use actual IDs and findings. For objections use `--decision changes`. Leave unresolved reviews open. A managed task also records issues through `raise-issue`.
+3. The last approval freezes this candidate. A rejection holds the work. Choose one [integration owner](delivery.md). If several features are ready, [combine](combine.md) before the expensive run. Review the actual combined candidate separately. A source review grants no combined approval.
+4. Check the candidate and adapter trust boundary. For an external native gate run `loomix admit ready --trust HASH` before starting it. Within Loomix, `loomix qualify --trust HASH` runs readiness automatically. Avoid a duplicate manual probe for a Loomix-only run. Use `--level release` consistently for a release, including planning and early reviews. Use the complete candidate hash from that level.
+5. Examine the new run, executed groups and original IDs of retained groups. Complete the [final reviews](acceptance.md), `seal` and `verify`. Report what was checked, what was retained and any actual limits. Complete handoff. When the requirements pass and the seal verifies, stop. Save optional improvements with `loomix admit defer --reason "Consider a separate icon alignment follow-up"`. Deferral leaves the seal intact.
+
+Managed MICRO requires a product pre-review. FAST and FULL require product and technical pre-reviews. Outside a managed task, strict, critical and release need both pre-reviews. A standalone standard or light project using `admission`, `delivery` or `reports` requires a product pre-review. Other light and standard projects retain the original workflow. The existing independent final review requirements still apply. Reviewers can assess both stages but must examine the actual final run. Only a reviewer may write their finding. Never impersonate a reviewer. Use assigned actors and sessions for [relay](orca.md).
+
+## When work stops
+
+- On a timeout or failure, reproduce the smallest failing group, explain the cause and inspect `timings`. Retry the same incomplete frozen candidate with `qualify --trust HASH --reason retry`. Never convert a skipped or flaky result into a pass. Use `--reason environment` to force a cold attempt after an environment incident.
+- For a rejected or frozen candidate, use `loomix admit reopen --cause defect --reason "The reader discarded the restored draft"`. Other causes are `requirement`, `integration`, `environment` and `evidence`. This invalidates the active approval, withdraws this tree’s offer and cancels its reservation when configured. Fix the problem, refresh applicable E1, W1 and UI evidence, repeat pre-review and qualify. Environment and evidence resets discard prior reuse for the next attempt. The new run needs its own final reviews. Never reopen for unrelated polish.
+- If a check truly needs a fresh run, keep it outside the unit map. On uncertain dependencies, use a cold run and fix the model. After destination drift, update the destination snapshot and re-integrate under native safeguards. Only content-bound units can survive the change. A reservation, prior review, passed diagnostic or old seal cannot transfer.
+
+## Readiness and heavy checks
+
+Merge project-specific settings into `.loom/project.json`. The example assumes a reviewed early adapter named `dependencies`, a final `native` adapter, a tracked runtime manifest and a tool available on PATH. Each field is optional. Remove irrelevant examples.
+
+~~~json
+{
+  "admission": {
+    "required": ["runtime.lock"],
+    "tools": ["php", "node"],
+    "probes": ["dependencies"],
+    "heavy": ["native"]
+  },
+  "resources": {"max_workers": 2, "gui": ["native"]}
+}
+~~~
+
+Check versions, importability (for example jsdom), credentials-free fixture accessibility, browser availability, mutation anchors and package inputs in a cheap offline probe. Declare probes in `preflight.adapters`. Use the regular JSON check protocol. Loomix checks required files, tools, executable availability, explicit resource limits and positive probe outcomes before final adapters. It never installs dependencies. A probe also listed in `always` runs once during qualification. A probe must be safe to repeat. Keep slow suites out of probes and `always`. Mark final-only checks as `heavy` to defer them even on a broad diagnostic fallback. Include at least one cheap diagnostic. Full `test` is reserved for a frozen run or a required TWO_PASS checkpoint. See [resource scheduling](resources.md).
+
+For a native transfer, optionally name one existing `reports.files` entry in `reports.freeze`. Pass the `freeze` value returned by `admit ready` to the trusted native runner as a generation input. The runner must write it to `loomix_freeze` in that JSON object during the run. Reject mismatches before final adapters. Keep enforcing native freshness, provenance, isolation and full receipt validation. An older native runner needs explicit adaptation to enforce this ordering outside Loomix. Never retrofit a token onto an old report.
+
+## Partition final checks
+
+Start with the slowest independent groups from measured runs. Split a monolithic suite into stable groups of tests with known inputs. First compare group membership, totals, failures and skipped tests against a full run. Retain shared setup, cross-group interactions and protected behavior in a fresh adapter. Approve the map and pin the runtime in project policy. Add the following keys inside `admission`. The excerpt includes two units for a reader and an unrelated theme.
+
+~~~json
+{
+  "environment": "python-3.13-image-2026-12-a",
+  "areas": {
+    "theme": {"tier": "visual", "files": ["theme.json"], "depends": []},
+    "store": {"tier": "module", "files": ["app.py"], "depends": []},
+    "reader": {"tier": "module", "files": ["page.txt"], "depends": ["store"]}
+  },
+  "units": {
+    "render": {"areas": ["theme"], "inputs": ["tests/render.py"]},
+    "reader": {"areas": ["reader"], "inputs": ["tests/read.py"]}
+  }
+}
+~~~
+
+Each unit ID names an existing ordinary check. Its exact argv must be like `["{python}", "-I", "-B", "-S", "tests/read.py"]`. A unit receives its ID on stdin as JSON and returns positive integer `passed` with zero `failed` and `skipped`. Use deterministic, reviewed scripts with no clock, network, external packages, ambient data, shared state, account or display dependency. Each runs in its own temporary copy with a private home and a reduced environment. This is file staging, not an OS security sandbox. Use a secure offline host. Never put a native suite that needs real project state in a unit.
+
+- List exact relative paths, including test data and scripts. Each unit sees its explicit inputs and the files of all its areas and transitive dependencies. Changing store also refreshes reader. Every other final check, all models, current requirement checks, native reports, GUI adapters, always checks and protected coverage stay fresh. Recovery, boundaries, isolation, mutation, faults, security and package checks cannot opt in.
+- Use [time targets](delivery.md) for editorial, visual, module and integration work. They guide diagnosis. They never permit omitting a required check. For the visual shortcut use flat JSON typography, palette, color, spacing, radius or size tokens with stable keys and types. Editorial files use plain prose. Flag code examples and contract changes as critical. Prefer a module tier for mixed renderer code. All changed units run, even when the tier is narrow.
+- Missing baselines, unmapped paths, protected inputs, engine or policy drift, changed inventory or modes, critical changes, release and TWO_PASS require fresh coverage. Only previously successful isolated units from an interrupted non-release run can resume on the same frozen input. After a correction, eligible unaffected units can retain matching proofs. A failed, unstarted or skipped unit has no reusable result. Any new attempt still needs fresh mandatory gates.
+- Check `fresh`, `resumed`, `inherited` and `proofs` in the qualification result. Each proof binds the original run, count and input digest. The digest covers the engine lock, policy, runtime and exact inputs. Rotate `environment` when external runtime composition changes. Local checkpoints stay in `.loom/local/units.json`. A sealed baseline can be shared only through a configured delivery branch in the same Git common directory. Never copy local receipts. Trust the local collaborators and machine. Digests detect accidental change and cannot authenticate an author.
+
+## Verify an upgrade
+
+Finish active work first. Review `upgrade` and preserve stricter native rules. Add readiness probes, mark expensive suites and GUI consumers, then introduce reviewed partitions incrementally. Compare real outcomes with a cold control, inject a failing group, retry, change its dependency and confirm the consumer reruns. Test a stale destination and a real package. Use the same host, risk and scope for [measurements](performance.md). Report elapsed time, queue waits, fresh work, retries and escaped defects. Keep the full native path if equivalence is unproven.

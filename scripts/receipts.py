@@ -15,7 +15,8 @@ DEST = CACHE + "native"
 
 def validate(cfg):
     spec = cfg["reports"]
-    need(isinstance(spec, dict) and set(spec) == {"directory", "files", "check"}
+    need(isinstance(spec, dict) and {"directory", "files", "check"} <= set(spec) <= {"directory", "files", "check", "freeze"}
+         and ("freeze" not in spec or spec["freeze"] in spec["files"])
          and spec["check"] in [c["id"] for c in cfg["checks"]]
          and type(spec["directory"]) is str
          and re.fullmatch(r"[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*", spec["directory"])
@@ -63,6 +64,12 @@ def load(root, directory, spec):
              and isinstance(ws.parse(body.decode("utf-8-sig")), dict), "Invalid native report")
         payload[name] = body
     return payload
+
+
+def challenge(root, cfg, token):
+    name = cfg["reports"]["freeze"]
+    data = ws.read(root, DEST + "/" + name)
+    need(data.get("loomix_freeze") == token, "Regenerate native evidence after the current freeze")
 
 
 def stamp(root, cfg):

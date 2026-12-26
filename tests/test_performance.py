@@ -17,6 +17,7 @@ import loom
 import performance as perf
 import timing
 import workspace as ws
+from freeze_fixture import reopen
 
 STUDY = "--case 1 --trial 2 --model 3 --environment 4 --checks 5 --budget 6".split()
 PASSED = "--outcome passed --defects 0 --regressions 0 --rework 1".split()
@@ -122,6 +123,7 @@ class Measurements(unittest.TestCase):
         self.call("start", *STUDY)
         test_flow.Work.setup_task(self, mode="MICRO")
         test_flow.Work.finish(self, micro=True)
+        reopen(self.cli, "Repeat qualification after the fixture environment was repaired.")
         self.qualify()
         self.t += 60000
         self.call("finish", *PASSED)

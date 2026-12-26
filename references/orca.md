@@ -129,14 +129,18 @@ If `.loom/local/relay.json` is lost, first check `relay show --task D17`. The ow
 After changes, run `loomix plan` and check sources and adapters. The IDs and models below are examples. Each reviewer performs an independent check and records the actual finding. Here the coordinator uses session S3.
 
 ~~~sh
-loomix --session S3 qualify --trust FULL_HASH
 loomix --session S3 relay assign --role product --actor ux --new-session U1 --agent claude --provider anthropic --model MODEL_B
 loomix --session S3 relay assign --role technical --actor qa --new-session Q1 --agent codex --provider openai --model MODEL_A
+loomix --session U1 admit review --candidate FULL_HASH --role product --reviewer ux --finding "Checked the visible state on cancellation"
+loomix --session Q1 admit review --candidate FULL_HASH --role technical --reviewer qa --finding "Checked the interrupted save path"
+loomix --session S3 qualify --trust FULL_HASH
 loomix --session U1 review --candidate FULL_HASH --role product --reviewer ux --finding "Actual counterexample and outcome"
 loomix --session Q1 review --candidate FULL_HASH --role technical --reviewer qa --finding "Independent finding and impact"
 loomix --session S3 seal
 loomix verify
 loomix report
 ~~~
+
+Follow [admission](admission.md) before qualification. For an eligible automatic review under an existing authorized policy, reserve `--part pre-review` for a role's early assignment. The early brief expires on reopening. A paid final reviewer needs a separate, authorized assignment for the new run. Never treat a model recommendation as approval.
 
 Record discrepancies with `raise-issue`. Closing them requires a fix, fresh observation and `resolve`. Repeat acceptance for a new candidate or replacement reviewer. On completion or deliberate cancellation run `loomix --session S3 archive --task D17 --reason "Reason"`. Archiving grants no approval. Use a new ID for other work. If archiving stopped after writing `closed`, repeat `relay repair` with the last owner's session.

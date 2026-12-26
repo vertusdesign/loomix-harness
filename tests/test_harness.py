@@ -12,6 +12,7 @@ from unittest.mock import patch
 TOP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOP / "tests"))
 import test_relay
+from freeze_fixture import freeze_relay, reopen
 import escort
 import harness
 import model_policy as mp
@@ -480,18 +481,48 @@ class RoutingCLI(unittest.TestCase):
                 "--outcome", "stopped", "--confirmed")
         self.do("archive", "--task", "T1", "--reason", "done")
 
-    def test_previous_run_reviewer_cannot_attest_a_new_run(self):
+    def review_candidate(self):
         self.install()
         self.assign("first", "planner")
         self.assign("second", "planner", "v2")
         self.assign("third", "advisor")
         self.do("w1")
         self.write("app.py", "def unit():return 1")
-        key = self.cli("plan")["candidate"]
+        return self.cli("plan")["candidate"]
+
+    def test_automatic_pre_review_expires_on_reopen_without_code_changes(self):
+        key = self.review_candidate()
+        self.assign("ux", "product")
+        self.cli("admit", "review", "--role", "product", "--candidate", key,
+                 "--reviewer", "ux", "--finding", "Checked the previous zero result.", session="ux")
+        session = self.do(*self.args, "--role", "technical", "--part", "pre-review")["session"]
+        brief = self.cli("models", "brief", session=session)
+        self.assertEqual(brief["packet"]["part"], "pre-review")
+        self.assertEqual(brief["member"]["role"], "technical")
+        review = ("admit", "review", "--role", "technical", "--candidate", key,
+                  "--reviewer", session, "--finding", "Inspected the unit boundary before testing.")
+        self.cli(*review, session=session)
+        self.assertEqual(self.cli("status")["next"], "qualify")
+        reopen(self.do, "The test inputs need independent confirmation.")
+        self.assertEqual(self.cli("plan")["candidate"], key)
+        self.assertEqual(self.cli("status")["next"], "admit review")
+        self.cli("models", "brief", session=session, fail=True)
+        self.cli(*review, session=session, fail=True)
+
+    def test_previous_run_reviewer_cannot_attest_a_new_run(self):
+        key = self.review_candidate()
+        freeze_relay(self, key)
         self.do("qualify", "--trust", key)
         session = self.do(*self.args, "--role", "technical")["session"]
-        self.cli("models", "brief", session=session)
-        self.do("qualify", "--trust", key)
+        original = self.cli("models", "brief", session=session)
+        reopen(self.do, "The technical fixture needs a new run after an environment change.")
+        freeze_relay(self, key, prefix="second-pass")
+        run = self.do("qualify", "--trust", key)["run"]
+        # Reassignment also retires the old session. Check the run binding independently.
+        state = test_relay.relay.load(self.root, "T1")
+        test_relay.relay.verify_dispatch(state, original["member"], original["packet"]["revision"])
+        with self.assertRaises(ValueError):
+            test_relay.relay.verify_dispatch(state, original["member"], run)
         self.cli("models", "brief", session=session, fail=True)
         self.cli("review", "--role", "technical", "--candidate", key, "--reviewer", session,
                  "--finding", "Independent full counterexample", session=session, fail=True)

@@ -12,7 +12,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from freeze_fixture import freeze_relay
 import flow
 import loom
 import orca
@@ -255,7 +257,7 @@ class Linked(unittest.TestCase):
         v = self.offer()
         self.do("relay", "cancel", "--revision", v, "--reason", "stay")
         self.take(v, fail=True)
-        self.assertEqual(self.cli("status")["next"], "qualify")
+        self.assertEqual(self.cli("status")["next"], "admit review")
         v = self.offer()
         with patch.object(relay, "attach", side_effect=OSError):
             self.take(v, fail=True)
@@ -267,6 +269,16 @@ class Linked(unittest.TestCase):
     def test_separation_and_seal(self):
         self.begin()
         key = self.cli("plan")["candidate"]
+        self.assign("retired", "product")
+        self.assign("current", "product")
+        for actor, session in (("retired", "retired"), ("current", "maker"),
+                               ("retired", "current")):
+            self.cli("admit", "review", "--role", "product", "--reviewer", actor,
+                     "--candidate", key, "--finding", "Inspected a stale assignment.",
+                     session=session, fail=True)
+        self.assertEqual(self.cli("status")["next"], "admit review")
+        freeze_relay(self, key)
+        self.assertEqual(self.cli("status")["next"], "qualify")
         self.do("qualify", "--trust", key)
         self.assign("maker", "product", fail=True)
         self.assign("first", "technical", fail=True)
@@ -360,7 +372,7 @@ class Linked(unittest.TestCase):
         self.do("w1")
         self.assertIn("Stale design observation", self.cli("plan", fail=True))
         self.do("design", "--record", "--observer", "two", "--environment", "rechecked")
-        self.assertEqual(self.cli("status")["next"], "qualify")
+        self.assertEqual(self.cli("status")["next"], "admit review")
 
     def test_archive_transaction(self):
         self.begin()
@@ -491,6 +503,7 @@ class Linked(unittest.TestCase):
     def test_orca_unknown_and_restart(self):
         self.begin()
         key = self.cli("plan")["candidate"]
+        freeze_relay(self, key)
         self.do("qualify", "--trust", key)
         self.assign("product", "product")
         self.assign("technical", "technical", "v2")

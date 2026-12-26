@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.5.0 · Spend test time where the change matters
+
+- Review the actual candidate before the expensive run. [Admission](references/admission.md) enforces independent pre-reviews, holds rejected work and preserves a verified result when polish can wait. Existing managed and high-risk projects need this new step on upgrade.
+- Give slow, independent checks exact input maps. Restore successful units after interruption or local correction. Refresh affected consumers and every mandatory native, model and release gate. Unknown impact takes the cold path.
+- Check required files, tools and runtime probes before adapters. Bind cooperating native receipts to a freeze. [Share capacity](references/resources.md) across sessions with bounded worker and desktop leases.
+- [Combine offered features](references/combine.md) in a temporary index. Recheck the complete candidate and its actual destination without moving branches. Only verified isolated units can travel between worktrees on the configured branch.
+
 ## 4.4.0 · Earlier feedback and coordinated integration
 
 - Assign time targets to mapped preflight areas. Report changed files, dependent areas and overruns. Defer the configured native receipt reader during early checks with an early adapter.

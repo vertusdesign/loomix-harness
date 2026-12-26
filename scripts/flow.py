@@ -722,9 +722,10 @@ def status(root, t, b, files, cfg, a):
                     if t["two_pass"] and not b.get("behavior"):
                         step = "test then checkpoint"
                 else:
-                    state, step = "IMPLEMENTING", "qualify"
+                    from admission import progress
+                    state, step = progress(root, p, cfg)
                     path = CACHE + key + ".json"
-                    if safe(root, path).exists():
+                    if step == "qualify" and safe(root, path).exists():
                         obj = read(root, path)
                         if obj["status"] in ("qualified", "reviewing", "reviewed", "sealed"):
                             state, step = "DUAL_REVIEW", "review"
@@ -845,7 +846,7 @@ def approvals(root, p, obj, command, candidate, reviewer, finding, role):
         import relay
 
         relay.check_reviews(root, t, reviews, role if command == "review" else None, obj["record"]["run"])
-    used = {w["worker"].casefold() for w in t["packages"]}
+    used = {t["owner"].casefold(), *(w["worker"].casefold() for w in t["packages"])}
     if t["mode"] != "MICRO":
         used.update(author(u) for u in t["plans"] + [t["technical"]])
     for item in reviews.values():

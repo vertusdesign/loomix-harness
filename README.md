@@ -1,4 +1,4 @@
-# Loomix Harness 4.4
+# Loomix Harness 4.5
 
 **Keep everyday work simple. Bring in a second opinion when the decision warrants it.**
 
@@ -8,11 +8,13 @@ Loomix Harness, formerly Loom Lite, gives coding agents a repeatable way to unde
 
 **First visit?** Open [GUIDE.html](GUIDE.html) from the download in any modern browser. It works offline. Then tell your agent “Connect Loomix to this project, keep our current checks and show me what is missing.” Choose defaults to keep working or guided setup to decide how much the agent may do.
 
-## What changed in 4.4?
+## What changed in 4.5?
 
-- **Get feedback earlier.** [Plan the checks](references/delivery.md) from actual changes and their consumers. Early checks can run before native receipts exist. Inspect overruns before repeating a slow run.
-- **Avoid duplicate work.** When two features target the same branch, the integration queue gives one frozen candidate the turn. The team can combine approved commits first or let the next author integrate the new base. The queue never merges code.
-- **Preserve evidence.** A changed destination blocks the old candidate. Native reports still bind to their exact bytes and revision. Project rules decide which work needs full admission.
+- **Keep small changes small.** [See which checks will run](references/admission.md). A changed font token refreshes its render and dependencies. An unchanged isolated parser can keep its result. A migration or release still requires fresh coverage.
+- **Catch blockers before the long run.** Check prerequisites and gather all required reviews before freezing. [Share worker capacity](references/resources.md) and give focus-sensitive checks exclusive access among participating sessions.
+- **Verify together.** [Combine ready features](references/combine.md) without moving branches. Retain only proven independent results across corrections. Recheck the exact candidate before transfer. Once verified, defer optional polish and finish.
+
+**Upgrading from 4.4?** Managed tasks, strict or higher projects and projects using reports, delivery or admission now need early reviews before qualification. Preserve native gates. Enable final check reuse only after comparing an explicit unit map with a cold control.
 
 ### Engineering decisions
 
@@ -158,13 +160,15 @@ Review every command, executable and input before trusting a candidate. Adapters
 |---|---|
 | `plan` and `preflight` | Inspect the candidate and preview early checks. A trusted preflight runs mapped checks and shared dependencies or falls back to the broad set. |
 | `test --trust HASH` | Run configured checks. Required for a two-pass checkpoint. |
-| `qualify --trust HASH` | Require complete obligations and rerun every final adapter and model on this candidate. |
+| `admit plan` and `admit status` | Preview final work and see which pre-reviews are outstanding. |
+| `admit review` and `admit ready` | Freeze after independent checks and validate prerequisites for an external runner. |
+| `qualify --trust HASH` | Require every obligation. Run all fresh checks and models, validating any eligible isolated unit proofs. |
 | `review` | Record actual independent findings for that exact run. Managed tasks and strict or higher levels require independent review. |
 | `seal` and `verify` | Bind and recheck results, required reviews and the candidate. |
 | `performance report` | Review task intervals, waits and repeated runs. Keep unmeasured costs and unknown outcomes visible. |
 | `report` and `timings` | Inspect local evidence and attempts. A report may explicitly say unverified. |
 
-Use the complete hash from the inspected plan. Follow [acceptance](references/acceptance.md) and [preflight](references/preflight.md) for early review, native receipts, retry reasons and safe fallback. Each executed test, preflight or qualification invalidates the prior result for that candidate. Any failure, skipped test, material change or interruption requires resolution. Final approval always refers to the frozen candidate. For release name the artifacts, validate package contents with a native adapter, use release level throughout and finish with `loomix release`. Publishing and signing require separate authorization.
+Use the complete hash from the inspected plan. Follow [acceptance](references/acceptance.md) and [preflight](references/preflight.md) for early review, native receipts, retry reasons and safe fallback. Protected candidates reject duplicate runs after success. Use `admit reopen` for a substantive change. Each accepted new run invalidates the previous result. Any failure, skipped test, material change or interruption requires resolution. Final approval always refers to the frozen candidate. For release name the artifacts, validate package contents with a native adapter, use release level throughout and finish with `loomix release`. Publishing and signing require separate authorization.
 
 Risk floors increase from light and standard through strict (boundaries, recovery and mutations), critical (faults and isolation) and release (package). Models require at least strict. The fingerprint includes checked file bytes and executable bits, engine, checkout, obligations and level. Review [inventory exclusions](scripts/workspace.py). Keep required sources out of excluded directories. Pin external tools, SDKs and environment separately. Local receipts are checks against drift and do not authenticate the reviewer or resist wholesale forgery.
 

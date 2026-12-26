@@ -10,18 +10,49 @@ BUDGETS = {"editorial": 180, "visual": 300, "module": 600, "integration": 900, "
 
 def register(sub):
     parser = sub.add_parser("delivery", allow_abbrev=False, help="Coordinate one integration branch")
-    parser.add_argument("action", choices=("status", "reserve", "cancel"))
+    parser.add_argument("action", choices=("status", "reserve", "cancel", "ready", "combine", "withdraw", "candidates"))
+    import combine
+    combine.register_options(parser)
     parser.add_argument("--branch", default=None)
     parser.add_argument("--include", action="append", default=[])
+
+
+def available(queue, head, now):
+    import combine
+    offers = combine.load(combine.registry(queue), queue.key)
+    ws.need(not any(o["head"] == head and o["issued"] <= now < o["expires"] for o in offers),
+            "Already offered. Combine candidates or withdraw before separate qualification")
+
+
+def status(root, branch):
+    import combine
+    import time
+    queue = lanes.Queue(root, branch)
+    result = queue.update()
+    with lanes.lock(queue.folder, queue.key):
+        now = int(time.time())
+        offers = combine.load(combine.registry(queue), queue.key)
+        result["offered"] = sorted(o["head"] for o in offers if o["issued"] <= now < o["expires"])
+    if len(result["offered"]) >= 2:
+        result["next"] = "delivery combine"
+    return result
 
 
 def command(root, a):
     cfg = ws.config(root)
     branch = cfg.get("delivery", a.branch or "main")
     ws.need(not a.branch or branch == a.branch, "Use the configured integration branch")
+    if a.action in ("ready", "combine", "withdraw", "candidates"):
+        import combine
+        return combine.command(root, a, cfg, branch)
+    ws.need(not (a.component or a.contract), "Declare scopes with delivery ready")
     if a.action == "reserve":
-        ws.plan(root)
-    return lanes.Queue(root, branch).update(a.action, a.include)
+        from admission import frozen
+        p, cfg = ws.plan(root)
+        frozen(root, p, cfg, starting=True)
+    if a.action == "status" and not a.include:
+        return status(root, branch)
+    return lanes.Queue(root, branch).update(a.action, a.include, before_reserve=available)
 
 
 @contextmanager
@@ -34,7 +65,7 @@ def admission(root, cfg, active, testing=False):
         yield None
         return
     queue = lanes.Queue(root, cfg["delivery"])
-    pair = queue.reserve()
+    pair = queue.reserve(before_reserve=available)
     with lanes.heavy() as elapsed:
         queue.check(pair)
         yield dict(head=pair[0], base=pair[1], ticket=pair[2], wait_seconds=elapsed)

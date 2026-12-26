@@ -11,9 +11,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 BASE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(BASE / "tests"))
 sys.path.insert(0, str(BASE / "scripts"))
 import flow
 import loom
+from freeze_fixture import freeze, reopen
 from workspace import CACHE, CONFIG, read, save
 
 
@@ -25,6 +27,12 @@ class Work(unittest.TestCase):
         self.prepare()
 
     def prepare(self):
+        # Worker leases belong outside both the candidate and the operator's home.
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        private_home = patch.object(Path, "home", return_value=Path(home.name).resolve())
+        private_home.start()
+        self.addCleanup(private_home.stop)
         self.doc = self.root / "request.txt"
         self.doc.write_bytes(b"Save safely")
         self.source = self.root / "app.py"
@@ -80,7 +88,11 @@ class Work(unittest.TestCase):
         return t
 
     def qualify(self):
-        key = self.cli("plan")["candidate"]
+        plan = self.cli("plan")
+        key = plan["candidate"]
+        if "task" in plan:
+            freeze(self.cli, plan)
+            self.assertEqual(self.cli("status")["next"], "qualify")
         self.cli("qualify", "--trust", key)
         return key
 
@@ -109,7 +121,7 @@ class Work(unittest.TestCase):
 
     def test_managed_start(self):
         self.setup_task("FAST")
-        self.assertEqual(self.cli("status")["next"], "qualify")
+        self.assertEqual(self.cli("status")["next"], "admit review")
         key = self.qualify()
         self.review(key, "Maker", fail=True)
         self.review(key)
@@ -188,11 +200,15 @@ class Work(unittest.TestCase):
         self.cli("resolve", "--issue", "F1", "--reason", "Done", fail=True)
         self.source.write_bytes(b"state=2")
         self.cli("resolve", "--issue", "F1", "--reason", "Transaction fixed")
+        reopen(self.cli, "The fix changes the stored draft after the original qualification.")
         self.finish()
 
     def test_two_pass(self):
         self.setup_task(more=["--two-pass"])
         k = self.cli("plan")["candidate"]
+        self.cli("admit", "review", "--candidate", k, "--role", "product",
+                 "--reviewer", "early-product", "--finding", "Presentation is still pending.",
+                 fail=True)
         self.cli("qualify", "--trust", k, fail=True)
         self.cli("checkpoint", "--candidate", k, fail=True)
         self.cli("test", "--trust", k)
