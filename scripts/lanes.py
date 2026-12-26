@@ -169,7 +169,11 @@ class Queue:
                     mine = dict(owner=self.owner, head=head, base=base, ticket=secrets.token_hex(16))
                     rows.append(mine)
                 mine["expires"] = now + TTL
-                require((head, base) == self.revisions(), "Git changed during reservation")
+                last_head, last_base = self.revisions()
+                if (head, base) != (last_head, last_base):
+                    self.save(path, [] if base != last_base else
+                              [r for r in rows if r["owner"] != self.owner])
+                    raise ValueError("Git changed during reservation")
             if action != "status":
                 self.save(path, rows)
             return dict(head=head, base=base, pending=len(rows), ticket=mine["ticket"] if mine else None, retired=len(prior) -

@@ -129,6 +129,20 @@ class Integration(test_preflight.Fixture):
             self.a.reserve()
             self.cli("seal", fail=True)
 
+    def test_drift_inside_a_check_fences_cohort_only_for_base_change(self):
+        for base_change in (False, True):
+            pair = self.a.reserve()
+            self.b.update("reserve")
+            head, base = pair[:2]
+            after = (head, "1" * 40) if base_change else ("2" * 40, base)
+            with patch.object(self.a, "revisions", side_effect=[(head, base), after]):
+                with self.assertRaises(ValueError):
+                    self.a.check(pair)
+            self.assertEqual(self.b.update()["pending"], 0 if base_change else 1)
+            with self.assertRaises(ValueError):
+                self.a.check(pair)
+            self.b.update("cancel")
+
     def test_source_heads_must_be_present(self):
         right = self.b.revisions()[0]
         self.cli("delivery", "reserve", "--include", right, fail=True)
