@@ -1,4 +1,4 @@
-# Loomix Harness 4.3
+# Loomix Harness 4.4
 
 **Keep everyday work simple. Bring in a second opinion when the decision warrants it.**
 
@@ -8,7 +8,13 @@ Loomix Harness, formerly Loom Lite, gives coding agents a repeatable way to unde
 
 **First visit?** Open [GUIDE.html](GUIDE.html) from the download in any modern browser. It works offline. Then tell your agent “Connect Loomix to this project, keep our current checks and show me what is missing.” Choose defaults to keep working or guided setup to decide how much the agent may do.
 
-## What changed in 4.3?
+## What changed in 4.4?
+
+- **Get feedback earlier.** [Plan the checks](references/delivery.md) from actual changes and their consumers. Early checks can run before native receipts exist. Inspect overruns before repeating a slow run.
+- **Avoid duplicate work.** When two features target the same branch, the integration queue gives one frozen candidate the turn. The team can combine approved commits first or let the next author integrate the new base. The queue never merges code.
+- **Preserve evidence.** A changed destination blocks the old candidate. Native reports still bind to their exact bytes and revision. Project rules decide which work needs full admission.
+
+### Engineering decisions
 
 - **Challenge a difficult decision early.** [Model assessment](references/models.md) reads the scope of the current task, including protected paths, open findings and repeated failures. A small coordinating model can keep the conversation while a qualified specialist checks one decision. Verify the actual host, effort, approval and budget first. Compare [paired model trials](references/model-trials.md) before changing a policy.
 - **Design for actual constraints.** Compare [architectures](references/architecture.md), [data stores](references/data-architecture.md) and [hosting costs](references/infrastructure.md). Check Python imports against declared boundaries. Use native dependency checks for other languages.

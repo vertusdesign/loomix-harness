@@ -149,6 +149,11 @@ def command(root, a):
                   current=own["id"] if own else None,
                   current_conflicts=conflicts(root, own, records) if own else [],
                   integration="review-overlaps-then-qualify-combined", admission=False)
+    if (root / ws.CONFIG).is_file():
+        cfg = ws.config(root)
+        if "delivery" in cfg:
+            import lanes
+            result["delivery"] = lanes.Queue(root, cfg["delivery"]).update()
     if a.target:
         _, token = destination(root, a.target)
         result["base"] = token

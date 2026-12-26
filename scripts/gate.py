@@ -68,7 +68,7 @@ def metrics(m):
 def validate(record, p, cfg):
     need(
         type(record) is dict
-        and set(record) == ({"candidate", "checks", "models", "run"} | ({"reports"} if "reports" in cfg else set()))
+        and set(record) == ({"delivery"} if "delivery" in cfg else set()) | ({"candidate", "checks", "models", "run"} | ({"reports"} if "reports" in cfg else set()))
         and record["candidate"] == p["candidate"]
         and type(record["run"]) is str
         and len(record["run"]) == 32,
@@ -90,11 +90,14 @@ def run(root, p, cfg, trust, qualify, *, selected=None, reason="auto", source=No
 
     need(trust == p["candidate"], "Review the checkout and adapters first. Supply --trust with the full candidate")
     need(not qualify or selected is None, "Qualification cannot be filtered")
-    with activity(root):
-        return _run(root, p, cfg, qualify, selected, reason, source, files, mapped)
+    from delivery import admission
+    if qualify and "delivery" in cfg:
+        need(not p["missing"], "Complete missing obligations in plan")
+    with activity(root), admission(root, cfg, qualify) as ticket:
+        return _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket)
 
 
-def _run(root, p, cfg, qualify, selected, reason, source, files, mapped):
+def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket):
     from collections import deque
     from timing import Attempt
     from preflight import Diagnostics, required
@@ -102,6 +105,8 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped):
     key = p["candidate"]
     action = "qualify" if qualify else "test" if selected is None else "preflight"
     record = dict(candidate=key, run=secrets.token_hex(16), checks={}, models={})
+    if "delivery" in cfg:
+        record["delivery"] = ticket
     path = CACHE + key + ".json"
     save(root, path, {"status": "incomplete"})
     attempt = Attempt(root, p, cfg, action, reason, record["run"])
@@ -162,6 +167,8 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped):
             if qualify:
                 from flow import compare
                 compare(p, record)
+                from delivery import recheck
+                recheck(root, cfg, record, "qualify")
     except BaseException:
         attempt.finish("failed")
         raise
@@ -186,6 +193,8 @@ def evidence(root, p, cfg, command, candidate=None, reviewer=None, finding=None,
     need(obj["status"] in ("qualified", "reviewing", "reviewed", "sealed"), "Rerun qualify")
     validate(obj["record"], p, cfg)
     verify_reports(root, cfg, obj["record"])
+    from delivery import recheck
+    recheck(root, cfg, obj["record"], command)
     if "task" in p:
         from flow import approvals, compare
 

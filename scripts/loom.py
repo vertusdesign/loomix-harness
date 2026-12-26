@@ -42,6 +42,7 @@ MODULES = {
     "performance": "performance",
     "impact": "impact",
     "coordinate": "coordination",
+    "delivery": "delivery",
     "parallel": "parallel",
     "setup": "harness",
     "models": "harness",

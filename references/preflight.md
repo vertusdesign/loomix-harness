@@ -1,5 +1,7 @@
 # Reduce full reruns without weakening admission
 
+See [delivery](delivery.md) for feedback budgets, branch queues and retry rules.
+
 Separate iteration from acceptance. Optimize the point at which the first complete run happens. Never reuse an earlier partial result for the final candidate.
 
 1. Reproduce the defect and agree on measurable outcomes, exclusions and recovery paths. Identify owners, affected consumers and shared state. Run native planning and `loomix plan`. Check environment, dependency availability, target matrix, packaging paths, documentation inventory and test discovery before expensive runs.

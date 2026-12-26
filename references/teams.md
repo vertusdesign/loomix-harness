@@ -1,5 +1,7 @@
 # Design engineering in a shared repository
 
+See [delivery](delivery.md) for feedback budgets, branch queues and retry rules.
+
 A design engineer owns the path from a user need to a component that behaves correctly in the product. Start by mapping who owns the decision, who can edit which files and who may approve a release. Agree on the source of truth for content, interaction, tokens, component API and the deployed build. Capture conflicts in a decision record with options, evidence and a review date.
 
 ## From brief to review

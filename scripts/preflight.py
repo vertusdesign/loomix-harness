@@ -20,7 +20,7 @@ def validate(cfg, ids, files):
     if "preflight" not in cfg:
         return
     fields = {"always", "required", "adapters", "areas"}
-    need(isinstance(spec, dict) and fields <= set(spec) <= fields | {"isolated", "workers", "reuse"}
+    need(isinstance(spec, dict) and fields <= set(spec) <= fields | {"isolated", "workers", "reuse", "tiers"}
          and strings(spec["required"]) and strings(spec["always"]) and spec["always"]
          and isinstance(spec["adapters"], list) and isinstance(spec["areas"], list),
          "Invalid preflight schema")
@@ -48,7 +48,11 @@ def validate(cfg, ids, files):
     need(used <= names and names - ids <= used
          and all(set(a["depends"]) <= areas.keys() for a in areas.values()),
          "Unknown dependency, missing check or unreachable early adapter")
-    if set(spec) == fields:
+    from delivery import BUDGETS
+    tiers = spec.get("tiers", {})
+    need(type(tiers) is dict and tiers.keys() <= areas.keys()
+         and all(type(v) is str and v in BUDGETS for v in tiers.values()), "Invalid feedback tier")
+    if set(spec) - {"tiers"} == fields:
         return
     isolated, workers = spec.get("isolated"), spec.get("workers", 1)
     need(type(isolated) is dict and isolated
@@ -144,14 +148,25 @@ def command(root, p, cfg, a, files):
         selected.update(task["requirements"].values())
     if isinstance(prior, dict) and prior.keys() != current.keys():
         selected, reason = all_ids, "inventory-change"
+    # Receipt validation cannot run before the native cut. Never drop a model or a final gate.
+    deferred = set()
+    if "reports" in cfg and early and spec.get("always"):
+        final = cfg["reports"]["check"]
+        if final in selected and final not in spec["always"]:
+            deferred.add(final)
+            selected = selected - deferred
     need(selected and selected <= all_ids, "Incomplete preflight selection")
+    import time
+    from delivery import effort, elapsed
     summary = dict(candidate=p["candidate"], selection=reason, selected=sorted(selected),
+                   deferred=sorted(deferred), **effort(spec, changed, reason, p["level"]),
                    missing=p["missing"], admission=False)
     if not a.trust:
         return dict(summary, status="preview")
+    start = time.monotonic()
     result = run(root, p, cfg, a.trust, False, selected=selected, reason=a.reason,
                  files=files, mapped=reason == "mapped")
-    return dict(summary, **result)
+    return dict(summary, **result, **elapsed(summary, time.monotonic() - start))
 
 
 def previous(root, run):

@@ -1,0 +1,175 @@
+"""Cooperative integration queue. Standalone so native runners can use the same protocol."""
+
+from contextlib import contextmanager
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import tempfile
+import time
+
+TTL = 7200
+OID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def validate(branch):
+    require(isinstance(branch, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_/-]{0,99}", branch)
+            and not branch.endswith("/") and "//" not in branch, "Invalid integration branch")
+
+
+def git(root, *args):
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0",
+               GIT_OPTIONAL_LOCKS="0", GIT_NO_REPLACE_OBJECTS="1")
+    try:
+        return subprocess.check_output(
+            ["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull, *args],
+            cwd=root, env=env, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30
+        ).decode("utf8").strip()
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        raise ValueError("Check Git root, branch and integration ancestry") from None
+
+
+def digest(name):
+    return sha256(os.path.normcase(str(name)).encode()).hexdigest()
+
+
+def plain(path, folder=False):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        require(not folder, "Missing queue directory")
+        return False
+    require(not getattr(info, "st_file_attributes", 0) & 1024
+            and (stat.S_ISDIR(info.st_mode) if folder else
+                 stat.S_ISREG(info.st_mode) and info.st_nlink == 1), "Unsafe queue path")
+    if os.name != "nt":
+        require(info.st_uid == os.getuid() and not info.st_mode & 0o022, "Unsafe queue owner")
+    return True
+
+
+@contextmanager
+def lock(folder, key, wait=5):
+    folder.mkdir(mode=0o700, exist_ok=True)
+    plain(folder, True)
+    path = folder / (key + ".lock")
+    plain(path)
+    start = time.monotonic()
+    with path.open("a+b") as stream:
+        while True:
+            stream.seek(0)
+            try:
+                if os.name == "nt":
+                    import msvcrt
+                    msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                require(time.monotonic() - start < wait, "Check busy. Resume after the active run")
+                time.sleep(0.1)
+        yield round(time.monotonic() - start, 3)
+
+
+@contextmanager
+def heavy(wait=30):
+    # One heavy coordinator per user across repositories. Workers belong to its native pool.
+    folder = Path.home().resolve() / ".loomix-runners-v1"
+    with lock(folder, "heavy", wait) as elapsed:
+        yield elapsed
+
+
+class Queue:
+    def __init__(self, root, branch="main"):
+        validate(branch)
+        self.root = root.resolve(strict=True)
+        require(Path(git(root, "rev-parse", "--show-toplevel")).resolve() == self.root,
+                "Use a Git worktree root")
+        shared = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+        require(shared.is_dir() and shared.resolve() == shared, "Unsafe Git directory")
+        self.folder = shared / "loomix-integration-v1"
+        self.key = sha256(branch.encode()).hexdigest()
+        self.owner = digest(self.root)
+        self.ref = "refs/heads/" + branch
+
+    def revisions(self):
+        head = git(self.root, "rev-parse", "--verify", "HEAD")
+        base = git(self.root, "rev-parse", "--verify", self.ref)
+        require(OID.fullmatch(head) and OID.fullmatch(base), "Missing Git revision")
+        return head, base
+
+    def read(self, path):
+        if not plain(path):
+            return []
+        require(path.stat().st_size <= 65536, "Oversized integration queue")
+        rows = json.loads(path.read_bytes())
+        require(type(rows) is list and len(rows) <= 64, "Invalid integration queue")
+        for row in rows:
+            require(type(row) is dict and set(row) == {"owner", "head", "base", "expires"}
+                    and all(type(row[k]) is str and OID.fullmatch(row[k])
+                            for k in ("owner", "head", "base"))
+                    and len(row["owner"]) == 64 and type(row["expires"]) is int,
+                    "Invalid integration entry")
+        require(len({r["owner"] for r in rows}) == len(rows), "Duplicate integration entry")
+        return rows
+
+    def update(self, action="status", include=(), expected=None):
+        require(action in ("status", "reserve", "cancel", "check"), "Invalid queue operation")
+        require(not include or action == "reserve", "List source commits when reserving")
+        path = self.folder / (self.key + ".json")
+        with lock(self.folder, self.key):
+            head, base = self.revisions()
+            now = int(time.time())
+            prior = self.read(path)
+            rows = [r for r in prior if r["expires"] > now and r["base"] == base]
+            mine = next((r for r in rows if r["owner"] == self.owner), None)
+            if action == "cancel":
+                rows = [r for r in rows if r["owner"] != self.owner]
+                mine = None
+            if action in ("reserve", "check"):
+                require(head != base and not git(self.root, "status", "--porcelain", "-uall"),
+                        "Freeze a clean candidate in a separate worktree")
+                require(expected is None or (head, base) == expected,
+                        "Candidate or destination changed. Integrate and recheck")
+                require(len(include) <= 32 and len(set(include)) == len(include),
+                        "Use distinct source commits")
+                for oid in (base, *include):
+                    require(OID.fullmatch(oid), "Supply full source commit IDs")
+                    git(self.root, "merge-base", "--is-ancestor", oid, head)
+                if action == "check":
+                    require(mine and rows[0] == mine, "Missing or expired integration reservation")
+                if mine:
+                    require(mine["head"] == head, "Cancel the old reservation before changing head")
+                else:
+                    require(len(rows) < 64, "Integration queue full")
+                    mine = dict(owner=self.owner, head=head, base=base)
+                    rows.append(mine)
+                mine["expires"] = now + TTL
+                require((head, base) == self.revisions(), "Git changed during reservation")
+            if action != "status":
+                with tempfile.NamedTemporaryFile(dir=self.folder, delete=False) as stream:
+                    stream.write(json.dumps(rows).encode())
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                Path(stream.name).replace(path)
+            return dict(head=head, base=base, pending=len(rows), retired=len(prior) -
+                        sum(r in rows for r in prior), position=rows.index(mine) + 1 if mine else None,
+                        ready=bool(mine and mine == rows[0] and mine["head"] == head),
+                        candidates=[r["head"] for r in rows], admission=False)
+
+    def reserve(self, include=()):
+        result = self.update("reserve", include)
+        require(result["ready"], "Same destination queued. Combine approved commits or wait and rebase")
+        return result["head"], result["base"]
+
+    def check(self, pair):
+        self.update("check", expected=pair)

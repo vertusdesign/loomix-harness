@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.4.0 · Earlier feedback and coordinated integration
+
+- Assign time targets to mapped preflight areas. Report changed files, dependent areas and overruns. Defer the configured native receipt reader during early checks with an early adapter.
+- Opt into branch reservations with `delivery`. Check actual commit ancestry, prevent overlapping full runs, expose the queue in `coordinate` and reject destination drift at review and seal.
+- Provide a standalone standard-library queue for native workflows. All transfers remain explicit. See the [delivery guide](references/delivery.md).
+
 ## 4.3.0 · Engineering decisions and specialist review
 
 - Scope evidence raises model capability and effort requirements. [Check the policy](references/models.md) on upgrade. A default effort cannot prove a specialist floor. A new client or effort always needs verified access.

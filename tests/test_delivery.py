@@ -1,0 +1,129 @@
+"""Integration requires current revisions even when source files do not overlap."""
+
+from pathlib import Path
+import subprocess
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_preflight
+import lanes
+import delivery
+import workspace as ws
+
+
+class Feedback(test_preflight.Fixture):
+    def test_tiers_and_missing_native_reports(self):
+        self.cfg["reports"] = dict(directory="tmp/proof", files=["stage.json"], check="save")
+        self.cfg["preflight"]["tiers"] = {"draft": "visual"}
+        self.store()
+        self.snapshot()
+        self.source.write_bytes(b"state=1")
+        preview = self.cli("preflight")
+        self.assertEqual(preview["tier"], "integration")
+        self.assertEqual(preview["target_seconds"], 900)
+        self.assertEqual(preview["deferred"], ["save"])
+        self.assertEqual(preview["selected"], ["dep", "lint", "peer"])
+        run = self.cli("preflight", "--trust", self.key())
+        self.assertFalse(run["admission"])
+        self.cli("qualify", "--trust", self.key(), fail=True)
+        self.assertIn("inspect", delivery.elapsed(preview, 901)["next_step"])
+
+    def test_unknowns_widen_and_bad_tier_fails(self):
+        self.snapshot()
+        self.doc.write_text("New obligation")
+        self.assertEqual(self.cli("preflight")["tier"], "critical")
+        self.cfg["preflight"]["tiers"] = {"typo": "module"}
+        self.store()
+        self.cli("plan", fail=True)
+
+    def test_local_budgets(self):
+        spec = self.cfg["preflight"]
+        spec["tiers"] = {"outside": "editorial"}
+        for level, reason, expected in [("strict", "mapped", 180), ("release", "mapped", None),
+                                        ("strict", "inventory-change", None)]:
+            r = delivery.effort(spec, {"export/file"}, reason, level)
+            self.assertEqual(r["target_seconds"], expected)
+
+
+class Integration(test_preflight.Fixture):
+    def git(self, *args, root=None):
+        return subprocess.check_output(
+            ["git", "-c", "user.name=QA", "-c", "user.email=test@example.invalid",
+             "-c", "commit.gpgsign=false", *args], cwd=root or self.root,
+            stderr=subprocess.DEVNULL).decode().strip()
+
+    def setUp(self):
+        super().setUp()
+        self.cfg["delivery"] = "main"
+        self.store()
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "core.autocrlf", "false")
+        self.git("add", ".")
+        self.git("commit", "-qm", "start")
+        self.git("switch", "-c", "left")
+        self.other = self.base / "sibling"
+        self.git("worktree", "add", "-b", "right", str(self.other))
+        self.source.write_bytes(b"state=1")
+        self.git("commit", "-qam", "left")
+        (self.other / "request.txt").write_bytes(b"Other area")
+        self.git("commit", "-qam", "right", root=self.other)
+        self.a = lanes.Queue(self.root)
+        self.b = lanes.Queue(self.other)
+
+    def test_fifo_and_duplicate(self):
+        one = self.cli("delivery", "reserve")
+        self.assertTrue(one["ready"])
+        self.assertEqual(self.a.reserve(), (one["head"], one["base"]))
+        with self.assertRaises(ValueError):
+            self.b.reserve()
+        self.assertEqual(self.cli("coordinate")["delivery"]["pending"], 2)
+        self.assertEqual(self.b.update()["position"], 2)
+        self.cli("delivery", "cancel")
+        self.assertTrue(self.b.update()["ready"])
+
+    def test_stale_candidate_cannot_restart(self):
+        pair = self.a.reserve()
+        self.git("update-ref", "refs/heads/main", self.b.revisions()[0])
+        for call in (lambda: self.a.check(pair), self.a.reserve):
+            with self.assertRaises(ValueError):
+                call()
+        self.assertEqual(self.a.update()["retired"], 1)
+
+    def test_source_heads_must_be_present(self):
+        right = self.b.revisions()[0]
+        self.cli("delivery", "reserve", "--include", right, fail=True)
+        self.git("merge", "--no-edit", right)
+        self.assertTrue(self.cli("delivery", "reserve", "--include", right)["ready"])
+        self.cli("delivery", "reserve", "--include=--help", fail=True)
+        self.cli("delivery", "reserve", "--branch", "other", fail=True)
+
+    def test_expiry_and_dirty_drift(self):
+        pair = self.a.reserve()
+        with patch("lanes.time.time", return_value=lanes.time.time() + lanes.TTL + 1):
+            with self.assertRaises(ValueError):
+                self.a.check(pair)
+        self.source.write_bytes(b"state=3")
+        with self.assertRaises(ValueError):
+            self.a.reserve()
+
+    def test_gate_and_drift_between_checks_and_seal(self):
+        with patch.object(Path, "home", return_value=self.base):
+            key = self.key()
+            result = self.cli("qualify", "--trust", key)
+            self.assertEqual(result["delivery"]["base"], self.b.revisions()[1])
+            self.git("update-ref", "refs/heads/main", self.b.revisions()[0])
+            self.cli("seal", fail=True)
+
+    def test_lock_contention_and_invalid_queue(self):
+        with lanes.lock(self.a.folder, "example"):
+            with self.assertRaises(ValueError), lanes.lock(self.a.folder, "example", 0):
+                self.fail()
+        with lanes.lock(self.a.folder, "example", 0):
+            pass
+        (self.a.folder / (self.a.key + ".json")).write_bytes(b"[{}]")
+        self.cli("delivery", "reserve", fail=True)
+        for name in ("--help", "a//b", "..", "main/", "topic@{2}"):
+            with self.assertRaises(ValueError):
+                lanes.Queue(self.root, name)

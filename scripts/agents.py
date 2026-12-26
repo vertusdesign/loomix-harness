@@ -50,7 +50,7 @@ FILES = set(
 FILES.update(
     f"scripts/{stem}.py"
     for stem in (
-        "architecture capacity assurance escalation trials "
+        "architecture capacity assurance escalation trials delivery lanes "
         "adapter agents benchmark bridges dashboard design flow gate journal loom models orca profiles "
         "relay tokens workspace yamleer intake presence prose routing preflight timing receipts "
         "design_system localization study loomix model_policy spend harness escort parallel coordination performance impact"
@@ -62,7 +62,7 @@ FILES.update(
         "architecture refactor security optimize data-architecture infrastructure capacity model-trials assurance "
         "acceptance agents benchmark bootstrap bridges design engineering handoff macos memory orca "
         "plan product-design release research tokens transfer visual wff workflow writing yamleer intake presence routing "
-        "design-system localization preflight accessibility teams budgets models performance impact"
+        "design-system localization preflight accessibility teams budgets models performance impact delivery"
     ).split()
 )
 FILES.update(
