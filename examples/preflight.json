@@ -1,0 +1,56 @@
+{
+  "preflight": {
+    "always": [
+      "contracts"
+    ],
+    "required": [
+      "docs/requirements.md",
+      "tools/quick.py"
+    ],
+    "adapters": [
+      {
+        "id": "contracts",
+        "argv": [
+          "{python}",
+          "-I",
+          "tools/quick.py"
+        ]
+      }
+    ],
+    "areas": [
+      {
+        "id": "store",
+        "paths": [
+          "store/*"
+        ],
+        "tests": [
+          "storage"
+        ],
+        "depends": []
+      },
+      {
+        "id": "editor",
+        "paths": [
+          "editor/*",
+          "tests/editor/*"
+        ],
+        "tests": [
+          "draft"
+        ],
+        "depends": [
+          "store"
+        ]
+      },
+      {
+        "id": "export",
+        "paths": [
+          "export/*"
+        ],
+        "tests": [
+          "export"
+        ],
+        "depends": []
+      }
+    ]
+  }
+}

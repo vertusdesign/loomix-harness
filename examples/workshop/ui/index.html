@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="uk">
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'">
-<title>Майстерня Loom · Чернетка</title>
+<title>Loom workshop · Draft</title>
 <style>
   :root { --action: #075442; --surface: #fff; color: #152e27; background: #eef3ef; }
   * { box-sizing: border-box; }
@@ -21,16 +21,16 @@
   @media (max-width: 30rem) { footer { flex-direction: column; } }
 </style>
 <main data-loom-screen="draft" data-loom-state="ready">
-  <small>Майстерня Loom · Демонстрація без запису даних</small>
+  <small>Loom workshop · Demo without data storage</small>
   <article>
-    <h1>Чернетка листа</h1>
-    <blockquote>Зустрінемося о десятій у майстерні. Візьміть із собою ескізи.</blockquote>
-    <p role="status" tabindex="-1">Зберегти цей текст?</p>
+    <h1>Draft message</h1>
+    <blockquote>Meet me at the workshop at ten. Bring your sketches.</blockquote>
+    <p role="status" tabindex="-1">Save this draft?</p>
     <footer>
-      <button id="save" data-loom-primitive="primary">Зберегти</button>
-      <button id="retry" data-loom-primitive="primary" hidden>Повторити</button>
-      <button id="cancel" data-loom-primitive="secondary">Скасувати</button>
-      <button id="close" data-loom-primitive="primary" hidden>Готово</button>
+      <button id="save" data-loom-primitive="primary">Save</button>
+      <button id="retry" data-loom-primitive="primary" hidden>Retry</button>
+      <button id="cancel" data-loom-primitive="secondary">Cancel</button>
+      <button id="close" data-loom-primitive="primary" hidden>Done</button>
     </footer>
   </article>
 </main>
@@ -39,10 +39,10 @@
   const message = document.querySelector("[role=status]")
   const buttons = [...sheet.querySelectorAll("button")]
   const routes = {
-    save: ["error", "Не вдалося зберегти. Текст залишився тут. Спробувати ще раз?", ["retry", "cancel"]],
-    retry: ["success", "Чернетку збережено в демонстрації.", ["close"]],
-    cancel: ["exit", "Ви вийшли без збереження.", []],
-    close: ["exit", "Роботу з чернеткою завершено.", []]
+    save: ["error", "Could not save. Your text is still here. Try again?", ["retry", "cancel"]],
+    retry: ["success", "Draft saved in this demo.", ["close"]],
+    cancel: ["exit", "You left without saving.", []],
+    close: ["exit", "You finished editing the draft.", []]
   }
   for (const button of buttons) button.addEventListener("click", () => {
     const [state, text, visible] = routes[button.id]

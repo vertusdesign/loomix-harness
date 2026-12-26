@@ -1,82 +1,26 @@
-# Як перевірити сценарій інтерфейсу
+# Check an interface journey
 
-Почніть з одного рішення людини. У [демонстрації](../examples/workshop/ui/index.html) потрібно зберегти чернетку після відмови або вийти без повторної спроби. Критерій успіху для кожної ширини один. З клавіатури можна дійти до підтвердження або свідомо скасувати дію. Дані прикладу вигадані, запис і надсилання вимкнені.
+Begin with one decision. In the [workshop](../examples/workshop/ui/index.html), a person can retry saving a draft after failure or leave without retrying. At each width verify both paths by keyboard. All data is synthetic. No actual writes or sends.
 
-## Що запозичуємо
+## Visual references
 
-- З [UX Auditor](https://github.com/denysosadchyi/ux-auditor) беремо перевірку конкретної задачі людини. Запишіть роль, крок, очікуваний результат, фактичну поведінку, наслідок, критичність і спосіб повторити. Прив’язуйте знахідку до екрана, стану, ширини та елемента. Твердження про конверсію потребує окремих вимірювань.
-- З [Design Spec Framework](https://github.com/denysosadchyi/design-spec-framework) беремо простежуваність рішень і роботу зі станами. До реалізації зафіксуйте підставу, основне завдання екрана й наступний крок для кожного результату. Неперевірене припущення залишайте в описі дослідження.
-- З [Yamleer](https://github.com/denysosadchyi/yamleer) беремо явний словник дозволених компонентів і перевірку того, де їх можна розмістити. Тут використано власний вузький формат JSON, сумісний із підмножиною YAML 1.2. Файли оригінального проєкту потребують мапування. Loom формує індекс екранів і дій, генерацію HTML залишає проєкту.
-- З [web-starter](https://github.com/denysosadchyi/web-starter) беремо повторне використання токенів і перевірку компонування на різних ширинах. Вибирайте точки зміни компонування з вашого продукту. Локальна перевірка обходиться без публікації, сторонніх сервісів і зміни фреймворку.
+Use authorized examples to isolate one useful property and its boundary. Compare it to an existing component first. For example, keep the unchanged draft and place the failure explanation beside it. Use a theme duration if the message animates, interrupt safely and expose it immediately with reduced motion. Verify a single announcement, stable focus, keyboard access, a long translation and the actual retry count. Record provenance and rights with the decision. Avoid copying layouts, illustrations, prompts or code. For public discoverability add [snapshot review](presence.md).
 
-## Запуск
+## Limits
 
-З кореня встановленої навички запустіть `python -I -B -X utf8 scripts/loom.py --root examples/workshop design`. В [автономному прикладі](../examples/workshop/design.json) маніфест лежить у корені. Для підключеного проєкту додайте поле `ui` у `.loom/design.json`. Шляхи відносні до кореня проєкту.
+Fixture observations teach the schema and cannot qualify a release. Verify real devices, keyboard, accessibility, breakpoints, theme, interruption and recovery. Use safe substitutes for external effects. Distinguish design observations from conversion evidence. Keep untested branches open. See [accessibility](accessibility.md) and [system governance](design-system.md).
 
-~~~json
-{
-  "ui": {
-    "platform": "web",
-    "widths": [360, 1280],
-    "catalog": "ui/catalog.json",
-    "storyboard": "ui/storyboard.json",
-    "observations": "ui/observations.json"
-  }
-}
-~~~
+## Sources and scope
 
-Ширини задавайте у CSS-пікселях для `web` або в логічних одиницях клієнтської ділянки для `native`. Потрібно від 2 до 16 різних цілих значень. Для вебу профіль вимагає принаймні одну ширину до 480 включно й одну від 768. Перевірте найвужчий підтримуваний режим пристрою, сусідні значення біля значущих точок зміни компонування та повернення до широкого режиму. Перевірку нативного застосунку проводьте на відповідній платформі.
+Adapted from [Denys Osadchyi](https://denys-make-design.dev/). [UX Auditor](https://github.com/denysosadchyi/ux-auditor) informs task-based findings. [Design Spec Framework](https://github.com/denysosadchyi/design-spec-framework) informs decisions and state coverage. [Yamleer](https://github.com/denysosadchyi/yamleer) informs composition rules. Loom needs its own mapped JSON subset. [web-starter](https://github.com/denysosadchyi/web-starter) informs token reuse and breakpoint testing. See [sources](../SOURCES.md).
 
-## Договір і спостереження
+## Contract and evidence
 
-1. У [catalog.json](../examples/workshop/ui/catalog.json) `tokens` містить допустимі назви токенів. Кожен елемент `primitives` має роль доступності `role` і назву `token`. Словник `blocks` задає дозволені примітиви, `templates` задає обов’язкові слоти й дозволені блоки кожного. Перед зміною словника перевірте бібліотеку й інші екземпляри компонента.
-2. У [storyboard.json](../examples/workshop/ui/storyboard.json) кожен екран має унікальний `id`, завдання `job`, шаблон `template` і заповнені `slots`. У кожному слоті перелічіть екземпляри блоків з полями `block` і `controls`. Для кожного елемента керування вкажіть `primitive` й очікувану доступну назву `name`. Ідентифікатори містять до 64 латинських літер, цифр, крапок, підкреслень чи дефісів і починаються з літери. Звичайний текст обмежено 240 символами.
-3. У `states` для кожного стану перелічіть пари `[елемент, результат]` в порядку проходження Tab. Наприклад, `"error": [["retry","success"],["cancel","exit"]]`. Для кожної дії відновіть початкові умови цього стану. Залишайте той самий стан, якщо дія не переводить користувача далі. `exit` позначає вихід. До нього має існувати шлях з кожного стану, а після `error` потрібен також шлях до `ready` або `success`. Стан `ready` обов’язковий. Для кожного відсутнього `empty`, `loading`, `error` або `success` поясніть причину в `omitted`. Додайте стани конкретного продукту. Якщо стан виникає ззовні, окремо запишіть, як його викликати. Валідатор допускає незалежні точки входу.
-4. У [observations.json](../examples/workshop/ui/observations.json) позначте джерело `source` як `browser`, `native` або `fixture`. Останній варіант призначено для синтетичних тестів, він блокує випуск. У `samples` потрібен рівно один запис для кожного поєднання екрана, стану й ширини. Підтримується до 64 екранів і 4096 записів.
+Run `python -I -B -X utf8 scripts/loom.py --root examples/workshop design` from a trusted distribution. Map the ui section of [design.json](../examples/workshop/design.json) into .loom/design.json. Use 2 to 16 distinct integer widths in CSS pixels for web or logical client units for native. Web needs at least one width up to 480 and one from 768. Include the narrowest supported state, both sides of breakpoints and return to wide.
 
-Фрагмент одного вимірювання з прикладу наведено нижче.
+1. In [catalog](../examples/workshop/ui/catalog.json) link tokens to primitives by role and token. Blocks constrain primitives. Templates constrain required slots and blocks. Review other consumers.
+2. In [storyboard](../examples/workshop/ui/storyboard.json) give each screen an id, job, template and populated slots with block and controls. Map each control to primitive and expected accessible name. IDs start with a Latin letter and contain at most 64 letters, digits, dots, underscores or hyphens. Keep regular text within 240 characters.
+3. Declare ordered Tab actions per state, e.g. `"error":[["retry","success"],["cancel","exit"]]`. Restore the state before each action. Allow self-transitions. Provide a route to exit from every state and a route to ready or success from error. Include ready. Justify omitted empty, loading, error or success. Describe external entry triggers separately.
+4. In [observations](../examples/workshop/ui/observations.json) record exactly one sample for each screen, width and state. Use browser, native or fixture as source. Keep within 64 screens and 4096 samples. Compare actual roles, names, focus order, visibility, enabled states, bounds, overflow and outcomes. Verify persistence after reopen.
 
-~~~json
-{
-  "screen": "draft", "state": "success", "width": 360,
-  "viewport": 360, "height": 720, "content": 360,
-  "keys": [{
-    "id": "close", "primitive": "primary", "role": "button", "name": "Готово",
-    "rect": [41, 352.96875, 278, 44], "focusVisible": true, "hit": true, "to": "exit"
-  }]
-}
-~~~
-
-`width` задає ширину вікна, `viewport` і `height` — видиму ділянку без смуг прокрутки, `content` — ширину вмісту кореневого контейнера. Горизонтальне переповнення сторінки блокує приймання. На найбільшій ширині фактична видима ділянка кожного стану має бути ширшою, ніж на найменшій. Усередині локальної таблиці перевірте прокручування окремо. Для кожного кроку `keys` виміряйте прямокутник `[x,y,ширина,висота]` відносно видимої ділянки під час фокусу, наявність видимого фокусу та доступність центру елемента. Роль і назву зчитайте з дерева доступності. Запишіть у `to` фактичний стан після активації.
-
-## Повторний збір
-
-Відкрийте та перевірте код [прикладу](../examples/capture_ui.py), сторінки й [браузерної перевірки](../scripts/probe.js). Для повтору потрібні локально встановлені Playwright для Python із підтримкою `aria_snapshot` та браузер. У середовищі з Edge виконайте з кореня навички
-
-~~~sh
-python -I -B examples/capture_ui.py --channel msedge
-~~~
-
-Для встановленого Chromium Playwright опустіть параметр `--channel msedge`. Сценарій виконує тільки локальний приклад у тимчасовому контексті, блокує запити сторінки, щоразу заново проходить шлях до дії та друкує JSON у стандартний вивід. Після порівняння замініть файл доказів свіжим перевіреним результатом. Зразок отримано в Edge 159 через Playwright 1.64.1. На іншій платформі шрифти й координати можуть відрізнятися.
-
-Для власної дозволеної локальної сторінки задайте контейнеру атрибути `data-loom-screen` і `data-loom-state`, а елементам керування — `id` і `data-loom-primitive`. Встановіть фокус клавіатурою й обчисліть вираз із `probe.js` у контексті сторінки. Додайте результат `key` до масиву `keys`, доповніть його назвою та роллю з дерева доступності й результатом реальної тестової дії. Перевірка сама не натискає кнопок. Вона розпізнає лише стандартну CSS-рамку фокусу. Для власної підсвітки, вкладених вікон і нативних контролів потрібен відповідний вимірювач. Уникайте приватних даних у назвах і матеріалах тесту.
-
-## Межі висновку
-
-`storyboard` у результаті впорядковано за екраном і станом. Для кожної дії видно її місце в шаблоні, блок, примітив, токен та очікуваний результат. Доступна назва бере участь у перевірці й залишається у вхідних файлах. Звірте індекс із фактичним кодом. Після усунення проблеми повторіть вимірювання й перевірте сусідні екрани зі спільним блоком.
-
-Адаптер перевіряє узгодженість і повноту наданих даних. Походження файлу, актуальність збірки, відповідність маркерів реальним стилям і досяжність усіх початкових умов потребують окремого підтвердження. Перевірте також контраст, оголошення помилок читачем екрана, зворотну навігацію, перекриття, масштаб, довгі написи, зміни теми та збереження результату після повторного відкриття. Для небезпечних дій використовуйте підставні сервіси. Залиште неперевірені гілки відкритими.
-
-## Як використати візуальний орієнтир
-
-Зафіксуйте власне рішення в чинному описі екрана або вимозі E1. Перегляньте доступні з дозволу приклади за типом поверхні, завданням і взаємодією. Зіставте з власним компонентом. Запишіть одну властивість, яка усуває конкретну складність, і межу застосування. Якщо наявний компонент розв’язує задачу, залиште його. Не завантажуйте бібліотеки зразків, чужий код або приватні промпти.
-
-| Що записати | Приклад для чернетки з демонстрації |
-|---|---|
-| Завдання та підстава | Після відмови людина має знайти незмінений текст і вирішити, що робити далі |
-| Поверхня та компонент | На вузькому екрані показати пояснення біля поля наявним компонентом повідомлень |
-| Подія, рух і переривання | У разі відмови показати стан одразу. Якщо тема допускає плавну появу, використати її токен тривалості. Повторна зміна стану припиняє попередній перехід |
-| Без анімації та з клавіатури | Пояснення доступне одразу й оголошується один раз. Фокус збережено. Вибір доступний без наведення |
-| Перевірка | Порівняти зі звичайним режимом при зменшенні руху, зміні ширини й довгому перекладі. Звірити текст та кількість фактичних спроб |
-
-Не переносіть чужу композицію, ілюстрацію чи текст як умову приймання. Збережіть походження і враховані права в описі рішення. Повторно перевіряйте поведінку на фактичному пристрої. Для публічної сторінки з окремою метою пошуку додайте [огляд знімка](presence.md).
+See the [example capture](../examples/capture_ui.py) and [probe](../scripts/probe.js). Inspect Playwright, browser, accessible snapshots and the approved offline page before capture. Never run a third-party page to collect evidence automatically. Adapt instrumentation for each product. Check semantics, clipping, overlap, text clarity and recovery manually as well. Record findings by role, task, step, screen, state, width, control, expectation, observation, impact, severity and reproduction steps.

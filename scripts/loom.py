@@ -30,10 +30,10 @@ from workspace import (
 ACTIONS = "start status e1 i1 w1 pause resume raise-issue resolve archive".split()
 CORE = (
     "inspect init plan audit doctor adapt upgrade rollback test qualify review seal "
-    "verify release report checkpoint handoff design"
+    "verify release report checkpoint handoff design preflight timings"
 ).split() + ACTIONS
-ATTENTION = ("intake", "presence", "prose")
-LOCAL = (*ATTENTION, "route")
+ATTENTION = ("intake", "presence", "prose", "localization", "study")
+LOCAL = (*ATTENTION, "route", "system")
 MODULES = {
     "host": "agents",
     "agents": "agents",
@@ -44,6 +44,9 @@ MODULES = {
     "presence": "presence",
     "prose": "prose",
     "route": "routing",
+    "system": "design_system",
+    "localization": "localization",
+    "study": "study",
 }
 
 
@@ -74,7 +77,7 @@ def report(root, a):
 
 
 def sync(root, command, apply):
-    config(root)
+    cfg = config(root)
     before = read(root, LOCK)
     now = view(project_names(inventory(root, False)))
     backup = CACHE + "previous.json"
@@ -84,13 +87,19 @@ def sync(root, command, apply):
     else:
         after = now
     diff = dict(command=command, previous=before, proposed=after, changed=before != after)
+    removed = set(before["discovery"]["signals"]) - set(after["discovery"]["signals"]) - set(cfg["profiles"])
+    diff.update(removed_profiles=sorted(removed), preserved=["project.json", "project rules", "adapters"])
     if apply and before != after:
+        if command != "adapt":
+            import flow
+            need(not flow.active(root), "Finish the active task before changing engines")
         if command == "adapt":
             need(
                 before["version"] == now["version"] and before["engine"] == now["engine"],
                 "Use upgrade after reviewing the changed installation",
             )
         if command == "upgrade":
+            need(not removed, "Review lost detections and retain needed profiles explicitly")
             save(root, backup, before)
         save(root, LOCK, after)
         diff["applied"] = True
@@ -102,6 +111,11 @@ def execute(a):
     need(root.is_dir(), "Select project root")
     cmd = a.command
     if cmd in MODULES:
+        if cmd == "system" and a.output and not a.check and (root / ".loom").exists():
+            import relay
+            with lease(root), relay.guard(root, a):
+                plan(root)
+                return import_module(MODULES[cmd]).command(root, a)
         return import_module(MODULES[cmd]).command(root, a)
     if cmd == "inspect":
         names = project_names(inventory(root, False))
@@ -127,6 +141,14 @@ def execute(a):
         from bridges import observe
 
         return observe(root, a)
+    if cmd == "timings":
+        from timing import history
+        return {"attempts": history(root)[-a.last:]}
+    if cmd == "preflight":
+        import preflight
+        files = {}
+        p, cfg = plan(root, a.level, snapshot=files)
+        return preflight.command(root, p, cfg, a, files)
     p, cfg = plan(root, "release" if cmd == "release" else a.level)
     if cmd in ("handoff", "checkpoint"):
         import flow
@@ -162,7 +184,8 @@ def execute(a):
     from gate import evidence, run
 
     if cmd in ("test", "qualify"):
-        return run(root, p, cfg, a.trust, cmd == "qualify")
+        return run(root, p, cfg, a.trust, cmd == "qualify", reason=a.reason,
+                   source=getattr(a, "reports_from", None))
     return evidence(
         root,
         p,
@@ -178,7 +201,7 @@ def execute(a):
 class Parser(argparse.ArgumentParser):
     def error(self, message):
         if any(arg in LOCAL for arg in sys.argv[1:]):
-            message = "Перевірте аргументи локальної команди. Довідка доступна через --help."
+            message = "Check local command arguments with --help."
         super().error(message)
 
 
@@ -216,7 +239,7 @@ def _parser(selected):
             continue
         c = sub.add_parser(cmd)
         if cmd in ("status", "plan"):
-            c.add_argument("--brief", action="store_true", help="Показати стислий результат")
+            c.add_argument("--brief", action="store_true", help="Show the compact result")
         if cmd == "design":
             c.add_argument("--record", action="store_true")
             c.add_argument("--environment")
@@ -248,8 +271,16 @@ def _parser(selected):
             c.add_argument("--apply", action="store_true")
         elif cmd not in ("inspect", "release"):
             c.add_argument("--level", choices=LEVELS)
+        if cmd in ("test", "qualify", "preflight"):
+            from timing import REASONS
+            c.add_argument("--trust", required=cmd != "preflight")
+            c.add_argument("--reason", choices=REASONS, default="auto")
+        if cmd == "preflight":
+            c.add_argument("--snapshot", action="store_true")
         if cmd in ("test", "qualify"):
-            c.add_argument("--trust", required=True)
+            c.add_argument("--reports-from", type=Path)
+        if cmd == "timings":
+            c.add_argument("--last", type=int, choices=range(1, 51), default=5)
         if cmd == "review":
             for field in ("candidate", "reviewer", "finding"):
                 c.add_argument("--" + field, required=True)
@@ -297,12 +328,12 @@ def main():
         RecursionError,
     ) as err:
         text = str(err) if type(err) is ValueError else "Check root, files, schema and evidence"
-        if a.command in LOCAL:
-            text = "Перевірте локальні файли, формат, розмір та обов’язкові параметри."
+        if a.command in LOCAL and a.command != "system":
+            text = "Check local files, format, size and required parameters."
         if a.command == "route":
             text = (
-                "Зупиніться. Звірте корінь, прив’язку через plan, версію та активну задачу. "
-                "Для спільного сеансу перевірте relay show і status --brief."
+                "Stop. Check the root, binding via plan, version and active task. "
+                "For shared sessions check relay show and status --brief."
             )
         print("Loom: " + text, file=sys.stderr)
         return 2

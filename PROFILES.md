@@ -1,43 +1,43 @@
-# Вибір профілю та способу перевірки
+# Choose profiles and checks
 
-Перевірка концепції охопила структуру, описи й правила 12 репозиторіїв власника. Назви, приватні дані та ідентифікатори випусків залишаються в початкових проєктах. Список типових випадків нижче пояснює зміни в архітектурі. Це огляд структури без складання продуктів.
+The proof of concept covered the structure, descriptions and rules of 12 of the owner's repositories. Names, private data and release identifiers stay in the original projects. These cases informed the architecture. The review covered project structure only and included no product builds.
 
-| Сценарій | Комбінація | Що перевірити окремо |
+| Scenario | Profiles | Additional checks |
 |---|---|---|
-| Циферблат із генератором | wff, android, python | Джерело → XML → пакет → активний та фоновий режими. Звірити всі підтримувані формати |
-| Додатковий застосунок і прототип | mobile, android, web, node | Вкладені правила, різні артефакти й підписання. Окремі докази для телефона, годинника та прототипу |
-| Програма macOS | swiftpm або xcode, macos, localization | Доступність, дозволи системи, фокус, кілька дисплеїв, відмінності між редакціями |
-| Медіапортфоліо | web, media, python | Геометрія, контраст, відсутні ресурси й результат експорту. Node.js потрібен тільки за реальної залежності |
-| Автоматична обробка стрічки | automation, data, web | Дублікати, ліміти, перерваний збір, синтетичні дані для автоматичних задач |
-| Локалізація | localization, python, data | Цілі числа й дроби, змінні, адреси, відповідність до і після складання. Додати php чи migration для інших робочих копій з відповідними компонентами |
-| Настільна автоматизація | windows, automation, desktop, persistence, delivery | Підставний адресат, невідома відповідь, повторне відкриття, відсутність повторної доставки |
-| Сама навичка та інші CLI | python, persistence | Ізольований профіль, попередні режими, обрив запису, небезпечні права доступу |
+| Generated watch face | wff, android, python | Trace source → XML → package → active and ambient modes. Check every supported format |
+| Companion app and prototype | mobile, android, web, node | Check nested rules, distinct artifacts and signing. Collect separate evidence for phone, watch and prototype |
+| macOS app | swiftpm or xcode, macos, localization | Check accessibility, system permissions, focus, multiple displays and differences between editions |
+| Media portfolio | web, media, python | Check geometry, contrast, missing assets and exported output. Use Node.js only for a real dependency |
+| Automated feed processing | automation, data, web | Test duplicates, rate limits and interrupted collection. Use synthetic data for automated jobs |
+| Localization | localization, python, data | Check integers, fractions, variables, addresses and consistency before and after the build. Add php or migration for other checkouts with those components |
+| Desktop automation | windows, automation, desktop, persistence, delivery | Use a fake recipient. Simulate a lost response, reopen the app and check for duplicate delivery |
+| The skill itself and other CLIs | python, persistence | Test an isolated profile, earlier modes, interrupted writes and unsafe permissions |
 
-Вибір за структурою консервативний. У вкладених каталогах документації та прикладів правила обліковуються, їхні маніфести не додають платформ. Маніфест SwiftPM не доводить наявності macOS. Наявність збірки Gradle не визначає цільовий пристрій. Вкажіть фактичні ОС і доменні ризики в profiles. Зміну наслідків без зміни шляху виявляє перевірка контракту агентом. Нову технологію можна підключити через custom і власний адаптер без зміни ядра.
+Structural detection is conservative. Loom counts rules inside nested documentation and example directories, but their manifests do not add platforms. A SwiftPM manifest alone cannot establish macOS support. A Gradle build cannot identify the target device. Declare actual operating systems and domain risks in `profiles`. Review the contract for changes in impact at unchanged paths. Use `custom` and your own adapter to support a new technology without changing the core.
 
-## Інтерфейс адаптера
+## Adapter interface
 
-- Перевірка одержує на stdin один JSON з полем id. stdout містить тільки об’єкт `{"passed":8,"failed":0,"skipped":0}` з фактичними цілими числами. Потрібні ненульова кількість успіхів, нуль відмов і пропусків та код завершення 0. Межа одного запуску 300 секунд. Максимальний прийнятий результат 16 МіБ.
-- Шлях {loom} розгортається в каталог перевіреної навички. {python} першим аргументом використовує поточний інтерпретатор, UTF-8 та окремий кеш. Передавайте аргументи масивом без командної оболонки.
-- Вбудований unittest розрахований на явні класи й методи test* у файлах за шаблоном. Перевірте шаблон і корінь пошуку для кожного пакета. Для динамічних наборів та інших засобів використовуйте окремий адаптер.
-- Для засобу з JUnit XML приклад argv наведено нижче. Засіб має створити новий файл за шляхом {xml}. Потрібні іменовані testcase та чисельність tests на testsuite. Перевірте сумісність конкретного формату. Встановлення pytest, SDK чи допоміжних програм не виконується.
+- A check receives one JSON object containing `id` on stdin. Write only an object like `{"passed":8,"failed":0,"skipped":0}` to stdout, using actual integer counts. Success requires at least one pass, zero failures and skips, and exit code 0. Each run has a 300-second limit. The maximum accepted result is 16 MiB.
+- `{loom}` expands to the verified skill directory. As the first argument, `{python}` selects the current interpreter, UTF-8 and a separate cache. Pass an argument array without a shell.
+- The built-in unittest adapter expects explicit classes and `test*` methods in files matching a pattern. Check the pattern and discovery root for each package. Use a separate adapter for dynamic suites and other tools.
+- The following `argv` example runs a tool that produces JUnit XML. The tool must write a fresh file at `{xml}`. Each `testcase` needs a name and each `testsuite` needs a `tests` count. Verify compatibility with the specific format. Loom does not install pytest, SDKs or utilities.
 
 ~~~json
 ["{python}", "-I", "-B", "{loom}/scripts/adapter.py", "junit", "--", "pytest", "-p", "no:cacheprovider", "--junitxml={xml}"]
 ~~~
 
-Кожну місцеву команду перевірте окремо. Адаптер наявного приймання повинен читати повний свіжий протокол для тієї самої версії, перевіряти склад обов’язкових етапів, зберігати місцеві правила перенесення та повертати фактичні лічильники. Вивід одного успішного рядка не підтверджує весь процес.
+Review each local command separately. When adapting an existing acceptance process, read its complete fresh report for the same revision, verify all required stages, preserve local promotion rules and return the actual counts. A single success line cannot establish that the entire process passed.
 
-## Модель станів
+## State models
 
-Додайте до models окремий об’єкт для кожного алгоритму. Профіль stateful вимагає щонайменше одну модель. Кожна модель підвищує мінімум до strict. Контрольні сценарії мутацій і відновлення реалізуйте в checks.
+Add one object to `models` per algorithm. The `stateful` profile requires at least one model. Any model raises the minimum level to `strict`. Implement mutation and recovery scenarios in `checks`.
 
 ~~~json
 {
   "id": "queue",
   "argv": ["{python}", "-I", "qa/replay.py"],
   "graph": {
-    "name": "Черга",
+    "name": "Queue",
     "initial": "ready",
     "states": ["ready","unknown","done"],
     "terminal": ["done"],
@@ -51,8 +51,8 @@
 }
 ~~~
 
-Рядок переходу містить початковий стан, подію, кінцевий стан і логічну ознаку зовнішньої умови. Для автоматичного переходу використовуйте false. Цикл потребує реального зовнішнього сигналу, часу чи дії. Кожен стан має бути досяжним і мати шлях до завершення.
+Each edge lists the starting state, event, destination state and a boolean for an external condition. Use `false` for an automatic transition. A cycle requires an actual external signal, elapsed time or action. Every state must be reachable and have a path to completion.
 
-На stdin адаптера надходить `{"id":"queue","routes":[["lost","pending","found"]]}` з усіма маршрутами. Для кожного створіть чистий екземпляр продукту, подайте події та прочитайте стан після кожної події. Поверніть масив масивів на stdout, для наведеного маршруту `[["unknown","unknown","done"]]`. Адаптер не повинен обчислювати відповіді за графом. Кількість реальних зовнішніх ефектів перевіряйте незалежно на підставному отримувачі.
+The adapter receives all routes on stdin, for example `{"id":"queue","routes":[["lost","pending","found"]]}`. For each route start a fresh instance of the product, send the events and read the state after each event. Return an array of arrays on stdout, here `[["unknown","unknown","done"]]`. Never derive responses from the graph. Independently count real external effects at a fake recipient.
 
-Межі одного графа становлять 64 стани, 128 переходів, 1 024 впорядковані пари й 16 384 події у згенерованих маршрутах. За перевищення розділіть модель за відповідальністю й додайте перевірку стиків. Генератор не виявляє самостійно відсутній у контракті стан. Під час огляду зіставляйте графи з місцями запису, журналами, інтерфейсом, фактичною логікою та рішеннями користувача.
+Each graph can have up to 64 states, 128 transitions, 1,024 ordered pairs and 16,384 events across generated routes. Split larger models by responsibility and test the boundaries between them. The generator cannot find states missing from the contract. Compare graphs with write sites, journals, the interface, actual logic and user decisions.

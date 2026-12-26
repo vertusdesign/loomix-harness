@@ -1,0 +1,112 @@
+{
+  "schema": 1,
+  "name": "Harbor",
+  "purpose": "Tools for teams who write together. Keep the draft within reach and make every save easy to understand.",
+  "owner": "Editorial tools team",
+  "version": "1.1.0",
+  "tokens": {
+    "light": {
+      "canvas": "#F5F6FA", "surface": "#FFFFFF", "ink": "#19233D", "muted": "#515B74",
+      "accent": "#3848C7", "hover": "#2431A2", "on-accent": "#FFFFFF", "outline": "#76809A",
+      "success": "#087458", "error": "#AB2946"
+    },
+    "dark": {
+      "canvas": "#111425", "surface": "#1D2236", "ink": "#F3F5FF", "muted": "#BDC4DF",
+      "accent": "#ABB9FF", "hover": "#CED5FF", "on-accent": "#171E44", "outline": "#8C98B9",
+      "success": "#68DEBC", "error": "#FF9DB0"
+    },
+    "body": 16,
+    "space": 8,
+    "radius": 10
+  },
+  "components": [
+    {
+      "id": "save-draft",
+      "kind": "button",
+      "name": "Primary action",
+      "status": "stable",
+      "use": "Give the main action a verb and an object. Keep a second save unavailable until the first one resolves.",
+      "avoid": "Two primary actions competing for attention in the same footer.",
+      "access": "Keep focus near the action. Announce the result once and restore focus on dismissal.",
+      "states": {"ready": "Save draft", "busy": "Saving…", "done": "Draft saved"}
+    },
+    {
+      "id": "draft-title",
+      "kind": "field",
+      "name": "Required title",
+      "status": "stable",
+      "use": "Use a persistent label and keep the draft text while the author corrects its title.",
+      "avoid": "Hiding the label in placeholder text or clearing the field on error.",
+      "access": "Associate the label and correction with the input. Let the author edit with a keyboard.",
+      "states": {"label": "Draft title", "filled": "Notes from the coast", "error": "Enter a title to save this draft."}
+    },
+    {
+      "id": "save-result",
+      "kind": "notice",
+      "name": "Save result",
+      "status": "trial",
+      "use": "Put the result beside the affected draft. Confirm a save only after reading back the same revision.",
+      "avoid": "Suggesting another save when the first one may have succeeded.",
+      "access": "Pair color with a clear message. Announce a change without stealing focus.",
+      "states": {"success": "Saved in My drafts.", "error": "Save unconfirmed. Keep this tab open and check My drafts."}
+    },
+    {
+      "id": "revision-list",
+      "kind": "reference",
+      "name": "Revision history",
+      "status": "trial",
+      "use": "Compare the saved revision and the local draft before restoring a version.",
+      "avoid": "Replacing a local draft when a remote edit arrives.",
+      "access": "Name each revision by date and author. Announce which version is selected.",
+      "states": {
+        "Loading": "Keep the draft available while reading the history. Allow cancellation.",
+        "Current": "Identify the saved revision and return to the editor without a write.",
+        "Conflict": "Show both versions and let the author keep either copy or postpone the choice.",
+        "Offline": "Preserve local changes and offer another read when the connection returns."
+      }
+    }
+  ],
+  "patterns": [
+    {
+      "name": "Save without losing work",
+      "components": ["draft-title", "save-draft", "save-result", "revision-list"],
+      "when": "An author wants to stop editing and return later.",
+      "steps": ["Keep the text visible while checking the title.", "Show progress and guard against duplicate saves.", "Read back the revision before offering to close the editor."],
+      "recovery": "If the result is unclear, preserve the draft. Check the saved revision or return to editing. Offer another save only after confirming that the first one failed."
+    }
+  ],
+  "writing": {
+    "naming": "Use sentence case. Name controls for the action and its object. Reserve “publish” for making a draft public.",
+    "do": "Check My drafts before trying again.",
+    "avoid": "Operation failed. Retry.",
+    "localization": "Translate the whole message with its action. Keep draft titles separate from the sentence, isolate mixed-direction text and test long titles in both reading directions."
+  },
+  "platforms": [
+    {
+      "name": "Web", "adapt": "Use native labels and buttons. Let the footer wrap before shortening actions.",
+      "verify": "Use Tab, Enter and Escape at a width of 320 CSS pixels. Check the error and return focus after closing the result."
+    },
+    {
+      "name": "iOS and iPadOS", "adapt": "Use the native navigation bar and Dynamic Type. Keep the main action clear of the keyboard.",
+      "verify": "Enlarge text, rotate the device and read the correction with VoiceOver. Try a hardware keyboard on iPad."
+    },
+    {
+      "name": "Android", "adapt": "Give touch targets at least 48 dp in both dimensions. Keep the draft available after Back.",
+      "verify": "Use TalkBack and the largest supported font scale. Check that the editor survives activity recreation."
+    },
+    {
+      "name": "Desktop", "adapt": "Expose Save in the menu and the editor. Use Command+S on macOS and Ctrl+S on Windows.",
+      "verify": "Resize the window and test keyboard shortcuts, focus return and high contrast on each supported system."
+    }
+  ],
+  "qa": [
+    "Compare both themes at the narrowest supported width, at 200% text size and in forced colors.",
+    "Test keyboard and screen reader navigation with a long translation and a right-to-left title.",
+    "Simulate a lost response. Confirm one save, preserved text and a way back after reopening."
+  ],
+  "governance": "Propose a change with a user need and a failing example. Review it with the owner and platform teams. Trial it in two flows before adoption. Keep a migration path and rollback instructions for retired components.",
+  "releases": [
+    {"version": "1.1.0", "date": "2026-05-19", "change": "Added the Save result trial for editors with uncertain saves.", "migration": "Existing screens need no change. Trial screens can switch back to their prior inline message."},
+    {"version": "1.0.0", "date": "2026-04-06", "change": "Introduced the primary action, title field and both themes.", "migration": "Map existing save colors to semantic roles before adopting the editor controls."}
+  ]
+}

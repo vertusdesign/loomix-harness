@@ -11,7 +11,7 @@ from pathlib import Path
 
 from profiles import CATALOG, LEVELS, discover, obligations
 
-VERSION = "3.3.0"
+VERSION = "3.4.0"
 HOME = Path(__file__).resolve().parents[1]
 IGNORE = {
     ".git",
@@ -162,6 +162,7 @@ def engine():
     files = [HOME / n for n in ("SKILL.md", "agents/openai.yaml", "LICENSE", "ATTRIBUTION.md")]
     files += list((HOME / "scripts").glob("*.py")) + list((HOME / "references").glob("*.md"))
     files += list((HOME / "scripts").glob("*.js"))
+    files += list((HOME / "skills").glob("*/SKILL.md"))
     return digest({p.relative_to(HOME).as_posix(): checksum(p) for p in files})
 
 
@@ -275,7 +276,7 @@ def config(root):
     cfg = read(root, CONFIG)
     need(
         type(cfg) is dict
-        and set(cfg) == set(DEFAULT)
+        and set(DEFAULT) <= set(cfg) <= set(DEFAULT) | {"preflight", "reports"}
         and type(cfg["goal"]) is str
         and cfg["floor"] in LEVELS
         and all(type(cfg[k]) is list for k in ("profiles", "checks", "models", "artifacts"))
@@ -296,8 +297,10 @@ def policy(discovery, cfg, requested=None):
     return profiles, level, required
 
 
-def plan(root, requested=None):
+def plan(root, requested=None, *, snapshot=None):
     files = inventory(root)
+    if snapshot is not None:
+        snapshot.update(files)
     cfg = config(root)
     lock = read(root, LOCK)
     expected = view(project_names(files))
@@ -323,6 +326,12 @@ def plan(root, requested=None):
             "Invalid adapter",
         )
         ids.add(c["id"])
+    if "preflight" in cfg:
+        from preflight import validate
+        validate(cfg, ids, files)
+    if "reports" in cfg:
+        import receipts
+        receipts.validate(cfg)
     for c in checks:
         need(
             type(c["covers"]) is list and all(isinstance(n, str) for n in c["covers"]),

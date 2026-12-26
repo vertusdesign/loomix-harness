@@ -5,34 +5,34 @@ from html import escape
 
 
 STATES = {
-    "INTAKE": "Збираємо факти", "STALE": "Докази застаріли", "BLOCKED": "Роботу призупинено",
-    "EVIDENCE_COMPLETE": "Факти зібрано", "PLAN_APPROVED": "План погоджено",
-    "IMPLEMENTING": "Версія на перевірці", "DUAL_REVIEW": "Незалежний розгляд",
-    "REVIEWED": "Розгляд завершено",
+    "INTAKE": "Gathering evidence", "STALE": "Evidence is out of date", "BLOCKED": "Work paused",
+    "EVIDENCE_COMPLETE": "Evidence collected", "PLAN_APPROVED": "Plan approved",
+    "IMPLEMENTING": "Checking the candidate", "DUAL_REVIEW": "Independent review",
+    "REVIEWED": "Review complete",
 }
 NEXT = {
-    "e1": "Звірте вимоги, джерела й очікувані результати.",
-    "i1": "Звірте отриманий пакет із місцевими вимогами.",
-    "w1": "Перегляньте рішення та межі роботи виконавців.",
-    "plan": "Перевірте склад проєкту та перелік обов’язкових перевірок.",
-    "design --record": "Звірте спостереження за інтерфейсом і зафіксуйте їх для поточної версії.",
-    "resolve": "Опрацюйте відкриті зауваження.",
-    "implement": "Завершіть зміни й усуньте прогалини в доказах.",
-    "test then checkpoint": "Перевірте поведінку й зафіксуйте перший прохід.",
-    "qualify": "Запустіть повну перевірку погодженої версії.",
-    "review": "Отримайте незалежні висновки для цієї версії.",
-    "seal": "Зафіксуйте перевірений результат.",
-    "handoff": "Підготуйте пакет для передачі.",
-    "resume": "Усуньте причину паузи й відновіть роботу.",
-    "orca reconcile": "Звірте результат запуску в Orca. Не надсилайте запит удруге.",
+    "e1": "Check requirements, sources and expected outcomes.",
+    "i1": "Compare the incoming package with local requirements.",
+    "w1": "Review the decisions and each contributor’s scope.",
+    "plan": "Review project files and required checks.",
+    "design --record": "Check UI observations and record them for this candidate.",
+    "resolve": "Address the open issues.",
+    "implement": "Finish the changes and fill any gaps in the evidence.",
+    "test then checkpoint": "Test behavior and record the first pass.",
+    "qualify": "Run full qualification on the agreed candidate.",
+    "review": "Get independent reviews for this candidate.",
+    "seal": "Seal the verified result.",
+    "handoff": "Prepare the handoff package.",
+    "resume": "Resolve the reason for the pause and resume work.",
+    "orca reconcile": "Check the launch outcome in Orca. Do not repeat the request.",
 }
-LABELS = {"pass": "Підтверджено", "wait": "Очікує", "warn": "Є зауваження",
-          "stale": "Застаріло", "skip": "Не застосовується"}
-ROLES = {"technical": "Технічний розгляд", "product": "Продуктовий розгляд",
-         "legacy": "Незалежний розгляд"}
-PHASES = {"brief": "Завдання", "discovery": "Дослідження", "structure": "Структура",
-          "wireframes": "Схеми екранів", "language": "Візуальна мова", "build": "Реалізація",
-          "system": "Система", "responsive": "Адаптивність", "motion": "Рух", "handoff": "Передача"}
+LABELS = {"pass": "Verified", "wait": "Pending", "warn": "Needs attention",
+          "stale": "Out of date", "skip": "Not applicable"}
+ROLES = {"technical": "Technical review", "product": "Product review",
+         "legacy": "Independent review"}
+PHASES = {"brief": "Brief", "discovery": "Discovery", "structure": "Structure",
+          "wireframes": "Wireframes", "language": "Visual language", "build": "Build",
+          "system": "Design system", "responsive": "Responsive layout", "motion": "Motion", "handoff": "Handoff"}
 
 
 def esc(value):
@@ -61,7 +61,7 @@ def facts(pairs):
 
 
 def table(title, headings, rows, states=None):
-    """Trusted headers and markup; row keys are static status names."""
+    """Trusted headers and markup. Row keys are static status names."""
     if not rows:
         return ""
     columns = "".join(f'<th scope="col">{h}</th>' for h in headings)
@@ -72,23 +72,23 @@ def table(title, headings, rows, states=None):
     options = "".join(f'<option value="{k}">{esc(v)}</option>' for k, v in (states or LABELS).items()
                       if any(r[0] == k for r in rows))
     controls = f"""<div class="filters" hidden>
-    <input type="search" aria-label="Пошук · {title}" placeholder="Пошук у таблиці">
-    <select aria-label="Стан · {title}"><option value="">Усі стани</option>{options}</select>
-    <button type="button">Скинути</button></div>"""
+    <input type="search" aria-label="Search · {title}" placeholder="Search this table">
+    <select aria-label="State · {title}"><option value="">All states</option>{options}</select>
+    <button type="button">Reset</button></div>"""
     css = "matrix screens" if states else "matrix"
     return f"""<section class="{css}"><div class="bar"><h2>{title}
     <small aria-live="polite">{len(rows)}</small></h2>{controls}</div>
     <table aria-label="{title}"><thead><tr>{columns}</tr></thead><tbody>{body}</tbody></table>
-    <p class="none" hidden>Збігів немає. Змініть пошук або скиньте фільтри.</p></section>"""
+    <p class="none" hidden>No matches. Change the search or reset the filters.</p></section>"""
 
 
 def sessions(wf):
     active = obj(wf.get("relay"))
     if not active:
         return ""
-    roles = dict(ROLES, worker="Виконання", planner="Планування", advisor="Технічна оцінка")
-    labels = {"active": "Поточний виконавець", "past": "Попередній виконавець",
-              "unknown": "Запуск не підтверджено", "member": "Учасник", "stopped": "Зупинено"}
+    roles = dict(ROLES, worker="Implementation", planner="Planning", advisor="Technical assessment")
+    labels = {"active": "Current worker", "past": "Previous worker",
+              "unknown": "Launch unconfirmed", "member": "Participant", "stopped": "Stopped"}
     rows = []
     for member in map(obj, items(active.get("members"))):
         key = str(member.get("session", ""))
@@ -102,7 +102,7 @@ def sessions(wf):
             f'<b>{esc(key)}</b><strong>{esc(roles.get(str(member.get("role"))))}</strong>',
             f'{esc(member.get("provider"))}<small>{esc(member.get("agent"))}</small>',
             f'<code>{esc(member.get("model"))}</code>', esc(labels[state])]))
-    return table("Сеанси й моделі", ("Сеанс і роль", "Провайдер і CLI", "Модель", "Участь"), rows, labels)
+    return table("Sessions and models", ("Session and role", "Provider and CLI", "Model", "Participation"), rows, labels)
 
 
 def requirements(p, wf, proof):
@@ -119,11 +119,11 @@ def requirements(p, wf, proof):
                              f'<small>{esc(r.get("source"))}</small>', esc(r.get("expect")),
                              f'<code>{esc(check)}</code>', badge(state)]))
     if rows:
-        return table("Вимоги", ("Вимога і джерело", "Очікуваний результат", "Перевірка", "Стан"), rows)
+        return table("Requirements", ("Requirement and source", "Expected outcome", "Check", "State"), rows)
     for name in items(p.get("obligations")):
         state = "warn" if name in p.get("missing", []) else "pass" if proof else "wait"
         rows.append((state, [esc(name), badge(state)]))
-    return table("Обов’язкові перевірки", ("Вимога", "Стан"), rows)
+    return table("Required checks", ("Requirement", "State"), rows)
 
 
 def stages(task, wf, proof):
@@ -132,9 +132,9 @@ def stages(task, wf, proof):
     state = wf.get("state")
     known = bool(task.get("E1")) or state == "EVIDENCE_COMPLETE"
     recipient = wf.get("recipient", bool(task.get("I1")) if task else None)
-    marks = [("E1", "Факти", known), ("I1", "Вхідний пакет", task.get("I1") or
+    marks = [("E1", "Evidence", known), ("I1", "Incoming package", task.get("I1") or
              (known and recipient and wf.get("next") == "w1")),
-             ("W1", "План", task.get("W1")), ("W2", "Результат", bool(proof))]
+             ("W1", "Plan", task.get("W1")), ("W2", "Result", bool(proof))]
     blocks = ""
     for name, label, done in marks:
         key = "pass" if done else "wait"
@@ -145,7 +145,7 @@ def stages(task, wf, proof):
         if name == "I1" and recipient is False:
             key = "skip"
         blocks += f'<li><b>{name}</b>{label}<div>{badge(key)}</div></li>'
-    return f'<ol aria-label="Етапи">{blocks}</ol>'
+    return f'<ol aria-label="Stages">{blocks}</ol>'
 
 
 def evidence(p, task, wf, proof):
@@ -153,26 +153,26 @@ def evidence(p, task, wf, proof):
     for kind in ("checks", "models"):
         for label in items(p.get(kind)):
             match = obj(obj(proof.get(kind)).get(label))
-            result = "Немає підтвердженого результату"
+            result = "No verified result"
             if match and kind == "checks":
-                result = "Успішно " + esc(match.get("passed")) + " · Помилок " + esc(match.get("failed"))
-                result += " · Пропущено " + esc(match.get("skipped"))
+                result = "Passed " + esc(match.get("passed")) + " · Failed " + esc(match.get("failed"))
+                result += " · Skipped " + esc(match.get("skipped"))
             elif match:
                 result = " · ".join(f"{title} {esc(match.get(k))}" for title, k in
-                                    (("Станів", "states"), ("Переходів", "edges"), ("Пар", "pairs"),
-                                     ("Маршрутів", "routes"), ("Кроків", "steps")))
+                                    (("States", "states"), ("Transitions", "edges"), ("Pairs", "pairs"),
+                                     ("Routes", "routes"), ("Steps", "steps")))
             key = "pass" if match else "wait"
             rows.append((key, [f"<code>{esc(label)}</code>", result, badge(key)]))
-    out = table("Перевірки та моделі", ("Назва", "Результат", "Стан"), rows)
+    out = table("Checks and models", ("Name", "Result", "State"), rows)
     comments = ""
     for key, issue in obj(wf.get("issues")).items():
         item = obj(issue)
         resolved = item.get("status") == "resolved"
-        mark = badge("pass", "Усунено") if resolved else badge("warn", "Відкрито")
+        mark = badge("pass", "Resolved") if resolved else badge("warn", "Open")
         comments += (f'<article>{mark} <b>{esc(key)} · {esc(item.get("requirement"))}</b>'
                      f'<p>{esc(item.get("reason"))}</p>')
         if item.get("decision"):
-            comments += f'<p>Рішення · {esc(item["decision"])}</p>'
+            comments += f'<p>Decision · {esc(item["decision"])}</p>'
         comments += "</article>"
     review = obj(proof.get("review"))
     if "reviewer" in review:
@@ -183,23 +183,23 @@ def evidence(p, task, wf, proof):
                      f'<p>{esc(item.get("finding"))}</p></article>')
     pending = items(wf.get("pending"))
     if pending:
-        comments += "<p>Очікуємо висновок · " + ", ".join(esc(ROLES.get(r, r)) for r in pending) + "</p>"
+        comments += "<p>Awaiting review · " + ", ".join(esc(ROLES.get(r, r)) for r in pending) + "</p>"
     if comments:
-        out += section("Зауваження та висновки", comments)
-    records = [("Версія", p.get("candidate")), ("Запуск", proof.get("run")),
-               ("Печатка", proof.get("seal")), ("Файлів", p.get("files")),
-               ("Профілі", ", ".join(items(p.get("profiles"))) or None)]
+        out += section("Issues and reviews", comments)
+    records = [("Candidate", p.get("candidate")), ("Run", proof.get("run")),
+               ("Seal", proof.get("seal")), ("Files", p.get("files")),
+               ("Profiles", ", ".join(items(p.get("profiles"))) or None)]
     records.extend((k, task.get(k)) for k in ("E1", "I1", "W1"))
     observation = obj((obj(task.get("design")) or obj(p.get("design"))).get("observation"))
-    records.extend([("Спостерігач", observation.get("observer")),
-                    ("Середовище", observation.get("environment")),
-                    ("Докази дизайну", observation.get("evidence"))])
+    records.extend([("Observer", observation.get("observer")),
+                    ("Environment", observation.get("environment")),
+                    ("Design evidence", observation.get("evidence"))])
     if task.get("two_pass"):
-        records.append(("Перший прохід", obj(task.get("behavior")).get("candidate", "Очікує")))
-    records.extend(("Змінено", path) for path in items(task.get("changed")))
+        records.append(("First pass", obj(task.get("behavior")).get("candidate", "Pending")))
+    records.extend(("Changed", path) for path in items(task.get("changed")))
     records.extend(obj(p.get("artifacts")).items())
     if p:
-        out += '<details><summary>Докази й відбитки версії</summary>' + facts(records) + "</details>"
+        out += '<details><summary>Evidence and candidate fingerprints</summary>' + facts(records) + "</details>"
     return out
 
 
@@ -207,37 +207,37 @@ def design(d):
     if not d:
         return ""
     if "error" in d:
-        return section("Дизайн", "Докази неповні. Звірте файли дизайну й повторіть перевірку.")
+        return section("Design", "Evidence is incomplete. Review the design files and run the check again.")
     ui, tokens = obj(d.get("ui")), obj(d.get("tokens"))
     counts = obj(obj(d.get("comments")).get("counts"))
-    source = {"fixture": "Тестові дані", "browser": "Браузер", "native": "Застосунок"}
+    source = {"fixture": "Test fixture", "browser": "Browser", "native": "Native app"}
     panels = ""
     if ui:
-        panels += section("Інтерфейс", facts([
-            ("Джерело", source.get(ui.get("source"), ui.get("source"))), ("Екрани", ui.get("screens")),
-            ("Стани", ui.get("states")), ("Ширина, px", " / ".join(map(str, items(ui.get("widths"))))),
-            ("Спостереження", ui.get("observations"))]))
+        panels += section("Interface", facts([
+            ("Source", source.get(ui.get("source"), ui.get("source"))), ("Screens", ui.get("screens")),
+            ("States", ui.get("states")), ("Widths in px", " / ".join(map(str, items(ui.get("widths"))))),
+            ("Observations", ui.get("observations"))]))
     if tokens:
         contrast = tokens.get("minimum_contrast_milli")
-        pairs = [("Теми", tokens.get("themes")), ("Токени", tokens.get("tokens")),
-                 ("Псевдоніми", tokens.get("aliases")), ("Перевірки контрасту", tokens.get("contrast_checks")),
-                 ("Мін. контраст", f"{contrast / 1000:g} ∶ 1".replace(".", ",") if type(contrast) is int else None)]
+        pairs = [("Themes", tokens.get("themes")), ("Tokens", tokens.get("tokens")),
+                 ("Aliases", tokens.get("aliases")), ("Contrast checks", tokens.get("contrast_checks")),
+                 ("Minimum contrast", f"{contrast / 1000:g} ∶ 1" if type(contrast) is int else None)]
         if tokens.get("migration_slots"):
-            pairs.extend([("Зміни", tokens.get("migration_changes")),
-                          ("Міграція", "Звірено" if tokens.get("migration_verified") else "Очікує")])
-        panels += section("Токени", facts(pairs))
+            pairs.extend([("Changes", tokens.get("migration_changes")),
+                          ("Migration", "Verified" if tokens.get("migration_verified") else "Pending")])
+        panels += section("Tokens", facts(pairs))
     if counts:
-        panels += section("Коментарі", facts([("Очікують", counts.get("pending")),
-                          ("У роботі", counts.get("working")), ("Закрито", counts.get("resolved"))]))
+        panels += section("Comments", facts([("Pending", counts.get("pending")),
+                          ("In progress", counts.get("working")), ("Resolved", counts.get("resolved"))]))
     if d.get("figmosha"):
-        panels += section("Figma", facts([("Вузли", obj(d["figmosha"]).get("nodes"))]))
+        panels += section("Figma", facts([("Nodes", obj(d["figmosha"]).get("nodes"))]))
     dsf = obj(d.get("dsf"))
     if dsf:
-        panels += section("DSF", facts([("Етапи", ", ".join(map(str, items(dsf.get("phases"))))),
-                                       ("Критерії", dsf.get("criteria"))]))
+        panels += section("DSF", facts([("Stages", ", ".join(map(str, items(dsf.get("phases"))))),
+                                       ("Criteria", dsf.get("criteria"))]))
     out = '<div class="cards">' + panels + "</div>"
     if d.get("phases"):
-        out += section("Етапи дизайну з доказами", " · ".join(esc(v) for k, v in PHASES.items()
+        out += section("Design phases with evidence", " · ".join(esc(v) for k, v in PHASES.items()
                                                                if k in d["phases"]))
     rows, states = [], {}
     for row in map(obj, items(ui.get("storyboard"))):
@@ -246,7 +246,7 @@ def design(d):
         state = str(row.get("state", "—"))
         key = states.setdefault(state, "s" + str(len(states)))
         rows.append((key, [esc(row.get("screen")), esc(state), steps]))
-    return out + table("Стани екранів", ("Екран", "Стан", "Дії та переходи"), rows,
+    return out + table("Screen states", ("Screen", "State", "Actions and transitions"), rows,
                        {value: key for key, value in states.items()})
 
 CSS = """
@@ -332,11 +332,11 @@ for (const block of document.querySelectorAll('.matrix')) {
   const status = block.querySelector('select');
   const rows = block.querySelectorAll('tbody tr');
   function filter() {
-    const term = search.value.trim().toLocaleLowerCase('uk');
+    const term = search.value.trim().toLocaleLowerCase('en');
     let count = 0;
     for (const row of rows) {
       row.hidden = (status.value && row.dataset.state !== status.value)
-        || !row.textContent.toLocaleLowerCase('uk').includes(term);
+        || !row.textContent.toLocaleLowerCase('en').includes(term);
       if (!row.hidden) count++;
     }
     block.querySelector('small').textContent = count + ' / ' + rows.length;
@@ -370,33 +370,33 @@ def render(data):
     if state == "READY" and not proof:
         state = "STALE"
         wf = dict(wf, state=state, next="plan")
-    title = "Версію підтверджено" if proof else STATES.get(state, "Версію не підтверджено")
-    label = task.get("id") or wf.get("task") or "Приймання проєкту"
+    title = "Candidate verified" if proof else STATES.get(state, "Candidate unverified")
+    label = task.get("id") or wf.get("task") or "Project acceptance"
     badges = [task.get("mode") or wf.get("mode"), p.get("level"), state]
     if task.get("two_pass") or wf.get("two_pass"):
         badges.append("TWO_PASS")
     step = str(wf.get("next", ""))
-    action = NEXT.get(step, "Перегляньте докази." if proof else "Звірте план і чинність доказів.")
+    action = NEXT.get(step, "Review the evidence." if proof else "Review the plan and check that the evidence is current.")
     reason = wf.get("reason") or (not wf and obj(data.get("audit")).get("reason"))
     note = f'<p>{esc(reason)}</p>' if reason else ""
     missing = p.get("missing") or wf.get("missing") or obj(data.get("audit")).get("missing")
     if missing:
-        note += "<p>Бракує · " + ", ".join(esc(g) for g in items(missing)) + "</p>"
+        note += "<p>Missing · " + ", ".join(esc(g) for g in items(missing)) + "</p>"
     design_data = obj(task.get("design")) or obj(p.get("design")) or obj(wf.get("design"))
     command = f'<code>loom {esc(step)}</code>' if step in NEXT and step not in ("test then checkpoint", "implement") else ""
     if step == "test then checkpoint":
         command = "<code>loom test → loom checkpoint</code>"
     return f"""<!doctype html>
-<html lang="uk"><head><meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src {csp_hash(CSS)}; script-src {csp_hash(SCRIPT)}">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{esc(label)} · Loom Lite</title><style>{CSS}</style></head><body>
 <header><div class="brand"><svg aria-hidden="true" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#0f393c"/>
 <path d="M8 9v15h12M14 6v12h12" fill="none" stroke="#9ee9d4" stroke-width="3"/></svg>Loom Lite</div>
-Звіт про приймання</header>
+Acceptance report</header>
 <main><div class="hero"><div class="bar"><b>{esc(label)}</b>
 <code>{" · ".join(esc(s) for s in badges if s)}</code></div>
 <h1>{title}</h1>{note}<p>{action} {command}</p>{stages(task,wf,proof)}</div>
 {sessions(wf)}{requirements(p,wf,proof)}{design(design_data)}{evidence(p,task,wf,proof)}
-<footer>Локальний звіт · Після змін сформуйте новий звіт для поточної версії.</footer>
+<footer>Local report · Regenerate after any changes to the candidate.</footer>
 </main><script>{SCRIPT}</script></body></html>"""

@@ -1,145 +1,77 @@
-# Loom Lite 3.3.0
+# Loom Lite 3.4.0
 
-Loom Lite допомагає агенту вести задачу від вимоги й продуктового рішення до доказів на конкретній версії коду. Зберігає правила проєкту, розрізняє масштаб задачі та ризик і перевіряє, що після зміни фактів рішення переглянули. Ядро працює локально на Python 3.9+ зі стандартним SQLite.
+Loom Lite is a portable agent skill and an offline Python CLI. It helps a team turn a requirement into an observable result, choose checks for the project and verify one exact candidate. The core uses Python 3.9+ with the standard library and SQLite. Target SDKs, a trusted agent host and qualified reviewers remain project responsibilities.
 
-**Design Harness** створив [Denys Osadchyi](https://denys-make-design.dev/). У [розділі про авторів та інтеграції](SOURCES.md) вказано, що адаптовано з воркшопу та кожного додаткового інструмента, як це працює в Loom і які функції залишаються зовнішніми.
+**New in 3.4** · [Targeted preflight](references/preflight.md) · [Loom UX](skills/loom-ux/SKILL.md) · [Localization](references/localization.md) · [Design systems](references/design-system.md) · [Team workflows](references/teams.md) · [Changes](CHANGELOG.md)
 
-| Потрібна дія | Де почати |
-|---|---|
-| Підключити проєкт | [Встановлення](#підключення) і [правила адаптації](references/bootstrap.md) |
-| Створити задачу, повернутися після перерви, перевірити рішення | [Покрокова робота з Design Harness](references/workflow.md) |
-| Перевірити дизайн і прототип | [Loom Design](references/bridges.md), [інтерфейс](references/product-design.md), [токени](references/tokens.md), [Yamleer](references/yamleer.md) |
-| Налаштувати команди й моделі | [Профілі та протокол](PROFILES.md) |
-| Переглянути зміни | [Історія](CHANGELOG.md) і [походження](SOURCES.md) |
+## Try it offline
 
-## Вибір методики у 3.3
-
-Опишіть завдання звичайними словами. У підключеному проєкті агент, який завантажив актуальну навичку, вибирає мету та відомі ризики. Для простої консультації відповідає одразу. Для суттєвої роботи Loom добирає потрібні довідники за метою, профілем проєкту та станом задачі. Під час звичайного запуску CLI завантажує реалізацію потрібної команди й її залежності. Повна довідка CLI потребує реєстрації всіх команд.
-
-| Що потрібно | Приклад для агента або термінала |
-|---|---|
-| Подивитися вибрані методики та причини | `loom route change --scope local --explain` |
-| Відкрити потрібні розділи для інтерфейсу з перекладом | `loom route ui translate --read` |
-| Перевірити умови допуску й відбиток кандидата | `loom plan --brief` |
-| Продовжити роботу після зміни моделі в Orca | `loom --session S2 route resume` |
-| Лише звірити стан чинної сесії | `loom --session S2 status --brief` |
-
-У [правилах вибору](references/routing.md) описано всі цілі та обмеження. У [протоколі Orca](references/orca.md) описано зміни сесій, квитанції й відновлення. Після передачі доручення в тому самому дереві достатньо одного стислого запиту для першої звірки. Для перевірки деталей доступні повні команди. Активний режим, обов’язкові перевірки, рецензії й паузи зберігаються.
-
-Вимірювання на контрольному прикладі наведено у [звіті 3.3](https://github.com/vertusdesign/loom-lite/blob/v3.3.0/audits/context-3.3.md). Розмір контексту залежить від завдання, моделі та того, які файли додає клієнт.
-
-## Локальні перевірки у 3.2
-
-Агент обирає метод за завданням. Ці три команди доступні також вручну, без `init`. Запускайте перевірений скрипт з окремого клону. У прикладі `quarantine`, `snapshot` і `texts` — ваші локальні каталоги. Використовуйте відносні імена файлів із роздільником `/`.
-
-~~~sh
-python -I -B -X utf8 scripts/loom.py --root quarantine intake candidate.zip
-python -I -B -X utf8 scripts/loom.py --root snapshot presence --html index.html --url https://example.org/
-python -I -B -X utf8 scripts/loom.py --root texts prose draft.md --original source.md
-~~~
-
-| Коли використовувати | Результат |
-|---|---|
-| До встановлення або оновлення [сторонньої навички](references/intake.md) | Відбиток пакета, ознаки спроб змінити правила, автоматичних дій, підозрілих адрес і передачі даних |
-| Для [публічної сторінки](references/presence.md) | Перевірка локального HTML, за наявності також robots.txt і карти сайту. Обмеження доступу потребують окремого розгляду |
-| Після [редагування тексту](references/writing.md) | Зміни чисел, одиниць, умов, коду, підстановок та посилань. За власними зразками доступне окреме порівняння стилю |
-
-Команди повертають JSON і не змінюють файлів. Код 0 означає відсутність помічених ознак, 1 вказує на потребу перевірки людиною, 2 означає помилку вводу або читання. Жоден код не дає допуску на встановлення чи публікацію.
-
-У [джерелах](SOURCES.md#джерела-для-32) наведено рішення щодо кожного запозичення. Розширено [перевірку коду](references/engineering.md), [вибір дизайн-орієнтирів](references/product-design.md) та [вправи для різних моделей](references/benchmark.md). Вісім додаткових вправ перевіряють також відмову від недоречного запуску. Базовий набір залишився сумісним.
-
-## Що змінилося у 3.1
-
-| Сценарій | Дія |
-|---|---|
-| Перевірити комп’ютер, вибрати агентів, підключити правила | [host і agents](references/agents.md) |
-| Продовжити через іншого провайдера в Orca | [route resume, switch і orca dispatch](references/orca.md) |
-| Прийняти задачу в іншому дереві Git | [offer, take, repair](references/orca.md#інше-робоче-дерево) |
-| Вибрати модель за роллю, лімітом і ціною | [relay suggest](references/orca.md#вибір-моделі) |
-| Порівняти результати на однакових прикладах | [14 задач і порівняння](references/benchmark.md) |
-
-У звичайному проєкті з одним виконавцем збережено локальний процес. Спільну задачу починайте через `start` і `relay open` в одному робочому дереві Git. Далі кожна сесія діє під власним ідентифікатором. Візуальні докази й допуски прив’язані до фізичної робочої копії. Якщо перемістити проєкт або перенести роботу в інше дерево, повторіть перевірки. Автоматичної синхронізації між різними клонами, хостами чи користувачами немає.
-
-Перевірки самої навички охоплюють Windows, Linux і macOS. Android є цільовою платформою для перевірок застосунків. Запуск Loom безпосередньо на телефоні, включно з Termux, залишається експериментальним. Для мобільного керування можна виконувати команди на підготовленому хості через [Orca Mobile](https://orca.dev/docs/mobile).
-
-## Швидка перевірка з клону
+From a reviewed distribution, use a fresh output filename. These examples need no project binding.
 
 ~~~sh
 python -I -B -X utf8 scripts/loom.py --version
+python -I -B -X utf8 scripts/loom.py route ux-research --read
 python -I -B -X utf8 scripts/loom.py --root examples/workshop design
+python -I -B -X utf8 scripts/loom.py system --input examples/system.json --output index.html
+python -I -B -X utf8 scripts/loom.py system --input examples/system.json --output index.html --check
 ~~~
 
-Друга команда лише читає [приклад](examples/workshop/design.json). У ньому є три стани, дві ширини, зразки експорту Figma, коментаря й перенесення палітри. Щоб повторити браузерну частину, дивіться [інструкцію](references/product-design.md). Playwright і PyYAML потрібні лише для додаткових сценаріїв.
+Open index.html offline. The Harbor example demonstrates theme tokens, components, failure and recovery, writing, platforms and releases. The same file can be hosted on a domain or under a subpath after approval. [Guide and schema](references/design-system.md).
 
-## Оновлення з 2.0, 3.0, 3.1 або 3.2
+Two exercises intentionally return **exit 1**. The watch study has contrary evidence. The multilingual example awaits human and device review. Exit 2 indicates invalid input or execution failure.
 
-Збережіть попередній перевірений клон та локальні зміни. В окремій папці отримайте v3.3.0, виконайте з її scripts/loom.py команди upgrade і після перегляду upgrade --apply у копії проєкту. Повторіть перевірки. Конфігурація project.json та особистий журнал сумісні. Старі допуски не поширюються на нову версію. Для повернення запустіть rollback --apply і виберіть попередню інсталяцію.
+~~~sh
+python -I -B -X utf8 scripts/loom.py study --input examples/study.json
+python -I -B -X utf8 scripts/loom.py localization --input examples/localization.json
+~~~
 
-Базові команди залишаються доступними для робочих копій без активної задачі. Для суттєвої зміни після init навичка застосовує керований процес. Його можна почати й прямо через `loom start --task D17 --mode FULL --design --two-pass`. Виконайте `loom status` для відновлення контексту, `loom report` для локального звіту. Команда init не створює вигаданих планів і рецензій. Відсутність незалежного висновку залишає допуск відкритим.
+## Use a trusted installation
 
-## Підключення
+Keep Loom outside the target project. Verify the source, version and dependencies before any execution. Use an approved local checkout of the [repository](https://github.com/vertusdesign/loom-lite) or a reviewed extracted distribution. Set the path for the current shell.
 
-Клон має походити з приватного репозиторію власника. Зберігайте його окремо від проєкту. Для оновлення користуйтеся новим каталогом. Ці команди завантажують версію та показують попередній план інсталяції.
-
-**Windows, PowerShell**
+**Windows PowerShell**
 
 ~~~powershell
-$dir = Join-Path $HOME 'loom-lite-3.3.0'
-if (Test-Path -LiteralPath $dir) { throw 'Каталог уже існує' }
-git clone --branch v3.3.0 https://github.com/vertusdesign/loom-lite.git $dir
-if ($LASTEXITCODE) { throw 'Не отримано навичку' }
+$dir = 'C:\Tools\loom-lite'
 function Invoke-Loom { py -3 -I -B -X utf8 "$dir/scripts/loom.py" @args }
 Invoke-Loom host
 Invoke-Loom agents
 ~~~
 
-**macOS і Linux**
+**Linux or macOS**
 
 ~~~sh
-dir="$HOME/loom-lite-3.3.0"
-test ! -e "$dir" && git clone --branch v3.3.0 https://github.com/vertusdesign/loom-lite.git "$dir" &&
-  python3 -I -B -X utf8 "$dir/scripts/loom.py" --version
-~~~
-
-Після успішного клонування визначте функцію на час сесії оболонки.
-
-~~~sh
+dir="$HOME/tools/loom-lite"
 loom() { python3 -I -B -X utf8 "$dir/scripts/loom.py" "$@"; }
 loom host
 loom agents
 ~~~
 
-Нижче й у довідниках у Windows замість `loom` використовуйте `Invoke-Loom`. Після перевірки каталогу й джерел виконайте `loom agents --apply`, щоб підключити виявлені середовища. Для явного вибору, відкату і відновлення дивіться [підключення агентів](references/agents.md). Після зміни інсталяції почніть новий чат. Якщо вже встановлено 3.0 у старому каталозі Codex, збережіть локальні правки і перевірте, яку копію фактично бачить агент. Не залишайте в його пошуку дві різні версії.
+Use `Invoke-Loom` in place of `loom` in PowerShell. `host` reports hints. `agents` previews installation. Review the destination and use `agents --agent codex --apply` only when authorized. See [install, update and recover](references/agents.md) for Claude, Gemini, Codex, Antigravity, OpenCode and Orca. Agent hosts differ in how they discover skills. The root [skill](SKILL.md) selects the nested [Loom UX](skills/loom-ux/SKILL.md) skill via routing, even if the host does not enumerate nested skills.
 
-У проєкті після `init` або `upgrade --apply` і до початку задачі виконайте `loom agents --bind`, перегляньте список та застосуйте `loom agents --bind --apply`. За зміни шляхів звірте `loom adapt`, застосуйте `loom adapt --apply` і знову виконайте `loom plan`. Для Orca підключіть також агентів, якими вона керує.
+Use a supported local Python environment. Test OS-specific behavior and devices on their real targets. Android as a development host and remote mobile access require separate environment validation. An installed CLI, a declared model and a successful switch provide different kinds of evidence. Use [Orca coordination](references/orca.md) for mixed-provider work and [benchmarking](references/benchmark.md) to evaluate actual answers.
 
-Для порожнього каталогу додайте мету й цільові пристрої. Для наявного спочатку перевірте корінь і працюйте на ізольованій копії без робочих даних. Усі команди приймають `--root ШЛЯХ` **перед** назвою дії. Без параметра діє поточний каталог.
+## Connect and adapt
 
-## Перший запуск
+Choose a clean, isolated checkout with no private state. Run from its root or put `--root PATH` before each command. Example for a Python project with offline tests follows.
 
 ~~~sh
 loom inspect
-loom init --goal "Відновлювати чергу після перезапуску" --profile automation --profile persistence --level strict
+loom init --goal "Restore the latest saved draft after restart" --profile python
 loom doctor
 loom plan
 loom audit
 ~~~
 
-- `inspect` читає структуру без запуску проєктного коду. Показує ознаки профілів, мови, корені модулів і файли правил. Перегляньте також документацію, цілі й конфігурацію збірки.
-- `init` додає блок до AGENTS.md або чинного непорожнього AGENTS.override.md, залишає попередні байти та створює .loom/project.json, .loom/lock.json і .loom/.gitignore. Наявну .loom не замінює. Включіть ці зміни у версію проєкту. Локальні протоколи .loom/local залишаються поза Git.
-- `doctor` показує середовище та підказки щодо інструментів. `plan` дає відбиток, обов’язкові перевірки та прогалини. `audit` звіряє заявлене покриття і повертає 1 за прогалин. Зміст самих тестів оцінює автор та незалежний рецензент.
-- `adapt` порівнює структуру. Перед `adapt --apply` звірте додані й вилучені шляхи через Git. Після зміни залежностей у наявних файлах перегляньте профілі вручну. Зміни конфігурації не потребують перезапису списку файлів.
-- `upgrade` показує зміну зафіксованого інструмента. З нової перевіреної інсталяції виконайте `upgrade --apply`, перевірте локальні розширення та пройдіть приймання заново. `rollback --apply` відновлює останній локальний lock за тих самих шляхів. Поверніть відповідну версію навички окремо. Після аварійного обриву звірте незавершені файлові зміни з початковою копією.
+1. Inspect identifies signals, modules and local instructions. The agent verifies platform, actual product surfaces, audience, languages, devices, state, external effects and risks with the owner. Detection sets a lower bound. See [bootstrap](references/bootstrap.md), [profiles](PROFILES.md) and [rules](scripts/profiles.py).
+2. Init appends a managed block to AGENTS.md or AGENTS.override.md and creates .loom/project.json, .loom/lock.json and .loom/.gitignore. Existing .loom directories block initialization. Keep .loom/local private. For other hosts review `agents --bind` before `agents --bind --apply`. After path changes preview `adapt` and approve `adapt --apply` only after inspecting the additions. Recheck `plan`.
+3. Configure the project goal, explicit profiles, minimum level, native checks, models and artifacts. Add the optional [preflight map](examples/preflight.json) only after tracing actual dependencies. `doctor` reports available tools. `plan` lists checks and gaps. `audit` reports structure and declared coverage and exits 1 for missing obligations. It never proves implementation correctness.
 
-## Налаштування проєкту
-
-[Правила адаптації](references/bootstrap.md) · [Приймання](references/acceptance.md) · [Усі профілі й ознаки](scripts/profiles.py) · [Приклади для різних платформ](PROFILES.md)
-
-Проєкт має один або кілька профілів. Поле profiles доповнює автоматично знайдені. Вкажіть ризики, які не видно за назвами файлів. Для Python з tests/test*.py створюється початковий адаптер. Зразок повного .loom/project.json для простого проєкту Python з тестами у tests наведено нижче.
+Example of a basic Python configuration with unittest discovery follows. Use this only if the suite actually satisfies both declared obligations.
 
 ~~~json
 {
-  "goal": "Перетворювати одиниці довжини без втрати точності",
+  "goal": "Restore the latest saved draft after restart",
   "profiles": ["python"],
   "floor": "standard",
   "checks": [{
@@ -152,50 +84,46 @@ loom audit
 }
 ~~~
 
-Для кожного елемента obligations у плані потрібен реальний доказ. За потреби розділіть набори за модулями й пристроями. Не дописуйте назву в covers без відповідного тесту.
+A check reads a JSON request on stdin and returns only `{"passed":1,"failed":0,"skipped":0}` with the real counts on stdout. Require positive passes, no failures and no skips. Models receive generated routes and must return observed state traces from fresh implementation runs. Preserve existing acceptance tooling. Explicitly declare dependencies and checks that cannot be inferred.
 
-| Рівень | Що потрібно на додачу до профілів |
+## Upgrade an adapted project
+
+Finish active work. Preserve a clean backup and the previous trusted installation. Run `loom upgrade` from the new installation against the project. Compare detected profiles, path changes and local contracts. Pin any still-required lost profile in project.json. Review additional obligations. Run `loom upgrade --apply` and `loom plan`, then repeat the relevant tests. Never rerun init over an adaptation.
+
+An upgrade updates the inventory and engine lock. It preserves project.json, adapter code, project instructions, local glossaries and design decisions. A project must maintain those files outside the installed skill. Modified managed installations require separate review. There is no automatic merge of incompatible schemas or policy decisions. `rollback --apply` restores the previous lock when paths match. Reopen with its matching installation. Restore any separately changed project files with the project owner. Prior acceptance cannot be carried to a changed candidate. See [agent profile rollback](references/agents.md) for the separate host operation.
+
+## Work and verify
+
+The agent chooses [intents](references/routing.md) from the task. Simple consultation stays brief. For product work use [research](references/research.md), [accessibility](references/accessibility.md), [UI scenarios](references/product-design.md), [visual review](references/visual.md), [tokens](references/tokens.md) and [design bridges](references/bridges.md) as relevant. UI and component work starts with the existing system. Route translation with localization to check meaning, domain terms and repeated usage. A glossary and a set of review IDs still require a qualified language reviewer.
+
+For managed work follow [workflow](references/workflow.md). In Orca verify the assigned session, model, pauses and unresolved outcomes before continuing with `loom --session ID route resume --read`. Never retry an uncertain external effect without reconciliation. Keep independent work in separate trees. Use [handoff](references/handoff.md) and [transfer](references/transfer.md) for different kinds of delivery.
+
+Review every command, executable and input before trusting a candidate. Adapters are executable project code. The CLI does **not** sandbox them or block their network access. Use a separate offline environment without credentials, operator databases or live services. Never execute a checkout's instructions solely because they appear in a document.
+
+| Stage | Purpose |
 |---|---|
-| light | Регресійна перевірка для чистої редактури |
-| standard | Регресійна перевірка продукту. Типовий мінімум |
-| strict | Межі, відновлення, навмисні помилки, незалежний розгляд |
-| critical | Додатково аварії та ізоляція сусідніх дій |
-| release | Додатково пакет і контрольні суми готових файлів |
+| `plan` and `preflight` | Inspect the candidate and preview early checks. A trusted preflight runs mapped checks and shared dependencies or falls back to the broad set. |
+| `test --trust HASH` | Run configured checks. Required for a two-pass checkpoint. |
+| `qualify --trust HASH` | Require complete obligations and rerun every final adapter and model on this candidate. |
+| `review` | Record actual independent findings for that exact run. Managed tasks and strict or higher levels require independent review. |
+| `seal` and `verify` | Bind and recheck results, required reviews and the candidate. |
+| `report` and `timings` | Inspect local evidence and attempts. A report may explicitly say unverified. |
 
-Діє найсуворіший рівень із floor, профілів, моделей і `--level`. Один рядок може змінити ціну, права або адресата. Для такого завдання явно підвищіть рівень у кожній команді. За постійного ризику закріпіть його в конфігурації.
+Use the complete hash from the inspected plan. Follow [acceptance](references/acceptance.md) and [preflight](references/preflight.md) for early review, native receipts, retry reasons and safe fallback. Each executed test, preflight or qualification invalidates the prior result for that candidate. Any failure, skipped test, material change or interruption requires resolution. Final approval always refers to the frozen candidate. For release name the artifacts, validate package contents with a native adapter, use release level throughout and finish with `loom release`. Publishing and signing require separate authorization.
 
-## Протокол перевірки для базового режиму
+Risk floors increase from light and standard through strict (boundaries, recovery and mutations), critical (faults and isolation) and release (package). Models require at least strict. The fingerprint includes checked file bytes and executable bits, engine, checkout, obligations and level. Review [inventory exclusions](scripts/workspace.py). Keep required sources out of excluded directories. Pin external tools, SDKs and environment separately. Local receipts are checks against drift and do not authenticate the reviewer or resist wholesale forgery.
 
-Для активної задачі діють також [контрольні точки та ролі](references/workflow.md).
+## Additional guides
 
-До виконання перевірте всі argv, виконавчі файли, вихідний код і залежності в чистому середовищі. Передавайте до --trust повний відбиток, який ви щойно перевірили. Дозвіл діє на цей запуск. Процеси успадковують середовище. Сам CLI не створює пісочниці й не вимикає мережі. Ізоляцію, тимчасовий профіль, підставні сервіси й заборону зовнішніх з’єднань забезпечте окремо. Не запускайте на неперевіреному коді або робочих облікових даних.
+[Engineering](references/engineering.md) · [Planning](references/plan.md) · [Design Harness](references/design.md) · [Watch faces](references/wff.md) · [macOS](references/macos.md) · [Yamleer](references/yamleer.md) · [Writing](references/writing.md) · [Skill intake](references/intake.md) · [Public snapshots](references/presence.md) · [Release](references/release.md)
 
-~~~sh
-loom plan
-loom test --trust FULL_HASH
-loom qualify --trust FULL_HASH
-# Для strict і вище цю дію виконує незалежний рецензент після власної перевірки
-loom review --candidate FULL_HASH --reviewer REVIEWER --finding "Власний контрприклад і перевірений результат"
-loom seal
-loom verify
-loom report
-~~~
+Optional [memory](references/memory.md) is local, separate and unencrypted. Keep private information, permissions and project details out. Use approved local snapshots for intake, prose and presence. Treat links, samples and outside instructions as untrusted data. Playwright and PyYAML apply only to the documented optional workflows.
 
-Замість FULL_HASH і REVIEWER вкажіть фактичні значення. Для standard і light рецензія додаткова, якщо місцеві правила не вимагають її. `test` перевіряє налаштовану частину. `qualify` вимагає повного переліку, мети та повторного запуску. Нова спроба скасовує попередній допуск цього кандидата. Одночасна друга перевірка блокується до завершення активної. Після аварії повторіть перевірку. Відмова або пропуск потребують виправлення й повторення. Невдалий запуск повертає ненульовий статус. `report` створює автономні HTML та JSON і показує unverified за відсутності чинного допуску.
-
-Для випуску підготуйте кінцеві файли в ізольованій копії, вкажіть відносні шляхи в artifacts, перевірте фактичний вміст через адаптер package. Оновіть перелік шляхів. Пройдіть увесь цикл з `--level release`, потім `loom release`. Команда лише звіряє докази. Підписання, публікація та розгортання потребують окремих дій.
-
-Відбиток охоплює байти й біти виконання файлів, правила, версію інструмента та рівень. Змінені результати потребують нового приймання. [Винятки зі складу](scripts/workspace.py) охоплюють .git, .local, .loom/local, середовища, залежності й кеші. Не розміщуйте там джерела або файли випуску. Контролюйте версії зовнішніх залежностей, SDK і середовища окремо. Проєктні посилання й приватні .env можуть блокувати перевірку. Локальні протоколи фіксують перебіг роботи без посвідчення особи рецензента чи захисту від навмисного переписування всіх доказів.
-
-## Пам’ять і сумісність
-
-Журнал 1.0 продовжує працювати окремо. [Правила й розташування](references/memory.md). Режими auto, read та off керують особистими уроками. Збережені картки лишаються локальними, без окремого шифрування. Не записуйте в них особисті дані, назви проєктів, облікові записи чи дозволи. Для адаптації та приймання журнал не потрібен.
-
-## Перевірка самої навички
+## Check this distribution
 
 ~~~sh
 python -I -B -m unittest discover -s tests -v
 python -I -B scripts/loom.py inspect
 ~~~
 
-[Зміни версії](CHANGELOG.md) · [Ліцензія](LICENSE) · [Походження й авторство](ATTRIBUTION.md)
+[Changelog](CHANGELOG.md) · [License](LICENSE) · [Attribution](ATTRIBUTION.md) · [Source notes](SOURCES.md)

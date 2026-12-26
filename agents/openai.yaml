@@ -1,4 +1,4 @@
 interface:
   display_name: "Loom Lite"
-  short_description: "Вимоги, дизайн, перевірка змін та приймання проєктів"
-  default_prompt: "Застосуй $loom-lite до цього проєкту, врахуй його правила, ризики й перевірений досвід."
+  short_description: "Plan, design and verify exact project changes"
+  default_prompt: "Apply $loom-lite to this project using local rules, risk and verified evidence."

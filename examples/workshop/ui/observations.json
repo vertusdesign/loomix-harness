@@ -21,7 +21,7 @@
           "hit": true,
           "focusVisible": true,
           "role": "button",
-          "name": "Зберегти",
+          "name": "Save",
           "to": "error"
         },
         {
@@ -36,7 +36,7 @@
           "hit": true,
           "focusVisible": true,
           "role": "button",
-          "name": "Скасувати",
+          "name": "Cancel",
           "to": "exit"
         }
       ]
@@ -61,7 +61,7 @@
           "hit": true,
           "focusVisible": true,
           "role": "button",
-          "name": "Повторити",
+          "name": "Retry",
           "to": "success"
         },
         {
@@ -76,7 +76,7 @@
           "hit": true,
           "focusVisible": true,
           "role": "button",
-          "name": "Скасувати",
+          "name": "Cancel",
           "to": "exit"
         }
       ]
@@ -101,7 +101,7 @@
           "hit": true,
           "focusVisible": true,
           "role": "button",
-          "name": "Готово",
+          "name": "Done",
           "to": "exit"
         }
       ]
@@ -126,7 +126,7 @@
           "hit": true,
           "focusVisible": true,
           "role": "button",
-          "name": "Зберегти",
+          "name": "Save",
           "to": "error"
         },
         {
@@ -141,7 +141,7 @@
           "hit": true,
           "focusVisible": true,
           "role": "button",
-          "name": "Скасувати",
+          "name": "Cancel",
           "to": "exit"
         }
       ]
@@ -166,7 +166,7 @@
           "hit": true,
           "focusVisible": true,
           "role": "button",
-          "name": "Повторити",
+          "name": "Retry",
           "to": "success"
         },
         {
@@ -181,7 +181,7 @@
           "hit": true,
           "focusVisible": true,
           "role": "button",
-          "name": "Скасувати",
+          "name": "Cancel",
           "to": "exit"
         }
       ]
@@ -206,7 +206,7 @@
           "hit": true,
           "focusVisible": true,
           "role": "button",
-          "name": "Готово",
+          "name": "Done",
           "to": "exit"
         }
       ]

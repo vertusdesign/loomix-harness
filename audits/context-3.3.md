@@ -1,37 +1,37 @@
-# Порівняння Loom Lite 3.2.0 та 3.3.0
+# Loom Lite 3.2.0 and 3.3.0 comparison
 
-Мета перевірки — виміряти внесок самого інструмента в час запуску й обсяг даних, які агент отримує для конкретного завдання. У вимірі не брали участі зовнішні моделі. Вартість в API, якість відповідей і фактичне заповнення контексту окремих клієнтів не вимірювалися.
+This study measured how much Loom itself contributed to startup time and the amount of data an agent received for a specific task. It involved no external models. The study excluded API costs, response quality and actual client context usage.
 
-## Контекст
+## Context
 
-| Вхід або результат роботи | 3.2 | 3.3 | Зменшення |
+| Input or result | 3.2 | 3.3 | Reduction |
 |---|---:|---:|---:|
-| SKILL.md, слів за пробілами | 1 014 | 443 | 56% |
-| SKILL.md, токенів | 1 453 | 653 | 55% |
-| Коректура, стартова інструкція та метод, токенів | 2 274 | 892 | 61% |
-| Первинна звірка сесії, токенів | 2 240 | 178 | 92% |
-| Звірка з вибором методик, токенів | 2 240 | 207 | 91% |
+| SKILL.md, whitespace-separated words | 1,014 | 443 | 56% |
+| SKILL.md, tokens | 1,453 | 653 | 55% |
+| Proofreading, startup instructions and method, tokens | 2,274 | 892 | 61% |
+| Initial session check, tokens | 2,240 | 178 | 92% |
+| Session check with method selection, tokens | 2,240 | 207 | 91% |
 
-Використано tiktoken 0.12.0 та кодування o200k_base, тільки для вимірювання. У Loom немає залежності від цього пакета. Для Claude, Gemini та інших токенізаторів кількість може відрізнятися. Порівняння для коректури включає повний references/writing.md у 3.2 і JSON команди `route proofread --read` у 3.3. Не враховано сам рукопис, відповідь моделі та історію діалогу.
+The measurements used tiktoken 0.12.0 with o200k_base. Loom has no dependency on this package. Claude, Gemini and other tokenizers may yield different counts. The proofreading comparison includes the full references/writing.md in 3.2 and the JSON from `route proofread --read` in 3.3. It excludes the manuscript, model response and conversation history.
 
-Для повторного входу у 3.2 використано `relay show` разом із `--session S6 status`. У 3.3 виконано один із двох запитів, відповідно `--session S6 status --brief` або `--session S6 route resume`. Стислі результати не містять повного журналу, довільних пояснень та всього тексту вимог. Агент читає відповідні вимоги й деталі відкритих зауважень окремо. За потреби повної історії витрати будуть вищими. Не всі повідомлення стали коротшими. Наприклад, inspect повернув 67 токенів проти 61 через нове поле підказок.
+For reentry, 3.2 used `relay show` together with `--session S6 status`. The two corresponding 3.3 cases each used a single request, `--session S6 status --brief` or `--session S6 route resume`. Brief results omit the full journal, free-form explanations and full requirement text. The agent reads relevant requirements and open findings separately. Retrieving the full history costs more. Some responses grew. For example, `inspect` returned 67 tokens compared with 61 due to the new hints field.
 
-## Час роботи
+## Runtime
 
-Windows, Python 3.13.15. У таблиці медіана повного часу запуску дочірнього процесу та отримання результату. Для попередньої звірки підсумовано два послідовні виклики. Це вимір на невеликому тестовому проєкті. Тривалість перевірок користувацького проєкту не оцінювалася.
+The measurements used Windows and Python 3.13.15. Values are medians of end-to-end time from child process launch to receiving the result. The earlier session check combines two sequential calls. The study used a small test project and excluded the runtime of user project checks.
 
-| Операція | 3.2, мс | 3.3, мс |
+| Operation | 3.2, ms | 3.3, ms |
 |---|---:|---:|
-| --version | 122,14 | 55,51 |
-| inspect | 122,68 | 56,87 |
-| Перша звірка стану | 296,03 | 101,49 |
-| Звірка і вибір методик | 292,89 | 128,37 |
+| --version | 122.14 | 55.51 |
+| inspect | 122.68 | 56.87 |
+| Initial session check | 296.03 | 101.49 |
+| Session check and method selection | 292.89 | 128.37 |
 
-## Як повторити
+## Reproduce the measurements
 
-1. Використайте перевірені клони обох тегів, однаковий Python з параметрами `-I -B -X utf8` та окремі порожні тимчасові папки. Підготуйте в кожній незалежний Git-репозиторій з app.py та tests/test_math.py з одним успішним unittest. У кожному запускайте відповідний зовнішній scripts/loom.py.
-2. Виконайте `init --goal "Small demonstration"`, `start --task T1`, а потім `relay open` для A0 і S0. Шість разів виконайте `--session Sпопередня relay switch` з новим виконавцем Ai, сесією Si та однаковою причиною «Fixture change». Нумерація від 0 до 6. Чергуйте назви адаптерів codex, claude і gemini та синтетичні ідентифікатори v0, v1, v2 й fixture-0, fixture-1, fixture-2. Зовнішні процеси постачальників не потрібні. Стадія INTAKE, без запуску програм проєкту.
-3. Для кожного рядка таблиці виконайте один прогрів кожної версії. Далі зробіть 15 пар вимірювань з чергуванням порядку версій. Використовуйте монотонний perf_counter і новий процес на команду. Перевіряйте успішне завершення. Два рядки звірки мають окремі серії вимірювань. Для контрольної коректури використайте порожній каталог без прив’язки.
-4. Порахуйте encode_ordinary після заміни CRLF на LF. Для CLI приберіть зовнішні пробіли й об’єднайте стару пару одним LF. Для Markdown збережіть кінцевий LF. [Результати кожного запуску](context-3.3.json) містять два масиви у порядку 3.2 та 3.3. У core для кожної версії вказано слова, токени та байти.
+1. Use verified clones of both tags, the same Python interpreter with `-I -B -X utf8` and separate empty temporary directories. In each directory prepare an independent Git repository with app.py and tests/test_math.py containing one passing unittest. Use the corresponding external scripts/loom.py for each repository.
+2. Run `init --goal "Small demonstration"`, `start --task T1` and then `relay open` for A0 and S0. Make six switches using `--session PREVIOUS_SESSION relay switch` with a new worker Ai, session Si and the same reason, “Fixture change”. Number the participants from 0 to 6. Cycle through adapter names codex, claude and gemini and synthetic IDs v0, v1, v2 and fixture-0, fixture-1, fixture-2. Stay at INTAKE without running project programs. No external provider processes are required.
+3. For each timing row, warm up each version once. Then measure 15 pairs, alternating version order. Use the monotonic perf_counter and a new process per command. Check for successful completion. Measure the two session checks in separate series. Use an empty unbound directory for the proofreading control.
+4. Count tokens with encode_ordinary after converting CRLF to LF. For CLI output strip outer whitespace and join the earlier pair with one LF. Preserve the trailing LF for Markdown. [Individual results](context-3.3.json) include two arrays ordered by version, 3.2 then 3.3. For each version, core lists words, tokens and bytes.
 
-Читайте [правила вибору](../references/routing.md) та [перевірки сесій](../tests/test_brief.py) для меж застосування. Виграш у часі не є умовою допуску. Перевірки відбитків, актуальності доказів та повноти приймання виконуються незалежно від показаного обсягу.
+See the [routing rules](../references/routing.md) and [session tests](../tests/test_brief.py) for applicability. Timing gains play no part in acceptance. Fingerprint, evidence freshness and acceptance completeness checks run independently of output length.

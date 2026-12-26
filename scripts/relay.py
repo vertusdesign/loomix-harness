@@ -10,7 +10,7 @@ from workspace import CACHE, checkout, digest, file_lock, inventory, need, read,
 
 REF = CACHE + "relay.json"
 ROLES = ("worker", "planner", "advisor", "product", "technical")
-READS = {"status", "report", "plan", "inspect", "audit", "doctor", "verify", "release"}
+READS = {"status", "report", "plan", "inspect", "audit", "doctor", "verify", "release", "timings"}
 
 
 def register(sub):
@@ -22,7 +22,7 @@ def register(sub):
     for name in ("open", "show", "assign", "switch", "offer", "take", "cancel", "repair", "detach"):
         p = actions.add_parser(name)
         if name in ("open", "switch", "assign", "offer", "take", "cancel"):
-            p.add_argument("--brief", action="store_true", help="Лише квитанція зміни журналу")
+            p.add_argument("--brief", action="store_true", help="Show only the journal receipt")
         if name in ("take", "show", "repair", "detach"):
             p.add_argument("--task", required=name in ("take", "repair"))
         if name in ("take", "open", "switch", "assign"):

@@ -1,46 +1,55 @@
-# Історія змін
+# Changelog
+
+## 3.4.0
+
+- Added [preflight](references/preflight.md), dependency-aware selection, required inputs, early adapters, local stage timings and optional transfer of listed native JSON reports between trusted linked worktrees. Final qualification runs the complete configured set.
+- Added the [Loom UX skill](skills/loom-ux/SKILL.md), research traceability checks, accessibility audits, service design and [team workflows](references/teams.md). Expanded intent routing while keeping small tasks independent.
+- Added [localization](references/localization.md) checks for context-specific terms, regional registers, format arguments, watch tokens, plurals, direction and review revisions.
+- Added [design system](references/design-system.md) contracts, a portable HTML generator, reproducibility checks, platform guidance, release history and a synthetic example.
+- Expanded locale detection and added upgrade safeguards for lost profile detections and active tasks. Existing project rules and configuration remain project-owned. Previously generated agent instructions are recognized without rewriting them.
+- Standardized framework copy, CLI, documentation, dashboard, workshop and benchmark prompts in English. The new benchmark prompts change the suite fingerprints. Export fresh suites for new answers. Use the matching older version for archived answers. Multilingual input, language checks and test fixtures remain supported.
 
 ## 3.3.0
 
-- Зменшено стартову інструкцію та відкладено завантаження модулів CLI до вибору команди. [route](references/routing.md) добирає методики, показує причини вибору й читає потрібні розділи. Додано підказки за структурою проєкту для Telegram, SQLite, браузерів, настільних застосунків та публічних сайтів.
-- Для простого запиту й редактури передбачено окремі режими. Для змін масштаб роботи враховує ризики та вже зафіксовані вимоги. Повне приймання й короткий план використовують однаковий розрахунок обов’язків.
-- [Orca](references/orca.md) отримала стислий стан сесії та квитанції передачі. Новий агент бачить роль, актуальні перепони й наступний крок без повторення всієї історії. Відновлення після невизначеного запуску має пріоритет. Старий власник зберігається в історії.
-- Збережено формати project.json, журналу задач і попередніх вправ для порівняння моделей. Для наявних проєктів перегляньте upgrade і повторіть приймання. Оновлення профілів і їхній відкат виконуйте інструментом 3.3.
+- Shortened the startup instructions and deferred CLI module loading until command selection. [route](references/routing.md) selects methods, explains its choices and reads the relevant sections. Project structure now suggests possible Telegram, SQLite, browser, desktop and public website components.
+- Added separate modes for simple questions and editorial work. For changes, scope now reflects risks and existing requirements. Full acceptance and the brief plan use the same rules to calculate obligations.
+- Added concise session status and handoff receipts for [Orca](references/orca.md). Incoming agents can see their role, current blockers and next step without replaying the entire history. Reconciling an uncertain launch takes priority. The history retains the previous owner.
+- Preserved the formats of `project.json`, task journals and existing model comparison exercises. For existing projects, review `upgrade` and repeat acceptance. Use the 3.3 tool for profile upgrades and rollbacks.
 
 ## 3.2.0
 
-- Додано локальні команди [intake](references/intake.md), [presence](references/presence.md) і [prose](references/writing.md). Вони доступні до підключення проєкту. Зовнішні пакети й сервіси не потрібні.
-- Додано окремий набір восьми вправ `benchmark --routing` для перевірки вибору інструмента і меж доручення. Базові 14 вправ зберегли попередній відбиток.
-- Уточнено [правила рев’ю](references/engineering.md), вибір візуальних орієнтирів, роботу з недовіреними матеріалами в Orca та збереження сенсу під час редактури. [Походження методів](SOURCES.md) містить посилання на перевірені версії.
-- Формат налаштувань збережено. Для підключених проєктів оновіть прив’язку й повторіть приймання. Щоб відкотити встановлені профілі після оновлення, використайте `agents --rollback` із клону 3.2, який розпізнає нові файли.
+- Added local [intake](references/intake.md), [presence](references/presence.md) and [prose](references/writing.md) commands. They work before project binding and require no external packages or services.
+- Added eight optional `benchmark --routing` exercises for tool selection and task boundaries. The original 14 exercises retain their previous fingerprint.
+- Clarified [code review](references/engineering.md), visual reference selection, handling untrusted material in Orca and preserving meaning during editing. [Sources](SOURCES.md) links to the revisions reviewed.
+- Kept the configuration format. Update existing bindings and repeat acceptance. To roll back installed profiles after upgrading, run `agents --rollback` from a 3.2 clone that recognizes the new files.
 
 ## 3.1.0
 
-- Додано виявлення й установлення навички для Codex, Claude Code, Gemini CLI, Antigravity та OpenCode. Підключення правил проєкту, відкат і відновлення можна перевірити до змін.
-- Для Orca додано перевірку робочої копії, список агентів, контрольований запуск і звіряння незрозумілого результату. Зміна моделі, ліміти та розподіл ролей описані в [процесі передачі](references/orca.md).
-- Спільний журнал у Git зберігає вимоги, відкриті зауваження, паузи, ролі та історію. Одна задача має одного поточного виконавця із правом запису. Копіювання робочої папки не переносить її допуск.
-- Нові журнали методик не залежать від каталогу Codex. Збережені журнали залишаються на місці. Додано діагностику ОС і 14 відтворюваних завдань для оцінювання моделей.
-- Для переходу з 3.0 потрібні оновлення прив’язки й повторне приймання. Уже створені локальні задачі можна підключити до спільного журналу через `relay open`. Ідентифікатори учасників декларуються. Фактичні сесії перевіряє координатор.
+- Added skill detection and installation for Codex, Claude Code, Gemini CLI, Antigravity and OpenCode. Preview project rule binding, rollback and recovery before making changes.
+- Added Orca checkout verification, agent listing, controlled launches and reconciliation of uncertain outcomes. The [handoff guide](references/orca.md) covers model switching, limits and roles.
+- The shared Git journal preserves requirements, open findings, pauses, roles and history. Each task has one current writer. Copying the working directory does not transfer acceptance.
+- New method journals are independent of the Codex directory. Existing journals stay in place. Added OS diagnostics and 14 reproducible model evaluation tasks.
+- Upgrading from 3.0 requires updating the binding and repeating acceptance. Use `relay open` to attach existing local tasks to the shared journal. Participants declare their identities. The coordinator checks the actual sessions.
 
 ## 3.0.0
 
-- [Design Harness та джерела](SOURCES.md) · автор фреймворку [Denys Osadchyi](https://denys-make-design.dev/).
-- Додано режими MICRO, FAST, FULL, реєстр вимог і рішень, етапи E1, W1, I1, W2, незалежні плани, межі запису, паузу, повернення, зауваження та передачу.
-- TWO_PASS фіксує перевірену поведінку до оформлення й вимагає повторного запуску для зміненої версії. Зміна захищених джерел блокує другий прохід.
-- Loom Design підтримує результати фаз, коментарі, перевірку екранів, словник компонентів, читання експортів Figmosha, кольори та перенесення стилів. Матеріали перевіряються локально.
-- Звіт показує стани, докази, прогалини й наступну дію. Додано незалежні негативні приклади, демонстраційну форму та сценарій збору спостережень у браузері.
-- Базова конфігурація й журнал 2.0 зберігаються. Версію в проєктах із наявним lock треба оновити через upgrade. Потрібен новий прогін.
+- Adapted [Design Harness](SOURCES.md), a framework by [Denys Osadchyi](https://denys-make-design.dev/).
+- Added MICRO, FAST and FULL modes, a requirements and decisions register, E1, W1, I1 and W2 stages, independent plans, write boundaries, pause and resume, findings and handoff.
+- TWO_PASS records verified behavior before presentation work and requires a fresh run on the changed revision. Changes to protected sources block the second pass.
+- Loom Design supports phase outputs, comments, screen checks, a component vocabulary, Figmosha export reading, colors and style migration. It validates materials locally.
+- The report shows states, evidence, gaps and the next action. Added independent negative examples, a demo form and a browser observation script.
+- Preserved the 2.0 base configuration and journal. For projects with an existing lock, run `upgrade` and repeat the checks.
 
 ## 2.0.0
 
-- Додано прив’язку до окремого проєкту, одночасні профілі й мінімальні рівні перевірки за наслідками змін.
-- Додано виявлення змін структури, версію інструмента, оновлення й повернення попередньої прив’язки.
-- Додано виконувані моделі станів, суміжні пари, довгі маршрути та порівняння з фактичною поведінкою.
-- Додано адаптери unittest і JUnit XML, незалежну рецензію, перевірку точного складу, звірку файлів випуску, локальні HTML і JSON.
-- Додано перевірку власника й приватності журналу у Windows зі збереженням правил macOS і Linux.
-- Додано тести на неповний запуск, застарілий кеш, одночасні перевірки, зміну результатів та відмови під час підключення.
-- Чинні проєкти зберігають власні процеси. Встановлення навички не змінює їх автоматично. Для підключення потрібен init у вибраному каталозі.
+- Added per-project binding, concurrent profiles and minimum check levels based on impact.
+- Added structural drift detection, tool version tracking, upgrades and restoration of earlier bindings.
+- Added executable state models, adjacent transition pairs, long routes and comparison with observed behavior.
+- Added unittest and JUnit XML adapters, independent review, exact candidate verification, release file checks and local HTML and JSON reports.
+- Added Windows journal ownership and privacy checks while preserving macOS and Linux rules.
+- Added tests for incomplete runs, stale caches, concurrent checks, altered results and binding failures.
+- Existing projects retain their workflows when the skill is installed. Run `init` in the chosen directory to bind a project.
 
 ## 1.0.0
 
-Початкова компактна навичка Codex із тематичними методиками й локальним журналом.
+Initial compact Codex skill with topic guides and a local journal.

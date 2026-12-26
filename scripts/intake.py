@@ -191,8 +191,8 @@ def inspect_file(name, data, executable):
 
 
 def register(sub):
-    parser = sub.add_parser("intake", allow_abbrev=False, help="Локальний огляд пакета навичок")
-    parser.add_argument("source", help="Окрема папка або ZIP відносно --root")
+    parser = sub.add_parser("intake", allow_abbrev=False, help="Review a skill package offline")
+    parser.add_argument("source", help="Separate directory or ZIP relative to --root")
 
 
 def command(root, a):

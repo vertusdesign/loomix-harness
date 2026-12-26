@@ -190,7 +190,7 @@ class Presence(unittest.TestCase):
             "https://PRIVATE@example.org/",
             "https://localhost/",
         ):
-            with self.assertRaisesRegex(ValueError, "публічну"):
+            with self.assertRaisesRegex(ValueError, "public"):
                 self.run_check(url=url)
         for xml in (
             '<!DOCTYPE x [<!ENTITY e SYSTEM "file:///PRIVATE">]><urlset/>',
@@ -198,12 +198,12 @@ class Presence(unittest.TestCase):
             "<other/>",
             b"\x00<urlset/>",
         ):
-            with self.assertRaisesRegex(ValueError, "локальні"):
+            with self.assertRaisesRegex(ValueError, "local"):
                 self.run_check(sitemap=xml)
         for data in (b"\xff", b"a" * (presence.LIMIT + 1), "<div>" * 130):
-            with self.assertRaisesRegex(ValueError, "локальні"):
+            with self.assertRaisesRegex(ValueError, "local"):
                 self.run_check(data)
         os.link(self.root / "index.html", self.root / "linked")
         args = self.parser.parse_args(["presence", "--url", URL, "--html", "linked"])
-        with self.assertRaisesRegex(ValueError, "локальні"):
+        with self.assertRaisesRegex(ValueError, "local"):
             presence.command(self.root, args)

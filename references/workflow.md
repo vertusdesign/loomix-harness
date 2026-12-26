@@ -1,79 +1,51 @@
-# Керована задача в Loom Lite 3.3
+# Managed tasks
 
-У середовищі Orca або за зміни моделей користуйтесь [режимом координації](orca.md). Для активної спільної задачі почніть із `loom --session ID route resume`. За потреби деталей виконайте `relay show` і `status`. Додавайте `--session ID` перед командою запису. Процедура нижче діє і для одного локального виконавця.
+Adapted from Design Harness by [Denys Osadchyi](https://denys-make-design.dev/). See [sources](../SOURCES.md). In [Orca](orca.md) include `--session ID` before commands. Start a continuing session with `loom --session ID route resume --read`. Use one task per isolated tree.
 
-Метод адаптований із Design Harness, автор [Denys Osadchyi](https://denys-make-design.dev/). [Джерела та відмінності](../SOURCES.md). У цих прикладах loom означає функцію з [інструкції](../README.md). Працюйте в окремій копії з активною прив’язкою Loom. Усі шляхи відносні до перевіреного кореня.
+## First steps
 
-## Короткий порядок роботи
+Read nested rules and `loom plan`. Choose FULL for shared effects, uncertainty, new state, new flows, permissions, data, cross-screen or integration work. FAST fits a known local scope. MICRO allows one worker and one reversible mechanical edit in one file. Preserve the project floor independently. Add relevant profiles before work. Never lower the mode after E1.
 
-Перед новою зміною перегляньте місцеві правила, профіль і `plan`. Врахуйте невідомі наслідки, потрібні платформи та зовнішні дії. `start --task ID --mode FULL` створює задачу, для інтерфейсу додайте `--design`, для окремої перевірки логіки й оформлення у FULL також `--two-pass`. Активну задачу продовжуйте з першого незавершеного кроку. Не створюйте копії при зміні моделі.
+Use `loom start --task D17 --mode FULL` once. Add `--design` for UI, `--two-pass` to separate behavior and presentation in FULL. Bind real sources and testable expectations per requirement in .loom/task.json. Attach [design inputs](bridges.md) before `loom e1`. Recipients also run `loom i1`. Obtain independent plans in clean contexts and a separate read-only feasibility review for FAST/FULL. Resolve conflicts with the owner, assign disjoint paths, record decisions, then run `loom w1` before edits. Resume at the first open step. Inspect path changes with adapt. See the complete guide for the task schema.
 
-До змін закріпіть у task.json джерела та очікуваний результат кожної вимоги, перевірки й ризики. Для UI підключіть докази до E1. Виконайте e1, для отримувача також місцеву звірку i1. У FAST і FULL потрібні два незалежні плани з чистих контекстів та окремий технічний висновок без редагування. Визначте рішення й окремі пакети робіт, пройдіть w1. У MICRO допустима одна оборотна механічна зміна одного файлу й один виконавець.
+## Planning details
 
-Після зміни стану звірте наступний етап через `route resume --read`. Для заповнення полів і прикладів відкривайте відповідний розділ повного workflow.md. Потрібні перевірки проєкту зберігаються у всіх режимах. Зміна підстав потребує повторної перевірки.
+Record owner, risks, requirements and source paths. Each check is a declared check or model. Distinguish observed evidence from a hypothesis. For design specify phases using `{"file":"docs/brief.md"}` or a justified omit. Brief, build and handoff require files. A planned implementation can appear later. Resolve scope before the first W1. One owner per shared component. Paths outside packages are protected. Entries describe work assignments and confer no OS permissions.
 
-## Як обрати режим
-
-| Масштаб | Приклад | Мінімум |
-|---|---|---|
-| MICRO | Механічна оборотна правка одного локального компонента | Один файл, один виконавець, незалежна продуктова перевірка |
-| FAST | Узгоджена зміна відомого сценарію з доведеними межами | Два незалежні плани, технічний висновок, два фінальні рецензенти |
-| FULL | Зміна стану, маршруту, інтеграції, спільної поведінки або невизначений вплив | Усі перевірки FAST, повний аналіз залежностей, ризиків і суміжних сценаріїв |
-
-Це окрема вісь від light, standard, strict, critical і release. Підвищуйте рівень відповідно до наслідків. Для змін із доступом до даних, міграцією чи зовнішньою дією додайте відповідні профілі у project.json **до** початку роботи. За істотного невідомого використовуйте FULL. Два провайдери дають різні погляди. З одним доступним провайдером використовуйте окремі чисті сесії та позначайте обмеження у висновку. Не вигадуйте ідентичності або результати. Реєстр фіксує заявлену участь і перевіряє розділення ідентифікаторів. Він не запускає провайдерів і не посвідчує незалежності людей.
-
-## Від задачі до плану
-
-1. Запустіть `loom start --task D17 --mode FULL --design --two-pass`. Для зміни без інтерфейсу заберіть --design. Залишайте --two-pass для відокремленої роботи над логікою і виглядом. Один робочий каталог підтримує одну активну задачу. Для одночасної роботи використовуйте окремі дерева.
-2. У створеному .loom/task.json заповніть owner, risks і requirements. До текстового джерела має бути доступ у цьому самому проєкті. Кожна вимога має стабільний id, шлях source, формулювання text, спостережуване очікування expect та check з переліку перевірок або моделей. Узгодьте рішення з власником. Підставою є контракт або перевірене спостереження. Гіпотеза потребує перевірки. Не вносьте персональні дані чи дозволи до прикладів і журналу.
-3. Для роботи з дизайном підготуйте [.loom/design.json](bridges.md). Запишіть перелік фаз у phases. Вкажіть для кожної запланований файл через поле file або причину незастосовності через omit. Для brief, build і handoff потрібні файли. Приклад `{"file":"docs/brief.md"}`. Запланована реалізація може з’явитися пізніше.
-4. Виконайте `loom e1` **до правок**. Крок перевіряє факти й посилання, фіксує склад джерел. Спочатку визначте всі запропоновані перевірки. Вхід для обох планувальників однаковий. Вони не читають плани один одного. Надайте окремому технічному рецензенту лише читання. За суперечності запишіть паузу й отримайте рішення власника. Зведіть рішення за кожним ID у decisions.
-5. У packages запишіть виконавців і точні дозволені шляхи. Відсутність шляху означає захист. Спільний компонент має одного відповідального виконавця. Розбирайте непрямі залежності й спільних споживачів вручну. Жодна домовленість у JSON не дає технічних прав на запис. `loom w1` закріплює план і межі роботи. Сторонні зміни до першого W1 зупинять перехід.
-
-Повний приклад структури для FAST із синтетичними ідентифікаторами. Створюйте записи лише після відповідної реальної роботи. Для MICRO плани порожні, technical дорівнює порожньому об’єкту.
+Give both planners the same E1 inputs without each other's answers. Prefer different providers if available. Otherwise disclose the shared provider. Record only work actually done. The ledger checks declared ID separation and does not authenticate reviewers. For MICRO leave plans empty and technical an empty object. Synthetic FAST shape follows.
 
 ~~~json
 {
   "id":"D17", "mode":"FAST", "owner":"editor",
   "design":false, "two_pass":false, "presentation":[], "risks":[],
   "recipient":false, "phases":{},
-  "requirements":[{"id":"R-1","source":"docs/save.md","text":"Зберегти чернетку","expect":"Після відкриття видно введений текст","check":"unit"}],
-  "decisions":{"R-1":"Підтвердити збереження після читання"},
+  "requirements":[{"id":"R-1","source":"docs/save.md","text":"Save a draft","expect":"Reopen shows the entered text","check":"unit"}],
+  "decisions":{"R-1":"Confirm by reading the stored draft"},
   "packages":[{"worker":"dev","paths":["app.py"],"components":["draft"]}],
   "plans":[
-    {"actor":"a","session":"A1","provider":"example","summary":"Перевірити запис після перезапуску"},
-    {"actor":"b","session":"B1","provider":"example","summary":"Звірити редакцію перед повтором"}
+    {"actor":"a","session":"A1","provider":"example","summary":"Read after restarting"},
+    {"actor":"b","session":"B1","provider":"example","summary":"Check revision before retry"}
   ],
-  "technical":{"actor":"c","session":"C1","provider":"example","summary":"Транзакція завершується до оновлення екрана"}
+  "technical":{"actor":"c","session":"C1","provider":"example","summary":"Commit before updating the screen"}
 }
 ~~~
 
-Допустимі risks — shared, new-state, permission, data, cross-screen, new-flow, integration, uncertain. Непорожній перелік переводить задачу в категорію, для якої потрібно вибрати FULL. Вибраний масштаб після E1 не зменшується. Файли .loom/ зберігають службові дані поза переліком реалізації. Зміни складу спочатку перевіряйте через adapt.
+## Implementation and two passes
 
-## Реалізація та два проходи
+Tie each requirement to an effect and a negative test. Use [preflight](preflight.md) while iterating, resolve early product and technical objections together and inspect the integrated diff. Preserve [native acceptance](acceptance.md). A preflight cannot satisfy a checkpoint.
 
-Зіставте кожну вимогу з реальним наслідком і негативним тестом. Поверніться до [методики приймання](acceptance.md). Об’єднайте зміни у перевіреній копії та перевірте diff. Для звичайної задачі переходьте до кваліфікації.
+For TWO_PASS declare the exact presentation subset of packages before W1. Exclude checks, tests and their dependencies. Implement behavior, including failure and recovery. Review `loom plan`, run `loom test --trust HASH_A` and `loom checkpoint --candidate HASH_A`. Then edit only presentation paths. Capture agreed evidence under .loom/local/evidence/ or replan. The checkpoint is single use. To replace it revise the rationale, repeat W1 and redo both passes. Qualification needs a different candidate and run with the same protected files, passing counts and model metrics. Validate behavior separately.
 
-Для TWO_PASS до W1 внесіть у presentation точний піднабір файлів packages для оформлення. Не включайте до нього тести, інструменти перевірки чи їхні залежності.
+## Acceptance and handoff
 
-1. Реалізуйте поведінку, включно з помилкою й поверненням. Перегляньте `loom plan`. Виконайте `loom test --trust HASH_A`, потім `loom checkpoint --candidate HASH_A`. Контрольний зріз обов’язковий.
-2. Змініть лише файли presentation. Зберіть фактичні докази в заздалегідь визначеній області .loom/local/evidence/ або переузгодьте план, якщо потрібні інші джерела. Перший зріз фіксується один раз. Для його заміни змініть обґрунтування рішення, повторіть W1 і пройдіть обидва етапи заново. Повторіть той самий набір. Потрібні інша версія реалізації та інший запуск. Loom звіряє захищені файли, кількість успіхів та метрики моделей. Точність логіки залежить від тестів. Самі лічильники не доводять однакової поведінки.
+For bound UI run `loom design` and after observation `loom design --record --observer ID --environment ENV`. Inspect `loom plan`. Run `loom qualify --trust HASH_B` on the frozen combined candidate. Use the same level through status. Each independent reviewer examines this exact run and records `loom review --candidate HASH_B --role product --reviewer ID --finding "Counterexample examined and actual outcome"`. FAST/FULL also require a different technical reviewer. Exclude implementers, planners and the feasibility reviewer. Never invent reviews.
 
-## Приймання і передача
+For an open defect use `loom raise-issue --issue F1 --requirement R-1 --severity major --reason "Input disappeared"`. Resolve each minor, major or blocker with evidence via `loom resolve --issue F1 --reason "Reopened the latest revision after restart"`. Revisit the model for repeat failures. Replan after fixes, repeat full qualification and independent reviews. An executed rerun invalidates prior approval. Run `loom seal` and `loom verify`. Expect READY and W2 PASS in `loom status`. `loom report` creates local HTML and JSON. Digests do not authenticate people.
 
-Якщо задані дизайн-перевірки, спочатку перевірте їх через `loom design`. Після реального огляду виконайте `loom design --record --observer ID --environment ENV`. Перевірте `loom plan` і запустіть `loom qualify --trust HASH_B`. Невдалий або повторний запуск скасовує стару рецензію. Використовуйте той самий --level протягом кожного етапу, включно з командою status, якщо підвищили його вручну.
+## Pause, transfer and close
 
-Після кваліфікації кожен фактичний незалежний рецензент додає власний розгляд через `loom review --candidate HASH_B --role product --reviewer ID --finding "Перевірений контрприклад та результат"`. У FAST/FULL інший рецензент використовує --role technical. Не залучайте до фінального приймання виконавців або авторів плану чи технічного висновку. Відкрита помилка реєструється окремо.
+Use `loom pause --reason "Cause"` and `loom resume --reason "Resolution"`. Recheck status. New facts require E1 and W1 again, revised plans require W1 again. Implementation drift invalidates admission.
 
-~~~sh
-loom raise-issue --issue F1 --requirement R-1 --severity major --reason "Зникає введений текст"
-loom resolve --issue F1 --reason "Після перезапуску прочитано останню редакцію"
-~~~
+Review `loom handoff` contents and provenance before an authorized transfer. A recipient places the packet in .loom/incoming.json, starts with `--recipient`, preserves requirement IDs, wording and expectations, maps local sources, checks and decisions and repeats E1, I1, W1 and local acceptance. See [handoff](handoff.md).
 
-Ступінь зауваження — minor, major або blocker. Для кожного потрібне рішення. Після правки повторіть план, перевірки та рецензію. Для повторюваного дефекту перегляньте модель з новим незалежним прикладом. Немає автоматичного успіху після фіксованої кількості спроб.
-
-Після `loom seal` і `loom verify` у `loom status` очікуйте READY та W2 PASS. `loom report` створює локальний HTML та JSON. Хеші й дані учасників не є цифровими підписами.
-
-- `loom pause --reason "Причина"` і `loom resume --reason "Як усунуто"` записують перерву. Перевірте status. Нові факти потребують повторних E1 і W1. Новий план потребує повторного W1. Розбіжність реалізації анулює приймання кандидата.
-- `loom handoff` формує незмінний пакет з вимогами, рішеннями, ідентифікаторами та підсумками перевірок. Передавайте його тільки після перевірки вмісту й дозволу. В отримувачі використайте .loom/incoming.json, `loom start --task NEXT --mode FULL --recipient`, збережіть ID, зміст та очікуваний результат вимог. Вкажіть власні джерела, перевірки й рішення. Пройдіть e1, i1, w1 і власне приймання. Контрольна сума фіксує вміст. Перевірте походження пакета окремо.
-- Для нової сесії у тому самому дереві почніть зі status. У звичайному режимі файл .loom/local/work.json містить стан, журнал подій та базові відбитки. Не видаляйте його при продовженні роботи. У спільному режимі за стан відповідає [журнал Git-дерев](orca.md), а локальне посилання зберігається у .loom/local/relay.json. Для завершення або свідомого скасування збережіть результат і виконайте `loom archive --task D17 --reason "Підстава"`. Архівування закриває задачу без присвоєння допуску новому складу. Перед стартом іншої задачі перевірте залишені прив’язки дизайну й отримані пакети.
+Preserve .loom/local/work.json for local work and .loom/local/relay.json plus the shared ledger for [Orca](orca.md). To close a completed or deliberately abandoned task save the result and run `loom archive --task D17 --reason "Reason"`. This grants no admission to changed inputs. Review remaining design inputs and incoming packets before starting again.

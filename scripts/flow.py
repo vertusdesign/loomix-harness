@@ -524,7 +524,7 @@ def command(root, a):
                 requirements=t["requirements"],
                 issues=s["book"]["issues"],
                 relay=summary,
-                reason="Перевірте запуск в Orca перед продовженням. Сеанс " + ", ".join(pending),
+                reason="Check the Orca launch before continuing. Session " + ", ".join(pending),
             )
         else:
             result = dict(
@@ -716,7 +716,7 @@ def guard(files, t, cfg):
 
     commands = {
         posixpath.normpath(a.split("=", 1)[-1].replace("\\", "/")).casefold()
-        for c in cfg["checks"] + cfg["models"]
+        for c in cfg["checks"] + cfg["models"] + cfg.get("preflight", {}).get("adapters", [])
         for a in c["argv"]
     }
     need(
@@ -737,7 +737,7 @@ def guard(files, t, cfg):
 
 
 def checkpoint(root, p, cfg, candidate):
-    from gate import validate
+    from gate import validate, verify_reports
 
     need(
         "task" in p and p["task"]["two_pass"] and p["candidate"] == candidate,
@@ -754,6 +754,7 @@ def checkpoint(root, p, cfg, candidate):
         "Complete first pass tests",
     )
     validate(obj["record"], p, cfg)
+    verify_reports(root, cfg, obj["record"])
     r = obj["record"]
     files = inventory(root)
     b["behavior"] = dict(

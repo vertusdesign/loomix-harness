@@ -81,10 +81,33 @@ class BenchmarkTests(unittest.TestCase):
             row.update(scope=scope, route=route)
         return data
 
+    def test_english_prompts_and_versioned_answer_sets(self):
+        # Each fingerprint covers the briefing, exercises and independently reviewed answer key.
+        for flags, previous, current in (
+            (
+                (),
+                "12304f8d06c321f53a142e7d801e8d6aee864821a1b717146b0814aeeb621e79",
+                "8a8643acb5a1c60798d8bd193533525ea78bf5e650512e3ba49ebc66b1e513e9",
+            ),
+            (
+                ("--routing",),
+                "c5c349531739d17cf730051f9e6b40349ab84794c975c07ffef96a56c26149c7",
+                "594a3047016d7ba31ab16765e0e023e2e8596415b7401311079ae9d6b220e6b1",
+            ),
+        ):
+            with self.subTest(flags=flags):
+                data = self.cli(*flags, "export")
+                for key, prompt in data["prompts"].items():
+                    self.assertIn("Synthetic task. Use no tools.", prompt)
+                    self.assertIn("\nID " + key + "\n", prompt)
+                    self.assertNotRegex(prompt, r"[\u0400-\u04ff]")
+                self.assertEqual(data["suite"], current)
+                answers = self.routes() if flags else fixture()
+                self.write("earlier.json", dict(answers, suite=previous))
+                with self.assertRaisesRegex(ValueError, "current suite"):
+                    self.cli(*flags, "compare", "earlier.json")
+
     def test_routing_standalone_and_scoped(self):
-        self.assertEqual(
-            benchmark.SUITE, "12304f8d06c321f53a142e7d801e8d6aee864821a1b717146b0814aeeb621e79"
-        )
         with patch.object(subprocess, "run", side_effect=AssertionError):
             data = self.routes()
             self.assertNotEqual(data["suite"], benchmark.SUITE)

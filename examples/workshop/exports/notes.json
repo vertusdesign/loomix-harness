@@ -2,7 +2,7 @@
   {
     "id": "n-demo",
     "updatedAt": "2026-01-01T10:30:00Z",
-    "note": "Перевірити повтор з клавіатури",
+    "note": "Check keyboard retry",
     "status": "resolved",
     "viewport": {
       "w": 360,

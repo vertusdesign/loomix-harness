@@ -1,17 +1,17 @@
 [
   {
     "id": "draft",
-    "job": "Зберегти чернетку після відмови або вийти без повтору",
+    "job": "Save a draft after a failure or leave without retrying",
     "template": "sheet",
     "slots": {
       "footer": [
         {
           "block": "actions",
           "controls": {
-            "save": {"primitive": "primary", "name": "Зберегти"},
-            "retry": {"primitive": "primary", "name": "Повторити"},
-            "cancel": {"primitive": "secondary", "name": "Скасувати"},
-            "close": {"primitive": "primary", "name": "Готово"}
+            "save": {"primitive": "primary", "name": "Save"},
+            "retry": {"primitive": "primary", "name": "Retry"},
+            "cancel": {"primitive": "secondary", "name": "Cancel"},
+            "close": {"primitive": "primary", "name": "Done"}
           }
         }
       ]
@@ -22,8 +22,8 @@
       "success": [["close", "exit"]]
     },
     "omitted": {
-      "loading": "Демонстрація виконує переходи синхронно.",
-      "empty": "Форма підтвердження завжди містить готову чернетку."
+      "loading": "Transitions are synchronous in this demo.",
+      "empty": "The confirmation form always contains a draft."
     }
   }
 ]

@@ -1,29 +1,20 @@
-# Кольори, контраст і перенесення стилів
+# Colors, contrast and style migration
 
-Перевірка працює з локальними файлами. Вона не відкриває Figma, не запускає
-плагіни чи сценарії, не завантажує імпорти й не змінює палітру. Файл із
-прикладом не підтверджує стан живої бібліотеки.
+The check uses local files. It never opens Figma, launches plugins or scripts, fetches imports or changes the palette. A sample file cannot establish the state of a live library.
 
-## Як запустити
+## Run a check
 
-Для першої перевірки візьміть [демонстраційну палітру](../examples/workshop/palette/spec.json).
-У підключеному проєкті з текою `palette/` додайте до `.loom/design.json`
-ключ `"tokens": "palette/spec.json"`, зберігши наявні перевірки. Замість
-шляху можна передати сам об’єкт. Усі шляхи вказують від кореня проєкту
-через `/`. Приватні експорти тримайте у `.loom/local/evidence/`.
+Start with the [demo palette](../examples/workshop/palette/spec.json). In a bound project with a `palette/` directory, add `"tokens": "palette/spec.json"` to `.loom/design.json`, preserving existing checks. You can supply the object inline instead of a path. Use project-relative paths with `/` separators. Keep private exports in `.loom/local/evidence/`.
 
 ```text
-python -I -B -X utf8 <шлях-до-встановленого-loom.py> --root <корінь-проєкту> design
+python -I -B -X utf8 <path-to-installed-loom.py> --root <project-root> design
 ```
 
-Попередній перегляд містить назви шарів і стилів, тому залиште його локально.
-У прикладі дві теми по шість імен, чотири пари на тему, вісім перевірок,
-14 прив’язок. Найменший контраст становить приблизно 5,456 до 1.
-У разі помилки контрасту номери теми й пари починаються з одиниці.
+Keep previews local because they include layer and style names. The example has two themes with six names and four pairs each, eight checks and 14 bindings. Minimum contrast is approximately 5.456 to 1. Contrast errors use one-based theme and pair numbers.
 
-## Формат палітри
+## Palette format
 
-Мінімальний контракт для однієї теми без міграції має такий вигляд.
+This minimal contract covers one theme without migration.
 
 ```json
 {
@@ -34,82 +25,28 @@ python -I -B -X utf8 <шлях-до-встановленого-loom.py> --root <
 }
 ```
 
-- [Design Token Generator](https://github.com/denysosadchyi/design-token-generator)
-  експортує CSS у блоці `:root { … }` або плоский JSON на зразок
-  `{"ink":{"value":"rgba(0, 0, 0, 0.8)","type":"color"}}`.
-  Є підтримка `#RGB`, `#RGBA`, `#RRGGBB`, `#RRGGBBAA`, `rgb()` і `rgba()`
-  з комами, цілими каналами 0–255 й альфою 0–1. Для альфи дозволено до
-  дев’яти знаків після десяткової крапки.
-- [fit4me-tokens](https://github.com/denysosadchyi/fit4me-tokens)
-  використовує також окремі файли тем із рядками `--ink: #171717;` без
-  селектора. Вказуйте кожну тему явно. Імена чутливі до регістру, починаються
-  з латинської літери або `_`, можуть містити цифри й дефіси. У JSON і парах
-  опускайте початкові `--`. Усі теми мають містити той самий набір імен.
-- Якщо семантичні посилання відокремлені, використовуйте
-  `"light": ["palette/primitives.css", "palette/tokens.css"]`. Підтримано
-  `var(--ink)` і ланцюжки таких посилань. Директива
-  `@import url('./primitives.css');` на початку файлу допускається лише
-  для сусіднього CSS, явно переліченого раніше. Зовнішні запити заборонені.
-  Дублі, цикли, відсутні цілі, запасні значення, інші селектори,
-  градієнти й непідтримані декларації зупиняють перевірку, навіть якщо
-  відповідне ім’я не згадане у парах.
+- [Design Token Generator](https://github.com/denysosadchyi/design-token-generator) exports CSS in a `:root { … }` block or flat JSON such as `{"ink":{"value":"rgba(0, 0, 0, 0.8)","type":"color"}}`. Supported values include `#RGB`, `#RGBA`, `#RRGGBB`, `#RRGGBBAA` and comma-separated `rgb()` and `rgba()` with integer channels from 0 to 255 and alpha from 0 to 1. Alpha accepts up to nine decimal places.
+- [fit4me-tokens](https://github.com/denysosadchyi/fit4me-tokens) also uses separate theme files containing lines such as `--ink: #171717;` without a selector. List each theme explicitly. Names are case-sensitive, start with an ASCII letter or `_` and may include digits and hyphens. Omit the leading `--` in JSON and pairs. All themes must contain the same names.
+- For separate semantic aliases use `"light": ["palette/primitives.css", "palette/tokens.css"]`. Loom supports `var(--ink)` and chains of these references. A leading `@import url('./primitives.css');` may refer only to an adjacent CSS file explicitly listed earlier. External requests are forbidden. Duplicates, cycles, missing targets, fallbacks, other selectors, gradients and unsupported declarations stop the check even for names absent from the pairs.
 
-Межі перевірки становлять 32 теми, до 16 джерел і 16 384 імен у кожній,
-до 4096 різних пар. Для різних станів опишіть кожну фактичну комбінацію.
-Наприклад, для рамки варто перевірити і фон елемента, і сусідню поверхню.
+Limits are 32 themes, up to 16 sources and 16,384 names per theme and up to 4,096 distinct pairs. Declare each actual combination across states. For a border, for example, check both the element's background and the adjacent surface.
 
-| Значення `role` | Призначення | Мінімум |
+| `role` | Purpose | Minimum |
 |---|---|---|
-| `text` | Звичайний текст AA | 4,5 до 1 |
-| `large-text` | Великий текст AA | 3 до 1 |
-| `ui` | Значущі елементи керування й графіка | 3 до 1 |
-| `text-aaa` | Звичайний текст AAA | 7 до 1 |
-| `large-text-aaa` | Великий текст AAA | 4,5 до 1 |
+| `text` | Normal text AA | 4.5 to 1 |
+| `large-text` | Large text AA | 3 to 1 |
+| `ui` | Meaningful controls and graphics | 3 to 1 |
+| `text-aaa` | Normal text AAA | 7 to 1 |
+| `large-text-aaa` | Large text AAA | 4.5 to 1 |
 
-Для напівпрозорого фону потрібен непрозорий `canvas`. Спочатку фон
-накладається на підкладку у sRGB, потім передній план на отриманий фон.
-Порівнюються відносні яскравості за формулою WCAG без попереднього
-округлення. `minimum_contrast_milli` містить цілу частину відношення,
-помноженого на 1000. Аудит охоплює лише заявлені пари. Перевірте на екрані
-розмір шрифту, фактичне сусідство поверхонь, прозорість груп, зображення й
-стани фокуса. Самої перевірки кольорів замало для висновку про доступність.
+A translucent background requires an opaque `canvas`. Loom composites the background over the canvas in sRGB, then the foreground over the resulting background. It compares relative luminance using the WCAG formula without rounding first. The `minimum_contrast_milli` field holds the integer part of the ratio multiplied by 1,000. The audit covers only declared pairs. Check font size, actual adjacent surfaces, group opacity, images and focus states on screen. Color checks alone cannot establish accessibility.
 
-## Перенесення за ролями
+## Migrate by role
 
-Підтримано підмножину [Styles → Token Migration](https://github.com/denysosadchyi/styles-to-token-migration/blob/main/examples/components/button.example.yaml).
-Потрібен JSON, який є підмножиною YAML. Вкладені YAML-відступи, теги,
-якорі й інструкції плагіна не обробляються. Збережіть затверджений експорт
-у JSON без втрати ролей. Не підміняйте поточні стилі підказками з кольором.
+Loom supports a subset of [Styles → Token Migration](https://github.com/denysosadchyi/styles-to-token-migration/blob/main/examples/components/button.example.yaml). Supply JSON, a subset of YAML. The adapter skips YAML indentation syntax, tags, anchors and plugin instructions. Preserve roles in the approved JSON export. Record actual styles separately from color hints.
 
-1. Зафіксуйте [початкову карту](../examples/workshop/palette/before.json)
-   з фактичними назвами стилів або прив’язок у `token_map`. Якщо експорт
-   містить лише `TODO`, спершу звірте пропуски з оригіналом.
-2. У [плані](../examples/workshop/palette/plan.json) змінюйте лише
-   `token_map`. Для кожного `Color × State` перелічіть усі активні ролі
-   з `structure`. Фон `bg` обов’язковий. Для `text` потрібна пара
-   `text` або `text-aaa` з цим фоном, для `icon` і `border` потрібна
-   пара `ui`. Для шару й виду нанесення `fill` або `stroke` дозволена
-   одна роль. Умова `Color in [Outline, Quiet]` звужує перелік варіантів.
-   Додаткова вісь `Size` допускає спільну карту для всіх розмірів.
-3. Додайте `migration` з полями `before`, `component` (шлях до плану)
-   та `bindings` (точна відповідність семантичних шляхів іменам палітри).
-   У прикладі вихідний `Styles/Ink` відповідає різним токенам напису,
-   піктограми й рамки. Колір сам по собі не визначає призначення.
-   Пряме посилання на `Primitives/…`, заглушка, невикористане зіставлення,
-   пропущений варіант, непорожні `missing_tokens` або `quirks` блокують
-   перевірку. Якщо розміри відрізняються, є ефекти прозорості групи чи
-   складніші умови, потрібна окрема перевірка компонента.
-4. Запустіть `design` без `after`. Звірте кожен рядок `changes` за варіантом,
-   станом, вузлом, нанесенням і роллю. `migration_slots` рахує прив’язки,
-   спільні для всіх розмірів, а `migration_changes` лише відмінності.
-   Для скасування плану достатньо залишити оригінал. Для відновлення
-   карти після окремо дозволеного перенесення спершу перевірте поточне
-   значення `after`, потім відновіть `before`. За сторонніх змін
-   зупиніться та звірте новий експорт. Для відновлення самого документа
-   зберігайте його вихідну версію окремо.
-5. Після дозволених змін окремо експортуйте результат, додайте шлях
-   `migration.after` і повторіть перевірку. Для приймання потрібен
-   `migration_verified = 1`. Це означає повний збіг із планом у наданих
-   даних, включно з ідентифікатором, структурою та ролями. Походження
-   експорту, прив’язки в живій Figma та вигляд після перемикання тем
-   потребують незалежного підтвердження.
+1. Capture the [original map](../examples/workshop/palette/before.json) with actual style or binding names in `token_map`. If the export contains only `TODO`, check the gaps against the original first.
+2. In the [plan](../examples/workshop/palette/plan.json) edit only `token_map`. List all active roles from `structure` for each `Color × State`. A `bg` background is mandatory. A `text` role needs a `text` or `text-aaa` pair against that background. The `icon` and `border` roles need a `ui` pair. Each layer and paint combination, `fill` or `stroke`, can have one role. The condition `Color in [Outline, Quiet]` narrows the variants. An optional `Size` axis allows one shared map across all sizes.
+3. Add `migration` with `before`, `component` (path to the plan) and `bindings` (exact mapping from semantic paths to palette names). In the example, `Styles/Ink` maps to different label, icon and border tokens. Color alone cannot determine purpose. A direct `Primitives/…` reference, placeholder, unused mapping, missing variant or nonempty `missing_tokens` or `quirks` blocks the check. Differences across sizes, group opacity effects and more complex conditions need separate component checks.
+4. Run `design` without `after`. Review each `changes` row by variant, state, node, paint and role. `migration_slots` counts bindings shared across sizes and `migration_changes` counts only differences. To cancel the plan, keep the original. To restore a map after a separately authorized migration, verify the current `after` value first, then restore `before`. If others made changes, stop and reconcile a fresh export. Keep a separate original version to restore the document itself.
+5. After authorized changes, export the result separately, add the `migration.after` path and repeat the check. Acceptance requires `migration_verified = 1`, which means the supplied data matches the plan exactly, including ID, structure and roles. Independently confirm the export's provenance, bindings in live Figma and appearance after theme switches.

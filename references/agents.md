@@ -1,8 +1,8 @@
-# Підключення агентів
+# Connect agents
 
-Виконуйте ці команди з **перевіреного клону Loom Lite** у терміналі того користувача, який запускає агента. У прикладах `loom` означає `python -I -B -X utf8 /шлях/до/loom-lite/scripts/loom.py`. У Windows можна вибрати `py -3`, у macOS і Linux `python3`. Не запускайте інсталятор із чужого проєкту. Спочатку звірте версію та вміст клону. `--root` вибирає проєкт і не змінює джерело інсталяції.
+Run these commands from a **verified Loom Lite clone** in the terminal of the user who runs the agent. Here `loom` means `python -I -B -X utf8 /path/to/loom-lite/scripts/loom.py`. Use `py -3` on Windows or `python3` on macOS and Linux. Never run an installer from an untrusted project. Verify the clone's version and contents first. The `--root` option selects the project and leaves the installation source unchanged.
 
-## Виявлення й попередній перегляд
+## Detect and preview
 
 ~~~sh
 loom host
@@ -11,26 +11,26 @@ loom agents --agent codex --agent claude
 loom agents --agent codex --agent claude --apply
 ~~~
 
-`host` працює до `init`. Поле `cli` позначає знайдену назву в абсолютному каталозі PATH, `session` позначає ознаку середовища, `detected` містить автоматичний вибір. Виводяться прапорці та відносні адреси. Перевірка не запускає агентів, не перевіряє облікові дані, авторизацію, увімкнені політики або завантаження навички. Назва в PATH і змінні середовища можуть дати хибний сигнал. Для застосунку без CLI, віддаленого сеансу чи нестандартного запуску задайте `--agent` явно.
+`host` works before `init`. The `cli` field indicates a name found in an absolute directory on PATH. The `session` field indicates an environment signal. The `detected` field lists automatic selections. Output uses flags and relative paths. Detection launches no agents and makes no checks of credentials, authorization, active policies or skill loading. PATH names and environment variables can mislead. Specify `--agent` explicitly for apps without a CLI, remote sessions or custom launchers.
 
-Без `--agent` команда `agents` вибирає знайдених агентів. Повторювані `--agent` замінюють цей список. Перевірте `selected`, `destinations`, `action` і відбиток `package` перед `--apply`. Без `--apply` файли залишаються незмінними. Повторний запуск перераховує вибір і відбиток. Для відтворюваної операції вкажіть точних агентів і залиште клон незмінним.
+By default `agents` selects the detected agents. Repeated `--agent` options replace that list. Check `selected`, `destinations`, `action` and the `package` fingerprint before using `--apply`. A preview leaves files unchanged. Each invocation recalculates the selection and fingerprint. For reproducibility specify the exact agents and keep the clone unchanged.
 
-| Вибір | Назви для виявлення | Каталог навички у профілі | Правила проєкту |
+| Selection | Detection names | Skill directory in profile | Project rules |
 |---|---|---|---|
-| `codex` | `codex` | `~/.agents/skills/loom-lite` | [AGENTS.md або непорожній AGENTS.override.md](https://developers.openai.com/codex/guides/agents-md/) |
+| `codex` | `codex` | `~/.agents/skills/loom-lite` | [AGENTS.md or nonempty AGENTS.override.md](https://developers.openai.com/codex/guides/agents-md/) |
 | `claude` | `claude` | `~/.claude/skills/loom-lite` | [CLAUDE.md](https://code.claude.com/docs/en/memory) |
 | `gemini` | `gemini` | `~/.agents/skills/loom-lite` | [GEMINI.md](https://geminicli.com/docs/cli/gemini-md/) |
 | `antigravity` | `agy`, `antigravity` | `~/.gemini/config/skills/loom-lite` | [AGENTS.md](https://antigravity.google/docs/rules/) |
 | `opencode` | `opencode` | `~/.config/opencode/skills/loom-lite` | [AGENTS.md](https://opencode.ai/docs/instructions/) |
-| `orca` | `orca-ide`, `orca.cmd` у Windows, `orca` у macOS, ознаки сеансу | `~/.agents/skills/loom-lite` | Правила фактичного провайдера |
+| `orca` | `orca-ide`, `orca.cmd` on Windows, `orca` on macOS, session signals | `~/.agents/skills/loom-lite` | Actual provider's rules |
 
-[Codex](https://developers.openai.com/codex/skills/) і [Gemini CLI](https://geminicli.com/docs/cli/skills/) читають спільний каталог. [Orca](https://orca.dev/docs/cli/skills) показує навички цього каталогу у своєму інтерфейсі. Його встановлення, оновлення або відкат виконується один раз і впливає на всіх читачів, навіть якщо вибрали лише одного. У Linux ім’я `orca` також має екранний читач, тому перевіряйте [orca-ide](https://orca.dev/docs/install). Для керованої роботи потрібні провайдери, їхні власні дозволи та [окремий процес передачі задач](orca.md).
+[Codex](https://developers.openai.com/codex/skills/) and [Gemini CLI](https://geminicli.com/docs/cli/skills/) read a shared directory. [Orca](https://orca.dev/docs/cli/skills) displays skills from it. A single installation, update or rollback affects all readers even if you select just one. On Linux a screen reader also uses the name `orca`, so check for [orca-ide](https://orca.dev/docs/install). Managed work requires providers, their own permissions and a [separate handoff workflow](orca.md).
 
-Для [Claude Code](https://code.claude.com/docs/en/skills), [Antigravity](https://antigravity.google/docs/skills/) та [OpenCode](https://opencode.ai/docs/skills/) використовуються їхні окремі каталоги. Команда налаштовує стандартні місцеві профілі. Вона не читає конфігурацію агентів, не переміщує старий клон у `~/.codex/skills` і не перенаправляє інсталяцію за змінними конфігурації. Перевірте фактичний шлях у клієнті, якщо змінили конфігурацію, працюєте в іншому середовищі або бачите кілька однойменних навичок. Відкрийте нову сесію й переконайтеся, що завантажилася потрібна копія. Місцеве підключення не встановлює навичку на хмарні сервери чи інші машини.
+[Claude Code](https://code.claude.com/docs/en/skills), [Antigravity](https://antigravity.google/docs/skills/) and [OpenCode](https://opencode.ai/docs/skills/) use separate directories. The command targets standard local profiles. It does not read agent configuration, move an old clone in `~/.codex/skills` or redirect installation through configuration variables. Check the actual path in the client if you changed the configuration, work in another environment or see duplicate skill names. Open a new session and confirm that the intended copy loaded. Local installation leaves cloud servers and other machines unchanged.
 
-## Прив’язка проєкту
+## Bind a project
 
-Спочатку перегляньте [правила підключення](bootstrap.md). Для нового проєкту почніть з `inspect` і `init`. Для наявної прив’язки звірте версію через `upgrade`. У прикладі шлях до проєкту слід замінити власним.
+Review the [onboarding rules](bootstrap.md) first. For a new project start with `inspect` and `init`. For an existing binding check its version with `upgrade`. Substitute your project path in this example.
 
 ~~~sh
 loom --root ./project agents --bind --agent claude --agent gemini
@@ -40,25 +40,25 @@ loom --root ./project adapt --apply
 loom --root ./project plan
 ~~~
 
-`--bind` дописує короткі вказівки до файлів правил проєкту та посилається на ефективний файл Codex. Попередні байти збережено. Повторний запуск розпізнає власний блок. Активна задача, змінений блок, посилання й конфлікт регістру зупиняють запис. Перегляньте diff перед `adapt --apply`. Зміни правил потребують нового приймання. Після аварійного завершення порівняйте файли з початковою копією й повторіть попередній перегляд. Для скасування відновіть лише узгоджені зміни вказівок і звірте `adapt`. Відкат установки має окрему дію.
+`--bind` appends brief instructions to project rule files and refers to the effective Codex file. It preserves existing bytes and recognizes its own block on repeat runs. An active task, modified block, link or case conflict stops the write. Review the diff before `adapt --apply`. Rule changes require fresh acceptance. After a crash compare files with the original copy and preview again. To undo changes restore only the agreed instruction edits and check `adapt`. Installation rollback is separate.
 
-Якщо в корені немає `CLAUDE.md`, але є `.claude/CLAUDE.md`, Loom доповнює цей наявний файл. Особисті `CLAUDE.local.md` залишаються без змін.
+If the root lacks `CLAUDE.md` but `.claude/CLAUDE.md` exists, Loom appends to the latter. Personal `CLAUDE.local.md` files stay unchanged.
 
-## Оновлення, відкат і відновлення
+## Update, roll back and recover
 
-З нового перевіреного клону повторіть `agents` з тими самими агентами. Стан `current` означає збіг файлів. Для `update` перевірте зміни й виконайте `--apply`. Після оновлення навички звірте проєктний `upgrade` за [інструкцією](../README.md). Узгодьте зміну з активними сесіями. Не замінюйте навичку під час виконання її коду.
+From a new verified clone, repeat `agents` with the same selections. A `current` result means the files match. For `update`, inspect the changes and use `--apply`. After updating the skill, review the project's `upgrade` as described in the [README](../README.md). Coordinate with active sessions. Never replace the skill while its code is running.
 
 ~~~sh
 loom agents --agent claude --rollback
 loom agents --agent claude --rollback --apply
 ~~~
 
-`restore` повертає попередню версію на один крок. `deactivate` після першого встановлення переносить копію в локальний архів. Кожен новий `--rollback --apply` робить наступний крок. Відновіть відповідну версію проєктного lock окремо.
+`restore` goes back one version. After an initial install, `deactivate` moves the copy to a local archive. Each new `--rollback --apply` takes another step. Restore the corresponding project lock version separately.
 
-У `~/.loom-lite-installs` зберігаються архіви та журнал незавершених змін. Після обриву з `pending.json` виконайте `loom agents --recover`, перевірте перелік і запустіть `loom agents --recover --apply`. Це поверне попередній стан усіх зачеплених каталогів. Якщо файл змінився, відновіть узгоджену копію з резерву. Не редагуйте квитанції вручну. Невикористані копії можуть залишитися в архіві після збою. Потрібні приватний домашній каталог та одна файлова система для архіву й навичок. Пакет має явний перелік файлів. Контрольні суми допомагають виявляти локальні правки, автентичність першоджерела перевіряє користувач.
+`~/.loom-lite-installs` holds archives and the pending change journal. If an interruption leaves `pending.json`, run `loom agents --recover`, review the list and run `loom agents --recover --apply` to restore the previous state of all affected directories. If a file has changed, restore an agreed copy from backup. Never edit receipts by hand. Unused copies may remain in the archive after a failure. Use a private home directory and keep the archive and skills on the same filesystem. The package uses an explicit file list. Checksums help detect local changes. Users verify the authenticity of the source.
 
-## Середовище виконання
+## Runtime environment
 
-`host` визначає Windows, macOS, Linux, WSL і Android, перевіряє Python 3.9+, запит до SQLite у пам’яті, доступність функції блокування та ознаки підтримки дочірніх процесів. Прапорці інструментів показують лише доступність у PATH. Для WSL і SSH запускайте перевірку там, де працює агент. Права запису й реальну роботу блокувань перевіряйте на тестовому проєкті в тому самому середовищі.
+`host` detects Windows, macOS, Linux, WSL and Android. It checks for Python 3.9+, an in-memory SQLite query, a locking function and signs of subprocess support. Tool flags indicate PATH availability only. For WSL and SSH, run the check where the agent runs. Verify write permissions and actual locking behavior with a test project in the same environment.
 
-На [Android](https://docs.python.org/3/using/android.html) відрізняйте вбудований Python від середовища термінала. Для Termux використовуйте приватний домашній каталог. Перевірте `host` і зробіть пробний запуск на тимчасовому проєкті. Вбудоване середовище консервативно позначається як обмежене для дочірніх процесів. Якщо немає SQLite, блокування, виконання команд або потрібного CLI, перенесіть перевірки на підготовлений комп’ютер. Для застосунку Android окремо перевірте SDK, [adb](https://developer.android.com/tools/adb), збірку й фактичний пристрій. Наявність `adb` не підтверджує підключення або дозвіл на доступ.
+On [Android](https://docs.python.org/3/using/android.html), distinguish embedded Python from a terminal environment. In Termux use a private home directory. Check `host` and run a trial in a temporary project. Loom conservatively flags the embedded environment as having limited subprocess support. If SQLite, locking, command execution or a required CLI is unavailable, move the checks to a prepared computer. For an Android app separately verify the SDK, [adb](https://developer.android.com/tools/adb), build and actual device. Finding `adb` alone cannot confirm a connection or access permission.

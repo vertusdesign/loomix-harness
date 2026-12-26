@@ -62,7 +62,7 @@ def metrics(m):
 def validate(record, p, cfg):
     need(
         type(record) is dict
-        and set(record) == {"candidate", "checks", "models", "run"}
+        and set(record) == ({"candidate", "checks", "models", "run"} | ({"reports"} if "reports" in cfg else set()))
         and record["candidate"] == p["candidate"]
         and type(record["run"]) is str
         and len(record["run"]) == 32,
@@ -78,33 +78,75 @@ def validate(record, p, cfg):
     need(digest(expected) == digest(record["models"]), "Model coverage changed")
 
 
-def run(root, p, cfg, trust, qualify):
+def run(root, p, cfg, trust, qualify, *, selected=None, reason="auto", source=None):
+    from timing import Attempt
+    from preflight import required
+
     key = p["candidate"]
     need(trust == key, "Review the checkout and adapters first. Supply --trust with the full candidate")
-    if qualify:
-        need(not p["missing"], "Complete missing obligations in plan")
+    need(not qualify or selected is None, "Qualification cannot be filtered")
+    action = "qualify" if qualify else "test" if selected is None else "preflight"
     record = dict(candidate=key, run=secrets.token_hex(16), checks={}, models={})
-    # Invalidate earlier approvals before the first process, even if this attempt crashes.
-    save(root, CACHE + key + ".json", {"status": "incomplete"})
-    for c in cfg["checks"]:
-        result = invoke(c, root, {"id": c["id"]})
-        counts(result, c["id"])
-        record["checks"][c["id"]] = result
-    for c in cfg["models"]:
-        m = generate(c["graph"])
-        actual = invoke(c, root, dict(id=c["id"], routes=m["routes"]))
-        need(actual == m["expected"], "State trace mismatch: " + c["id"])
-        record["models"][c["id"]] = metrics(m)
-    need(p["checks"] or p["models"], "No tests configured")
-    need(plan(root, p["level"])[0] == p, "Project changed while testing")
-    validate(record, p, cfg)
-    if qualify:
-        from flow import compare
-
-        compare(p, record)
-    status = "qualified" if qualify else "tested"
-    save(root, CACHE + key + ".json", dict(status=status, record=record))
+    path = CACHE + key + ".json"
+    save(root, path, {"status": "incomplete"})
+    attempt = Attempt(root, p, cfg, action, reason, record["run"])
+    try:
+        with attempt.stage("composition"):
+            if qualify:
+                need(not p["missing"], "Complete missing obligations in plan")
+            required(root, cfg)
+            if source is not None or "reports" in cfg and selected is None:
+                import receipts
+                record["reports"] = receipts.prepare(root, cfg, source)
+        spec = cfg.get("preflight", {})
+        always = spec.get("always", [])
+        checks = {c["id"]: c for c in cfg["checks"]}
+        models = {c["id"]: c for c in cfg["models"]}
+        early = {c["id"]: c for c in spec.get("adapters", [])}
+        order = list(dict.fromkeys([*always, *early, *checks, *models]))
+        for name in order:
+            if selected is not None and name not in selected:
+                continue
+            if selected is None and name in early and name not in always:
+                continue
+            with attempt.stage("adapter/" + name):
+                if name in models:
+                    c = models[name]
+                    m = generate(c["graph"])
+                    actual = invoke(c, root, dict(id=name, routes=m["routes"]))
+                    need(actual == m["expected"], "State trace mismatch: " + name)
+                    record["models"][name] = metrics(m)
+                else:
+                    result = invoke(checks.get(name) or early[name], root, {"id": name})
+                    counts(result, name)
+                    if name in checks or selected is not None:
+                        record["checks"][name] = result
+        with attempt.stage("recheck"):
+            need(plan(root, p["level"])[0] == p, "Project changed while testing")
+            if selected is None:
+                need(p["checks"] or p["models"], "No tests configured")
+                validate(record, p, cfg)
+                verify_reports(root, cfg, record)
+            else:
+                need(set(record["checks"]) | set(record["models"]) == selected,
+                     "Incomplete preflight run")
+            if qualify:
+                from flow import compare
+                compare(p, record)
+    except BaseException:
+        attempt.finish("failed")
+        raise
+    status = "qualified" if qualify else "tested" if selected is None else "preflight-passed"
+    attempt.finish(status)
+    if selected is None:
+        save(root, path, dict(status=status, record=record))
     return dict(status=status, **record)
+
+
+def verify_reports(root, cfg, record):
+    if "reports" in cfg:
+        from receipts import stamp
+        need(stamp(root, cfg) == record.get("reports"), "Native receipts changed")
 
 
 def evidence(root, p, cfg, command, candidate=None, reviewer=None, finding=None, role=None):
@@ -114,6 +156,7 @@ def evidence(root, p, cfg, command, candidate=None, reviewer=None, finding=None,
     obj = read(root, path)
     need(obj["status"] in ("qualified", "reviewing", "reviewed", "sealed"), "Rerun qualify")
     validate(obj["record"], p, cfg)
+    verify_reports(root, cfg, obj["record"])
     if "task" in p:
         from flow import approvals, compare
 

@@ -140,7 +140,7 @@ class DesignTests(unittest.TestCase):
         self.reject(self.save, "focusVisible", False, 1, "true")
         self.reject(self.save, "hit", False, 1)
         self.reject(self.save, "to", "success", "exit")
-        self.reject(self.save, "name", "", "Повторити")
+        self.reject(self.save, "name", "", "Retry")
         self.reject(self.save, "role", "link")
         self.reject(self.save, "primitive", "secondary")
         self.reject(self.save, "rect", [0, 0, 0, 1], [-1, 0, 5, 5], [359, 0, 2, 1],

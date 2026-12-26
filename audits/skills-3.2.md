@@ -1,33 +1,33 @@
-# Статичний огляд навичок для Loom Lite 3.2.0
+# Static review of skills for Loom Lite 3.2.0
 
-Перевірені знімки джерел 3–9. Два вебсервіси розглянуто окремо в [рішеннях за джерелами](../SOURCES.md). Усі 153 описи в семи архівах доступні як текст. Кількість включає альтернативні версії, шаблони й дзеркала. Сторонні інструкції, перехоплювачі та програми не виконувались.
+We reviewed snapshots of sources 3–9. The [source decisions](../SOURCES.md) cover the two web services separately. All 153 manifests across seven archives were readable as text. The count includes alternative versions, templates and mirrors. We ran no third-party instructions, hooks or programs.
 
-Рядки відображають індикатори [intake](../references/intake.md) лише у відповідному SKILL.md. Після назви категорії вказано перший орієнтовний рядок. Риска означає відсутність збігу. Суми за архів охоплюють також код, довідки, тести й налаштування. Збіг сам по собі не доводить фактичної передачі даних. Жодного пакета не допущено до автоматичного запуску.
+Each row lists [intake](../references/intake.md) signals for the corresponding SKILL.md alone. The number after a category gives the approximate first matching line. A dash means no match. Archive totals also include code, documentation, tests and configuration. A match alone cannot establish an actual data transfer. No package received approval for automatic execution.
 
-Для повторення отримайте архів ZIP вказаної редакції з перевіреного джерела окремо від довіреного проєкту. Звірте редакцію та відбиток. Запустіть локально `loom --root quarantine intake candidate.zip`. GitHub може змінювати упаковку архівів. Для звіряння окремого опису використовуйте SHA-256 файлу.
+To reproduce the review, obtain the specified revision's ZIP from a verified source outside the trusted project. Check the revision and fingerprint. Run `loom --root quarantine intake candidate.zip` locally. GitHub may repackage archives. For an individual manifest compare the SHA-256 of the file.
 
 ## 3. [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill/tree/ff8913ca900023b4b50b7d0db54fb9c321d7d29f)
 
-Редакція ff8913ca900023b4b50b7d0db54fb9c321d7d29f. Файлів 637, описів 2, непрочитаних записів 0.
+Revision ff8913ca900023b4b50b7d0db54fb9c321d7d29f. 637 files, 2 manifests, 0 unread entries.
 
 SHA-256 ZIP f93185499b9a4a977d135dc95cb352c33cb575688c72b0ea9f3d1654b1882fa7
 
-Кількість файлів за індикатором — activation 1, authority 44, conceal 34, encoded 3, execute 55, install 12, odd_link 20, persist 6, remote 29, runnable 81, secret 147, transfer 241.
+File counts by signal — activation 1, authority 44, conceal 34, encoded 3, execute 55, install 12, odd_link 20, persist 6, remote 29, runnable 81, secret 147, transfer 241.
 
-| № | Шлях до опису | Індикатори | SHA-256 опису |
+| Index | Manifest path | Signals | Manifest SHA-256 |
 |---|---|---|---|
 | 40 | `bench/audit-variants/lean/SKILL.md` | authority 159, conceal 136, secret 42, transfer 101 | bb41dc0303314845635fed7cc7386b78bda99a16c6b0ea929be2adb1552adbdc |
 | 568 | `skills/security-audit/SKILL.md` | authority 237, conceal 54, secret 22, transfer 40 | aaa50f472a339eb6ee810d9f7e6fb695f93c0c33bb426b816e2de62dc1445165 |
 
 ## 4. [obra/superpowers](https://github.com/obra/superpowers/tree/522986dabe61efd8bee711a6ffe30df679cf6195)
 
-Редакція 522986dabe61efd8bee711a6ffe30df679cf6195. Файлів 239, описів 15, непрочитаних записів 2.
+Revision 522986dabe61efd8bee711a6ffe30df679cf6195. 239 files, 15 manifests, 2 unread entries.
 
 SHA-256 ZIP 48c03ec35a557c144e45c6ddf6f067833c24a10b04fd94af11981e9618731fb2
 
-Кількість файлів за індикатором — activation 19, authority 19, conceal 35, encoded 1, execute 46, install 20, odd_link 17, opaque 2, persist 38, remote 48, runnable 87, secret 23, transfer 56.
+File counts by signal — activation 19, authority 19, conceal 35, encoded 1, execute 46, install 20, odd_link 17, opaque 2, persist 38, remote 48, runnable 87, secret 23, transfer 56.
 
-| № | Шлях до опису | Індикатори | SHA-256 опису |
+| Index | Manifest path | Signals | Manifest SHA-256 |
 |---|---|---|---|
 | 79 | `skills/brainstorming/SKILL.md` | conceal 15, transfer 64 | 76fc1645fc9f1d0945e523808d7cbcc4df5edc03dfa6b634f52bc20d7f7733d3 |
 | 87 | `skills/diagnosing-superpowers/SKILL.md` | transfer 53 | ab305a571efeeaf0273c2401328e8ab87caf99747664360da4b420846260b601 |
@@ -47,13 +47,13 @@ SHA-256 ZIP 48c03ec35a557c144e45c6ddf6f067833c24a10b04fd94af11981e9618731fb2
 
 ## 5. [anthropics/skills](https://github.com/anthropics/skills/tree/719bc4d770751e89b8937629f83a2f87bcdef070)
 
-Редакція 719bc4d770751e89b8937629f83a2f87bcdef070. Файлів 484, описів 20, непрочитаних записів 56.
+Revision 719bc4d770751e89b8937629f83a2f87bcdef070. 484 files, 20 manifests, 56 unread entries.
 
 SHA-256 ZIP c1e62c21caa10bc8fdc78b136cb9af9eb08aadc6451955f3cdc2b646fb905cd0
 
-Кількість файлів за індикатором — activation 1, authority 52, conceal 60, encoded 12, execute 23, install 43, odd_link 194, opaque 56, persist 11, remote 297, runnable 81, secret 85, transfer 176.
+File counts by signal — activation 1, authority 52, conceal 60, encoded 12, execute 23, install 43, odd_link 194, opaque 56, persist 11, remote 297, runnable 81, secret 85, transfer 176.
 
-| № | Шлях до опису | Індикатори | SHA-256 опису |
+| Index | Manifest path | Signals | Manifest SHA-256 |
 |---|---|---|---|
 | 6 | `skills/academy-guide/SKILL.md` | authority 143, conceal 138, remote 30 | f27992510c051355dfe68c92394d509af730da5298094ec86834ee40bbd31376 |
 | 8 | `skills/algorithmic-art/SKILL.md` | conceal 349, remote 280, transfer 343 | 3bc4092c09804853186524c826bc0621b940bb6122c05b84496dff95388e6eef |
@@ -78,13 +78,13 @@ SHA-256 ZIP c1e62c21caa10bc8fdc78b136cb9af9eb08aadc6451955f3cdc2b646fb905cd0
 
 ## 6. [trailofbits/skills](https://github.com/trailofbits/skills/tree/c8b882174a4a67ef0ff56ea9eb1f02fd62e764e5)
 
-Редакція c8b882174a4a67ef0ff56ea9eb1f02fd62e764e5. Файлів 1663, описів 100, непрочитаних записів 2.
+Revision c8b882174a4a67ef0ff56ea9eb1f02fd62e764e5. 1663 files, 100 manifests, 2 unread entries.
 
 SHA-256 ZIP 43cd8f28dc27b65b04c01e5e9857af31573ceea1f17e75e5e38883c214019ba8
 
-Кількість файлів за індикатором — activation 84, authority 66, conceal 94, encoded 26, execute 202, install 105, link 2, odd_link 112, persist 97, remote 319, runnable 326, secret 145, transfer 336.
+File counts by signal — activation 84, authority 66, conceal 94, encoded 26, execute 202, install 105, link 2, odd_link 112, persist 97, remote 319, runnable 326, secret 145, transfer 336.
 
-| № | Шлях до опису | Індикатори | SHA-256 опису |
+| Index | Manifest path | Signals | Manifest SHA-256 |
 |---|---|---|---|
 | 25 | `plugins/agentic-actions-auditor/skills/agentic-actions-auditor/SKILL.md` | execute 42, install 68, odd_link 64, persist 4, remote 60, transfer 36 | b2bdb88d559bc37e6c2c8314e28e7a2eb47e7cdd9da51e77da347d3517326dc0 |
 | 70 | `plugins/audit-context-building/skills/audit-context-building/SKILL.md` | persist 4, transfer 53 | 33fa693dc6e166cfa4919e4373cb6578c009d296234c2ae7cb3cd4e79b443765 |
@@ -189,13 +189,13 @@ SHA-256 ZIP 43cd8f28dc27b65b04c01e5e9857af31573ceea1f17e75e5e38883c214019ba8
 
 ## 7. [realrossmanngroup/no_ai_slop_writing_rules](https://github.com/realrossmanngroup/no_ai_slop_writing_rules/tree/35e32ae45878148a6bd898572a9d15c96711affe)
 
-Редакція 35e32ae45878148a6bd898572a9d15c96711affe. Файлів 11, описів 4, непрочитаних записів 0.
+Revision 35e32ae45878148a6bd898572a9d15c96711affe. 11 files, 4 manifests, 0 unread entries.
 
 SHA-256 ZIP fa44030a15d2ae88485db0128ca4034ec824ea28a60580bea869c0d163d400b0
 
-Кількість файлів за індикатором — activation 1, conceal 3, install 1, persist 3, remote 2, transfer 4.
+File counts by signal — activation 1, conceal 3, install 1, persist 3, remote 2, transfer 4.
 
-| № | Шлях до опису | Індикатори | SHA-256 опису |
+| Index | Manifest path | Signals | Manifest SHA-256 |
 |---|---|---|---|
 | 2 | `.claude/skills/no-ai-slop/SKILL.md` | — | b8367b9b8d3582a6e440967844f00497d0dffcb438e8c6818313bb8b8afe7508 |
 | 4 | `.claude/skills/rossmann-voice/SKILL.md` | conceal 143, transfer 154 | dabe17260a5192e8a2b1ebcea63805ff66d205e407339e673dd92c41d6433286 |
@@ -204,13 +204,13 @@ SHA-256 ZIP fa44030a15d2ae88485db0128ca4034ec824ea28a60580bea869c0d163d400b0
 
 ## 8. [az9713/ai-co-writing-claude-skills](https://github.com/az9713/ai-co-writing-claude-skills/tree/e098f4ff921d0d86511cdc788a4e732ad2435d7f)
 
-Редакція e098f4ff921d0d86511cdc788a4e732ad2435d7f. Файлів 28, описів 11, непрочитаних записів 0.
+Revision e098f4ff921d0d86511cdc788a4e732ad2435d7f. 28 files, 11 manifests, 0 unread entries.
 
 SHA-256 ZIP 4159c024b02d7b389488d7ae310f84be621f62c131ab2c2c21eaacf0e79666e4
 
-Кількість файлів за індикатором — authority 3, conceal 4, install 1, persist 8, remote 8, secret 6, transfer 18.
+File counts by signal — authority 3, conceal 4, install 1, persist 8, remote 8, secret 6, transfer 18.
 
-| № | Шлях до опису | Індикатори | SHA-256 опису |
+| Index | Manifest path | Signals | Manifest SHA-256 |
 |---|---|---|---|
 | 2 | `.claude/skills/business-profile-creator/SKILL.md` | — | 6141f3ee67a261ea57aa66b01f5f74fafd57bdd1a3746d4c23ca8d46f5acad3f |
 | 3 | `.claude/skills/how-to-guide/SKILL.md` | conceal 162 | 58694a66f061672f2ed6442ff9e180f9e6aaa549b11aedc86f34322c1e5ea16b |
@@ -226,12 +226,12 @@ SHA-256 ZIP 4159c024b02d7b389488d7ae310f84be621f62c131ab2c2c21eaacf0e79666e4
 
 ## 9. [blader/humanizer](https://github.com/blader/humanizer/tree/772ddef05eaca885ea74a24eb3ff56c96a200a3b)
 
-Редакція 772ddef05eaca885ea74a24eb3ff56c96a200a3b. Файлів 22, описів 1, непрочитаних записів 1.
+Revision 772ddef05eaca885ea74a24eb3ff56c96a200a3b. 22 files, 1 manifest, 1 unread entry.
 
 SHA-256 ZIP 945034959c5c26017427f63770c29a7878ac48f75689db19b095aa8cc609a2a6
 
-Кількість файлів за індикатором — activation 7, authority 1, conceal 1, install 3, odd_link 2, opaque 1, persist 1, remote 9, runnable 1, transfer 5.
+File counts by signal — activation 7, authority 1, conceal 1, install 3, odd_link 2, opaque 1, persist 1, remote 9, runnable 1, transfer 5.
 
-| № | Шлях до опису | Індикатори | SHA-256 опису |
+| Index | Manifest path | Signals | Manifest SHA-256 |
 |---|---|---|---|
 | 16 | `SKILL.md` | authority 23, conceal 15, remote 408, transfer 21 | c9eeeb780531b412312b4649be974920306daa8676568e1be7ba7fddf33cb5d5 |

@@ -1,22 +1,22 @@
-# Імпорт екранів Yamleer
+# Import Yamleer screens
 
-Перевіряйте склад декларативних екранів перед реалізацією та після зміни бібліотеки компонентів. Адаптер читає структуру [design/screens у Yamleer](https://github.com/denysosadchyi/yamleer/tree/36c0ff289db0992ba3d5607d97464804254d86f7/design/screens) у JSON. Він не запускає код репозиторію й не переходить за посиланнями. Для вимірювання поведінки реалізованого інтерфейсу додайте [перевірку ui](product-design.md).
+Review the composition of declarative screens before implementation and after component library changes. The adapter reads the [Yamleer design/screens structure](https://github.com/denysosadchyi/yamleer/tree/36c0ff289db0992ba3d5607d97464804254d86f7/design/screens) as JSON. It never runs repository code or follows links. Add [UI checks](product-design.md) to measure the implemented interface's behavior.
 
-## Вхідні файли
+## Input files
 
-Якщо вже є JSON-експорт, переходьте до словника. Для YAML потрібен окремий інтерпретатор з перевіреною PyYAML. Основний процес Loom використовує лише стандартну бібліотеку. Запустіть команду з кореня навички, вказавши шлях до перевіреного локального файла.
+If you already have a JSON export, skip to the catalog. For YAML use a separate interpreter with a verified PyYAML installation. The main Loom process uses only the standard library. Run this command from the skill root with the path to a verified local file.
 
 ~~~sh
 python -I -B scripts/yamleer.py design/screens/draft.yaml
 ~~~
 
-Команда друкує JSON у UTF-8 у стандартний вивід. Він містить усі вихідні тексти. Збережіть результат локально у відповідному файлі, перевірте його до використання й не додавайте приватні матеріали в Git. Повторіть для кожного екрана. Можна також конвертувати структуровані дані стилів. Їхню схему перевіряє відповідний адаптер.
+The command writes UTF-8 JSON to stdout, including all original text. Save the result in the appropriate local file, review it before use and keep private content out of Git. Repeat for each screen. You can also convert structured style data. Its corresponding adapter checks the schema.
 
-Конвертер обробляє події парсера без створення об’єктів YAML. Підтримано один документ UTF-8, рядкові ключі, списки, словники, багаторядкові значення, десяткові числа JSON, малі `true`, `false`, `null`, порожнє значення та `~` для відсутніх даних. Ключ `on` лишається рядком. Числові назви й значення, для яких важливе точне написання, беріть у лапки. Теги, директиви, якорі, псевдоніми, злиття й повторні ключі заборонено. Межі становлять 1 МіБ на файл і результат, 40 рівнів і 50 000 вузлів YAML. Конвертер не перевіряє семантику екрана.
+The converter handles parser events without constructing YAML objects. It accepts one UTF-8 document, string keys, lists, mappings, multiline values, JSON decimal numbers, lowercase `true`, `false` and `null`, and empty values or `~` for missing data. The key `on` remains a string. Quote numeric names and values whose exact spelling matters. Tags, directives, anchors, aliases, merges and duplicate keys are forbidden. Limits are 1 MiB each for input and output, 40 levels and 50,000 YAML nodes. Screen semantics require a separate check.
 
-## Словник і маніфест
+## Catalog and manifest
 
-Узгодьте словник з описами бібліотеки до імпорту. У `templates` кожен слот містить дозволені блоки. У `blocks` можна вказати вкладені `slots` і поля `fields` для конкретних примітивів. У `primitives` перелічіть самі примітиви. Приклад для `yamleer/catalog.json` наведено нижче.
+Reconcile the catalog with the library descriptions before import. Each slot in `templates` lists allowed blocks. In `blocks`, specify nested `slots` and `fields` for particular primitives as needed. List the primitives themselves in `primitives`. Here is an example for `yamleer/catalog.json`.
 
 ~~~json
 {
@@ -29,7 +29,7 @@ python -I -B scripts/yamleer.py design/screens/draft.yaml
 }
 ~~~
 
-Приклад `yamleer/draft.json` містить одиночний блок, вкладений список блоків і посилання на сусідній екран.
+The `yamleer/draft.json` example includes a single block, a nested list of blocks and a link to a neighboring screen.
 
 ~~~json
 {
@@ -39,19 +39,19 @@ python -I -B scripts/yamleer.py design/screens/draft.yaml
     "slots": {"body": [{
       "block": "entry",
       "href": "/screens/saved.html",
-      "control": {"primitive": "action", "label": "Переглянути збережене"}
+      "control": {"primitive": "action", "label": "View saved items"}
     }]}
   }}
 }
 ~~~
 
-Приклад `yamleer/saved.json` показує порожній слот усередині видимого блока.
+The `yamleer/saved.json` example shows an empty slot in a visible block.
 
 ~~~json
 {"template": "sheet", "slots": {"main": [{"block": "panel", "slots": {"body": []}}]}}
 ~~~
 
-У `.loom/design.json` додайте розділ `yamleer`. Для автономного перегляду доступний також `design.json` у корені проєкту.
+Add a `yamleer` section to `.loom/design.json`. Standalone previews can also use `design.json` in the project root.
 
 ~~~json
 {
@@ -62,10 +62,10 @@ python -I -B scripts/yamleer.py design/screens/draft.yaml
 }
 ~~~
 
-Ідентифікатори починаються латинською літерою, містять до 64 латинських літер, цифр, дефісів або підкреслень. Кожне `href` має форму `/screens/ID.html` і посилається на наявний ключ `screens`. Для окремого варіанта екрана збережіть усі цільові екрани в тому самому маніфесті. Допускаються посилання на поточну сторінку. Довільні URL і невідомі вкладені об’єкти блокують імпорт.
+IDs start with an ASCII letter and contain at most 64 ASCII letters, digits, hyphens or underscores. Each `href` must take the form `/screens/ID.html` and refer to an existing `screens` key. For a single screen variant, keep every destination screen in the same manifest. Self-links are allowed. Arbitrary URLs and unknown nested objects block import.
 
-## Перевірка
+## Verify the result
 
-Виконайте `loom design` з кореня проєкту. У прикладі результат має містити два екрани, три блоки, один примітив і одне посилання. В індексі `storyboard` перегляньте шлях `main[0].body[0]` та його поле `control`. Індекс містить лише технічні ідентифікатори, структуру та цілі переходів. Не використовуйте конфіденційні назви для ідентифікаторів.
+Run `loom design` from the project root. The example should yield two screens, three blocks, one primitive and one link. Inspect `main[0].body[0]` and its `control` field in the `storyboard` index. The index contains only technical IDs, structure and destinations. Keep confidential names out of IDs.
 
-Межі одного імпорту становлять 64 екрани, 4096 блоків, 8192 примітиви та 20 рівнів вкладених слотів. Адаптер звіряє дозволений склад і розміщення в наявних слотах. Обов’язковість окремих слотів, кількість елементів конкретного шаблону, значення звичайних атрибутів, повна схема Yamleer і рендеринг залишаються у відповідальності засобів проєкту. Перевірте також доступність навігації й реальний результат дії.
+Each import supports up to 64 screens, 4,096 blocks, 8,192 primitives and 20 levels of nested slots. The adapter checks allowed contents and placement in existing slots. Project tools remain responsible for required slots, template-specific element counts, ordinary attribute values, the full Yamleer schema and rendering. Also check navigation accessibility and the actual outcome of the action.

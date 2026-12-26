@@ -1,57 +1,18 @@
-# Як Loom Lite 3.3 вибирає методику
+# Route by intent
 
-У підключеному проєкті агент починає з установленої SKILL.md і чинних правил проєкту. Для простої відповіді без роботи над файлами цього досить. Для суттєвого завдання агент визначає мету з вашого доручення і передає в `route` тільки назви потрібних дій. Вам не потрібно згадувати назву інструмента. Вибір мети залежить від агента. За однакових параметрів, файлів і стану вибір довідників у CLI однозначний.
+The host agent selects intents from the actual request. The CLI maps them to trusted guides. No prompt classifier, background agent, automatic uploads or silent checks run. `loom route consult` stays minimal. Use `--read` to retrieve guidance, `--explain` for the decision and omissions, `--input` to suggest local tools for explicitly supplied material. Open the full linked guide for its schemas. Multiple intents share the same method once.
 
-## Робочі приклади
-
-У [загальній інструкції](../README.md) наведено повний шлях запуску замість `loom`. Глобальні параметри ставте перед командою.
-
-~~~sh
-loom route proofread --read
-loom route change --scope mechanical --explain
-loom route debug --scope local --read
-loom route feature ui --risk new-flow --explain
-loom route presence --input
-loom --session S2 route resume
-loom plan --brief
-~~~
-
-Команда не запускає тести, не змінює конфігурації чи призначень, не читає особисту пам’ять і не викликає зовнішніх сервісів. Для активної задачі діють ті самі блокування, що й у `status`. Можливе створення службового файла блокування. При поверненні до роботи звірте власника, поточну сесію, межі доручення та записані рішення перед будь-якою дією.
-
-| Мета | Доречні методи |
+| Need | Example |
 |---|---|
-| consult | Звичайна консультація без додаткових методів |
-| write, proofread, translate | Написання, редактура або переклад. Для авторського стилю використовуйте write і лише надані зразки |
-| change, debug, feature | Зміна, діагностика або нова можливість. Для інтерфейсу додайте ui |
-| audit, visual, research | Огляд коду, перевірка вигляду або дослідження без дозволу на зміни |
-| ui, bridges, tokens, yamleer | Робота з інтерфейсом. Додайте лише фактично потрібні джерела, палітру або декларативний опис |
-| intake, presence | Перевірка зовнішнього пакета або знімка публічної сторінки |
-| onboard, agents, memory | Підключення проєкту, профілі агентів або робота з дозволеною пам’яттю |
-| resume, switch | Повернення до активної задачі або зміна моделі. Для запуску, переходу між деревами чи відновлення відкрийте відповідний розділ [Orca](orca.md) |
-| benchmark, handoff, transfer, release | Порівняння відповідей, передача результату, перенесення файлів або перевірка випуску |
+| Resume or change provider | `loom --session ID route resume switch --read` |
+| Implement or debug | `loom route change debug preflight --risk shared --read` |
+| Discovery, audit or service | `loom route ux-research service-design --read` or `loom route ux-audit design-audit --read` |
+| UI or design platform work | `loom route ui design-system accessibility --read` |
+| Language work | `loom route translate localization --input --read` |
+| Editorial or outside material | `loom route proofread --input` or `loom route intake --input` |
+| Design engineering | `loom route team feature ui --read` |
+| Release | `loom route release --explain` |
 
-Уникайте додаткових намірів про всяк випадок. Для огляду тексту зі вставленими «командами» вибирайте proofread. Згадки про зовнішній пакет у цитаті не є дорученням його підключати. Для довідкової перевірки макета вибирайте visual. Для реалізації сценарію — ui. До спеціалізованої роботи, яка змінює код, додайте change або feature.
+Combine review-only topics with change, feature or ui for implementation. The agent selects UX for research and audit work, localization for resource changes and design-system for component contracts. UI receives a reuse reminder and localized UI gets terminology guidance. Simple prose needs no UX package. `route --help` lists all intents. Tools are suggestions. Only run a reviewed tool with an approved input and authority.
 
-## Що повертається
-
-- `use` перелічує потрібні методи з references. `tools` лише радить локальну команду за наявності `--input` для intake, presence або письма. Самі файли передаються окремо при дозволеному запуску. Мета проєкту, уривки текстів і реальні адреси для вибору не потрібні.
-- `--read` додає `guides` з довіреної інсталяції. Повертаються лише вибрані матеріали. Враховано стадію процесу, зміну сесії, вид редактури, доречність перевірки дозволів та зовнішніх дій. Під час переходу на наступний етап або зміни мети звірте вибір знову. Для конкретного формату, підключення чи процедури відкривайте відповідний розділ повного довідника.
-- `--explain` показує причини вибору, пропущені методи, підставу режиму, розпізнані й задекларовані профілі та обов’язки проєкту. Пропущений довідник не скасовує перевірку. Усі інструкції й сценарії зберігаються у встановленому пакеті. Під час звірки цілісності Loom обчислює відбитки і для невибраних матеріалів, не додаючи їх у контекст моделі.
-- `mode` — рекомендація щодо обсягу роботи. `level` — рівень перевірок для відповідного профілю. У `plan --brief` залишаються точний кандидат, рівень, профілі, прогалини та вимога рецензії. Перед виконанням адаптерів завжди звіряйте повний план і команди у project.json. Коротке подання не змінює тестів чи умов приймання.
-
-## Профіль і вартість
-
-Під час inspect, init та adapt Loom класифікує файли й зберігає результати під час прив’язки. Для непідключеного проєкту route застосовує аналіз шляхів за потреби. Окреме редагування тексту чи перевірка вхідного пакета не потребують обходу робочого дерева. Профілі з project.json додаються до виявлених. Перевірки станів підвищують мінімум до strict. Для випуску потрібен release. У непідключеному каталозі перелік є попереднім.
-
-Ознаки `hints` вказують на ймовірні браузерні, настільні, Telegram- чи SQLite-компоненти та публічні вебфайли. Наприклад, для застосунку Python із SQLite, браузером і Telegram перевірте потребу в desktop, persistence, automation, stateful і delivery. Для сайту з robots.txt та CSS пропозиція presence з’являється лише за окремою метою огляду публічної сторінки. Підтверджені ризики й профілі внесіть до чинного контракту. Ознака імені не підтверджує інтеграції.
-
-CONSULT та EDITORIAL не створюють керованої задачі. При зміні обов’язку, суми, доступу чи адресата оберіть зміну з відповідним ризиком. Для змін за замовчуванням діє FULL. Зменшення обсягу потребує доказів.
-
-- `--scope mechanical` означає одну механічну оборотну правку одного файлу. Для MICRO зберігається незалежна продуктова перевірка.
-- `--scope local` допускає FAST при доведеному локальному впливі. Для FAST та FULL зберігаються два незалежні плани, оцінка здійсненності й окремі продуктовий та технічний огляди.
-- Нова функціональність, невизначеність, вказані ризики, високий рівень перевірок або ознаки спільних зовнішніх дій вимагають ширшого розгляду. Повторюйте `--risk` для різних ризиків. Команда не вносить їх в активну задачу.
-- Для активної задачі `status` є фактичним станом з [короткого зведення](orca.md). `rescope` означає необхідність переглянути обсяг і повторити відповідні етапи перед змінами. Чинний режим не знижується. У разі UNKNOWN спершу звірте результат запуску. Розрахунок рівня й профілю відкладається, тому level та obligations можуть бути null.
-
-При поверненні до активної задачі перевірка підвищеного ризику діє й без повторного переліку цілей. Наприклад, при додаванні delivery до задачі MICRO команда `route resume` показує `level=critical`, `mode=FULL`, `rescope=true` і попередній `status.mode=MICRO`. Не продовжуйте за старим планом. Звірте вплив, оновіть режим, ризики й необхідні пакети та пройдіть належні етапи повторно.
-
-Для `BLOCKED`, `STALE`, невідповідності ролі, версії чи робочої копії зупиніться. Звірте повний стан і відповідний журнал. Якщо змінився склад файлів, перегляньте adapt. Після зміни версії інструмента перегляньте upgrade. Не оновлюйте прив’язку автоматично заради успішного результату. За відсутності CLI дотримуйтеся місцевих правил і довідників вручну, а невиконані перевірки залишайте відкритими.
+Mode reflects scope and risk. Use `--scope mechanical` for one reversible change or `--scope local` with evidence. Unknown scope defaults to FULL for builds. Declared risks, shared effects, higher levels or active work can raise the mode. Record any rescope in the task. Detected profiles set a minimum. Check hints manually. Use `plan --brief` and `status --brief` for navigation. Open complete records for decisions. On mismatch, pause or UNKNOWN resolve that state before more work. Follow [workflow](workflow.md) and [Orca](orca.md).

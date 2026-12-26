@@ -306,7 +306,7 @@ class Work(unittest.TestCase):
         self.assertEqual(status["issues"]["F1"]["status"], "open")
         self.assertEqual(status["next"], "implement")
         self.cli("report")
-        self.assertIn("Відкрито", (self.root / CACHE / "report.html").read_text(encoding="utf8"))
+        self.assertIn("Open", (self.root / CACHE / "report.html").read_text(encoding="utf8"))
         self.source.write_bytes(b"state=2")
         self.assertEqual(self.cli("status")["issues"]["F1"]["status"], "resolved")
 

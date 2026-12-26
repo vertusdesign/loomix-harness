@@ -67,7 +67,7 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("figmosha", exported["plan"]["design"])
         self.assertTrue("Figma" in page)
         self.assertTrue("offline" in page)
-        self.assertTrue("Токени" in page and "Коментарі" in page)
+        self.assertTrue("Tokens" in page and "Comments" in page)
         task_page = dashboard.render(dict(plan={"task": {"design": exported["plan"]["design"]}}))
         for html in (page, task_page):
             self.assertEqual(html.count("— →"), 0)
@@ -87,11 +87,23 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("default-src 'none'", rendered)
         self.assertNotIn("unsafe-inline", rendered)
         body = rendered.split("<body>")[1].split("<script>")[0]
-        for label in ("Версію підтверджено", "E1", "W1", "W2", "I1", "Тестові дані",
-                      "5,223", "retry → ready", "Пар 7", "Успішно 9", "Коментарі", "Токени",
-                      "reviewer-1", "reviewer-2", "Відновлення після помилки", "Перший прохід"):
+        for label in ("Candidate verified", "E1", "W1", "W2", "I1", "Test fixture",
+                      "5.223 ∶ 1", "retry → ready", "Pairs 7", "Passed 9", "Comments", "Tokens",
+                      "reviewer-1", "reviewer-2", "Відновлення після помилки", "First pass"):
             self.assertIn(label, body)
         self.assertNotIn("<tr hidden", body)
+
+    def test_english_interface_preserves_multilingual_evidence(self):
+        data = sample()
+        data["workflow"]["requirements"][0]["text"] = "München · 再試行 · مسودة"
+        page = dashboard.render(data)
+        for text in ('<html lang="en">', 'aria-label="Search · Requirements"',
+                     "Search this table", "All states", "Reset", "No matches.",
+                     "toLocaleLowerCase('en')", "München · 再試行 · مسودة",
+                     "Повторна спроба успішна.", "Клавіатура не перекриває дії."):
+            self.assertIn(text, page)
+        self.assertNotIn("5,223", page)
+        self.assertNotRegex(dashboard.render({}), r"[\u0400-\u04ff]")
 
     def test_injection_is_text_in_every_section(self):
         d = sample()
@@ -110,13 +122,13 @@ class DashboardTests(unittest.TestCase):
     def test_stale_no_plan_and_nonmatching_proof(self):
         d = sample()
         d["evidence"]["candidate"] = "other"
-        self.assertNotIn("Версію підтверджено", dashboard.render(d))
+        self.assertNotIn("Candidate verified", dashboard.render(d))
         self.assertNotIn("loom handoff", dashboard.render(d))
         d["plan"] = {}
         d["workflow"].update(state="STALE", reason="<changed>", next="e1")
         d["evidence"] = {"status": "unverified"}
         page = dashboard.render(d)
-        for label in ("Докази застаріли", "&lt;changed&gt;", "Звірте вимоги", 'data-state="stale"'):
+        for label in ("Evidence is out of date", "&lt;changed&gt;", "Check requirements", 'data-state="stale"'):
             self.assertIn(label, page)
         self.assertNotIn('class="pill pass"', page)
 
@@ -129,7 +141,7 @@ class DashboardTests(unittest.TestCase):
         page = dashboard.render(d)
         for text in ("DSF", "Edge &lt;offline&gt;", "a" * 64, "e" * 64):
             self.assertIn(text, page)
-        self.assertNotIn("Не застосовується", page)
+        self.assertNotIn("Not applicable", page)
         d["workflow"]["candidate"] = "different"
         self.assertNotIn("loom handoff", dashboard.render(d))
         self.assertIn("blocked &amp; waiting", dashboard.render(dict(audit={"reason": "blocked & waiting"})))
@@ -153,6 +165,6 @@ class DashboardTests(unittest.TestCase):
         page = dashboard.render(d)
         self.assertIn("regression", page)
         self.assertIn("reviewer-2", page)
-        self.assertNotIn('aria-label="Етапи"', page)
-        self.assertIn("Збираємо факти", dashboard.render(dict(workflow=dict(
+        self.assertNotIn('aria-label="Stages"', page)
+        self.assertIn("Gathering evidence", dashboard.render(dict(workflow=dict(
             state="INTAKE", next="e1", requirements=[None, {}]))))

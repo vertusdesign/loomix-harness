@@ -31,7 +31,7 @@ HIDDEN = {"script", "style", "template", "noscript", "iframe", "svg", "canvas"}
 
 def register(sub):
     p = sub.add_parser(
-        "presence", allow_abbrev=False, help="Переглянути локальний знімок публічної сторінки"
+        "presence", allow_abbrev=False, help="Review a local capture of a public page"
     )
     p.add_argument("--html", required=True)
     p.add_argument("--url", required=True)
@@ -92,7 +92,7 @@ class Snapshot(HTMLParser):
         self.canonicals, self.bases, self.links = [], [], []
 
     def handle_starttag(self, tag, attrs):
-        need(len(self.stack) < 128, "Надто глибока структура HTML")
+        need(len(self.stack) < 128, "HTML nesting too deep")
         a = {k: (v or "").strip() for k, v in attrs}
         hidden = bool(self.stack and self.stack[-1][1]) or tag == "template"
         if not hidden:
@@ -133,7 +133,7 @@ class Snapshot(HTMLParser):
             or "visibility:hidden" in style
         )
         if tag == "a" and not hidden and a.get("href") and not a["href"].startswith("#"):
-            need(len(self.links) < 4096, "Забагато посилань у знімку")
+            need(len(self.links) < 4096, "Too many links in the capture")
             self.links.append(a["href"])
         if tag not in VOID:
             self.stack.append((tag, hidden, ""))
@@ -184,13 +184,13 @@ def sitemap_state(text, target):
     # Only UTF-8 data, no DTD, external entities or XInclude processing.
     need(
         not re.search(r"<!DOCTYPE|<!ENTITY", text, re.IGNORECASE),
-        "DTD та сутності в карті сайту заборонені",
+        "No DTD or entities in the sitemap",
     )
     root = ET.fromstring(text)
     ns = "{http://www.sitemaps.org/schemas/sitemap/0.9}" if root.tag.startswith("{") else ""
     if root.tag == ns + "sitemapindex":
         return "index_only"
-    need(root.tag == ns + "urlset", "Потрібна XML-карта сайту")
+    need(root.tag == ns + "urlset", "Use an XML sitemap")
     for loc in root.iterfind(f"{ns}url/{ns}loc"):
         if address((loc.text or "").strip()) == target:
             return "listed"
@@ -212,11 +212,11 @@ def robots_state(text):
 
 def command(root, a):
     target = address(a.url)
-    need(target is not None, "Укажіть публічну HTTP(S)-адресу без доступів, параметрів і фрагмента")
+    need(target is not None, "Use a public HTTP(S) address without credentials, parameters or fragment")
 
     def load(name):
         data = read_local(root, name, LIMIT).decode("utf-8-sig")
-        need(data.strip() and "\x00" not in data, "Потрібен непорожній текст UTF-8")
+        need(data.strip() and "\x00" not in data, "Use nonempty UTF-8 text")
         return data
 
     try:
@@ -226,7 +226,7 @@ def command(root, a):
         robots = robots_state(load(a.robots)) if a.robots is not None else None
         sitemap = sitemap_state(load(a.sitemap), target) if a.sitemap is not None else None
     except (ValueError, OSError, ET.ParseError, AssertionError, RecursionError, OverflowError):
-        raise ValueError("Перевірте локальні файли, розмір і формат знімка") from None
+        raise ValueError("Check local files, capture size and format") from None
 
     base = a.url
     base_ok = not page.bases

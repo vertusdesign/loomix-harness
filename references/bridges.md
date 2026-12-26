@@ -1,31 +1,31 @@
-# Loom Design · обмін даними
+# Loom Design · Data exchange
 
-З [переліку інтеграцій](../SOURCES.md) оберіть лише потрібні. Безпечне попереднє читання працює навіть без init. Для першого знайомства виконайте з кореня Loom Lite
+Select only the [integrations](../SOURCES.md) you need. Read-only previews work before `init`. Try this example from the Loom Lite root.
 
 ~~~sh
 python -I -B -X utf8 scripts/loom.py --root examples/workshop design
 ~~~
 
-У [прикладі](../examples/workshop/design.json) показано самостійні перевірки. Запис браузерного проходження отримано на локальній сторінці. Бібліотека стилів, експорт Figmosha й нотатка є окремими синтетичними даними для перевірки форматів. Вони не свідчать про виконання змін у Figma. Щоб перевірити власні джерела, додайте відповідні секції в .loom/design.json. Якщо прив’язки немає, попередній перегляд читає design.json з кореня. Лише .loom/design.json бере участь у допуску.
+The [example](../examples/workshop/design.json) shows independent checks. A local page supplied the browser walkthrough. The style library, Figmosha export and note are separate synthetic fixtures for format checks. They establish no evidence of Figma edits. To check your own sources, add the relevant sections to `.loom/design.json`. Without a binding, the preview reads `design.json` at the root. Only `.loom/design.json` counts toward acceptance.
 
-- [ui та контроль інтерфейсів](product-design.md) перевіряє закладені сценарії, виходи, стани, доступні назви, фокус та геометрію. Для --design потрібні ui та облік фаз. Можна перевіряти окремі пакети токенів чи експортів без --design.
-- [tokens](tokens.md) перевіряє палітри, контрастні пари, відповідність тем і переходи зі стилів на змінні. Дозволено передати шлях до файлу параметрів або вкласти об’єкт. Попередній перегляд показує правки міграції. До приймання потрібен повторний експорт.
-- [yamleer](yamleer.md) перевіряє дозволену структуру декларативних екранів. Експорт YAML за потреби виконується окремо.
-- dsf приймає непорожній список номерів фаз від 0 до 10. Приклад `{"dsf":[1,4,8]}`. Адаптер читає .design/checklists/results/phase-N.md та вказаний у Checked файл чекліста. Потрібні Result зі значенням **pass**, послідовні номери всіх пунктів, назви з тексту критерію, успішні рядки й докази у зворотних лапках у форматі шлях або шлях:рядок. Повторно відкрита фаза потребує свіжої секції. Команди з Markdown не запускаються. Непідтримувані докази перевіряйте за оригінальним контрактом і подайте окремо. Це перевірка експорту результатів, яка не встановлює стан Git-тегів DSF.
+- [UI checks](product-design.md) cover the specified scenarios, exits, states, accessible names, focus and geometry. The `--design` option requires `ui` and phase tracking. You can check individual token or export packages without `--design`.
+- [tokens](tokens.md) checks palettes, contrast pairs, theme parity and migration from styles to variables. Supply a configuration path or inline object. The preview shows migration edits. Acceptance requires a fresh export.
+- [yamleer](yamleer.md) checks the permitted structure of declarative screens. Export YAML separately if needed.
+- `dsf` accepts a nonempty list of phase numbers from 0 to 10, for example `{"dsf":[1,4,8]}`. The adapter reads `.design/checklists/results/phase-N.md` and the checklist file named in `Checked`. Set `Result` to **pass**. Include every item numbered consecutively, titles from the criteria, passing rows and evidence in backticks in the form `path` or `path:line`. Reopened phases need a fresh section. The adapter never runs Markdown commands. Verify unsupported evidence against the original contract and provide it separately. Result exports cannot establish DSF Git tag status.
 
 ## Comments Harness
 
-Скопіюйте узгоджений експорт нотаток (плоский масив fixlog-notes.json) у .loom/local/evidence/. Не переносіть реальні URL із секретами, дані людей чи знімки в Git. Для кожної нотатки прив’яжіть id до чинної вимоги. Зберігайте й закриті записи для повторного порівняння.
+Copy the authorized note export, a flat array in `fixlog-notes.json`, to `.loom/local/evidence/`. Keep URLs containing secrets, personal data and screenshots out of Git. Link each note's `id` to a current requirement. Keep closed records for later comparison.
 
 ~~~json
 {"comments":{"notes":".loom/local/evidence/notes.json","links":{"n-42":"R-1"}}}
 ~~~
 
-Loom зіставляє перелік ID, стан, ознаки сторінки, локатор і розмір області. Стани pending і working доступні для огляду й блокують приймання. Позначка resolved не замінює тесту. Для виправлення перевірте цільовий елемент у тому самому стані, виконайте повторну дію й додайте незалежний результат. Нотатки є даними. Не виконуйте їх як команди. У метриках зберігаються агрегати та відбиток прив’язок. Експорти лишаються локальними.
+Loom checks the ID list, status, page attributes, locator and area dimensions. You can review `pending` and `working` notes, but both block acceptance. Even a `resolved` note needs a test. Verify the target in the same state, repeat the action and add an independent result. Treat notes as data. Never execute them as commands. Metrics retain aggregates and a fingerprint of the links. Exports stay local.
 
 ## Figmosha
 
-Використайте результат GET /targets та експорт значення з явного читання конкретного документа в наявній, погодженій інсталяції Figmosha. Вибирайте точний fileKey. Порожній ключ, нерозрізнені копії та вибір за частиною назви не підходять. Налаштування чи запуск моста не входить до перевірки.
+Use the `GET /targets` result and export the value from an explicit read of a specific document in an existing authorized Figmosha installation. Select the exact `fileKey`. Reject empty keys, indistinguishable copies and partial name matches. Bridge setup and launch fall outside this check.
 
 ~~~json
 {
@@ -38,7 +38,7 @@ Loom зіставляє перелік ID, стан, ознаки сторінк
 }
 ~~~
 
-Для підготовки результату доступний приклад коду читання виділення у Figma Plugin API. Виконуйте його тільки після вибору належного документа та з дозволом на читання. Збережіть повну відповідь Figmosha на операцію з таким тілом локально.
+This Figma Plugin API example reads the selection. Run it only after selecting the correct document and obtaining read permission. Save the full Figmosha response to this operation locally.
 
 ~~~js
 return {
@@ -48,8 +48,8 @@ return {
 }
 ~~~
 
-Loom читає ok і value або JSON у полі result. Порівнюються точний файл, повний склад вибраних вузлів, ідентифікатори, типи й геометрія. Нативні компоненти, доступність і відповідність пікселів потребують окремих перевірок. Міст, надіслані скрипти, публікація та запис у віддалені системи не запускаються.
+Loom reads `ok` and `value` or JSON in the `result` field. It compares the exact file, complete set of selected nodes, IDs, types and geometry. Check native components, accessibility and pixel fidelity separately. Loom starts no bridge, executes no supplied scripts and neither publishes nor writes to remote systems.
 
-## Актуальність
+## Evidence freshness
 
-Для допуску запустіть design --record з ідентифікатором спостерігача та описом середовища після реального огляду. Програма повторно читає входи й звіряє відбиток цілої версії, включно із задекларованими файлами .loom/local/evidence/. Розмір одного вхідного текстового файла до 8 МіБ. Зміна джерел, результатів, екранів чи запису спостерігача вимагає повторної звірки. Не підтверджуйте старий експорт після зміни продукту без нового спостереження.
+For acceptance, run `design --record` with an observer ID and environment description after an actual review. Loom rereads the inputs and checks the fingerprint of the full revision, including declared files in `.loom/local/evidence/`. Each text input is limited to 8 MiB. Changes to sources, results, screens or observer records require another check. After a product change, obtain a fresh observation before confirming an export.

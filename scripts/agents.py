@@ -39,20 +39,23 @@ PENDING = "pending.json"
 # Do not read arbitrary files from a checkout, even if they have a familiar extension.
 FILES = set(
     "SKILL.md README.md PROFILES.md SOURCES.md ATTRIBUTION.md CHANGELOG.md LICENSE "
-    "agents/openai.yaml scripts/probe.js examples/capture_ui.py".split()
+    "agents/openai.yaml scripts/probe.js examples/capture_ui.py skills/loom-ux/SKILL.md "
+    "examples/system.json examples/localization.json examples/study.json examples/preflight.json".split()
 )
 FILES.update(
     f"scripts/{stem}.py"
     for stem in (
         "adapter agents benchmark bridges dashboard design flow gate journal loom models orca profiles "
-        "relay tokens workspace yamleer intake presence prose routing"
+        "relay tokens workspace yamleer intake presence prose routing preflight timing receipts "
+        "design_system localization study"
     ).split()
 )
 FILES.update(
     f"references/{stem}.md"
     for stem in (
         "acceptance agents benchmark bootstrap bridges design engineering handoff macos memory orca "
-        "plan product-design release research tokens transfer visual wff workflow writing yamleer intake presence routing"
+        "plan product-design release research tokens transfer visual wff workflow writing yamleer intake presence routing "
+        "design-system localization preflight accessibility teams"
     ).split()
 )
 FILES.update(
@@ -67,16 +70,16 @@ FOLDERS = {p.as_posix() for name in FILES for p in Path(name).parents if p != Pa
 
 
 def register(sub):
-    sub.add_parser("host", help="Середовище й доступні інструменти без запуску агентів")
-    cmd = sub.add_parser("agents", allow_abbrev=False, help="Підключення Loom Lite до агентів")
+    sub.add_parser("host", help="Inspect available tools without launching agents")
+    cmd = sub.add_parser("agents", allow_abbrev=False, help="Connect Loom Lite to agent profiles")
     cmd.add_argument("--agent", choices=sorted(AGENTS), action="append", default=[])
-    cmd.add_argument("--apply", action="store_true", help="Виконати зміни")
+    cmd.add_argument("--apply", action="store_true", help="Apply the reviewed changes")
     group = cmd.add_mutually_exclusive_group()
     group.add_argument(
-        "--bind", action="store_true", help="Додати вказівки до ініціалізованого проєкту"
+        "--bind", action="store_true", help="Bind agents to an initialized project"
     )
-    group.add_argument("--rollback", action="store_true", help="Повернути попередні копії навички")
-    group.add_argument("--recover", action="store_true", help="Скасувати перервану зміну профілів")
+    group.add_argument("--rollback", action="store_true", help="Restore the previous skill copies")
+    group.add_argument("--recover", action="store_true", help="Recover an interrupted profile change")
 
 
 def _on_path(name, suffixes=None):
@@ -166,24 +169,28 @@ def _rules(root, name):
     path = safe(root, name)
     if not path.exists():
         return None
-    need(path.is_file() and path.stat().st_size <= 4 * 1024 * 1024, "Перевірте розмір файлу правил")
+    need(path.is_file() and path.stat().st_size <= 4 * 1024 * 1024, "Check the size of the rule file")
     data = path.read_bytes()
-    need(b"\0" not in data, "Потрібні текстові правила UTF-8")
+    need(b"\0" not in data, "Use UTF-8 text for rules")
     data.decode("utf-8-sig")
     return data
 
 
+# Exact pre-3.4 generated blocks remain valid. Never rewrite a project's local language.
+LEGACY_BINDINGS = {'AGENTS.md': '482d790beaca6f17e5a7776928c6beb611085cd26cf15cfedede333ed5367f57', 'AGENTS.override.md': 'b14994b4e0cf683115a4449c749fcb35e628b180762699d21ce971b868a7a38f'}
+
+
 def _bind(root, selected, apply):
-    need(not flow.active(root), "Спочатку завершіть активну задачу")
+    need(not flow.active(root), "Finish the active task first")
     ws.config(root)
     primary = ws.binding(root)
     contents = (_rules(root, primary) or b"").replace(b"\r\n", b"\n")
     need(
         contents.count(b"<!-- loom-lite:") == 2 and ws.NOTICE.encode() in contents,
-        "Відновіть первинну прив’язку Loom Lite",
+        "Restore the original Loom Lite binding",
     )
     names = {primary if key == "codex" else AGENTS[key][3] for key in selected} - {None}
-    need(names, "Для правил проєкту виберіть провайдера сесії Orca")
+    need(names, "Choose the agent that runs this Orca session")
     if (
         "CLAUDE.md" in names
         and not safe(root, "CLAUDE.md").exists()
@@ -199,23 +206,31 @@ def _bind(root, selected, apply):
                 child.name.casefold() == path.name.casefold() and child.name != path.name
                 for child in path.parent.iterdir()
             ),
-            "Узгодьте регістр імен файлів правил",
+            "Check rule filename casing",
         )
         before = _rules(root, name)
         original = before or b""
         block = (
             "<!-- loom-lite:agent-start -->\n"
-            f"Для цього проєкту відкрий {primary} і виконай місцеві та вкладені правила. "
-            "Застосовуй довірену встановлену навичку loom-lite. Перед змінами перевір "
-            ".loom/project.json і запусти plan з установленого scripts/loom.py. "
-            "Дотримуйся суворіших перевірок проєкту. Окремо перевір дозволи на зовнішні дії.\n"
+            f"Read {primary} and follow local and nested rules. "
+            "Use the trusted installed loom-lite skill. Before editing, check "
+            ".loom/project.json and run plan with the installed scripts/loom.py. "
+            "Preserve stronger project checks. Verify authority for external actions separately.\n"
             "<!-- loom-lite:agent-end -->"
         ).encode()
         normalized = original.replace(b"\r\n", b"\n")
         if b"<!-- loom-lite:" in normalized:
             need(
-                normalized.count(b"<!-- loom-lite:") == 2 and block in normalized,
-                "Перевірте наявний блок Loom Lite у " + name,
+                normalized.count(b"<!-- loom-lite:") == 2 and (
+                    block in normalized or any(
+                        hashlib.sha256(match).hexdigest() == LEGACY_BINDINGS.get(primary)
+                        for match in re.findall(
+                            rb"<!-- loom-lite:agent-start -->.*?<!-- loom-lite:agent-end -->",
+                            normalized, re.S,
+                        )
+                    )
+                ),
+                "Review the existing Loom Lite block in " + name,
             )
             continue
         nl = b"\r\n" if b"\r\n" in original else b"\n"
@@ -225,7 +240,7 @@ def _bind(root, selected, apply):
         written = []
         try:
             for name, (before, after) in changes.items():
-                need(_rules(root, name) == before, "Правила змінилися під час запису")
+                need(_rules(root, name) == before, "Rules changed during the update")
                 ws.replace(root, name, after)
                 written.append(name)
         except BaseException:
@@ -255,11 +270,11 @@ def _source():
     for folder, suffixes in (("scripts", (".py", ".js")), ("references", (".md",))):
         for path in safe(ws.HOME, folder).iterdir():
             if path.suffix.lower() in suffixes:
-                need(f"{folder}/{path.name}" in FILES, "Звірте склад довіреної версії Loom Lite")
+                need(f"{folder}/{path.name}" in FILES, "Check the trusted Loom Lite package")
     files = {name: safe(ws.HOME, name).read_bytes() for name in sorted(FILES)}
     signature = ws.digest({key: hashlib.sha256(data).hexdigest() for key, data in files.items()})
     if managed:
-        need(record["package"] == signature, "Джерело змінилося під час підготовки")
+        need(record["package"] == signature, "Source changed while staging")
     return files, signature
 
 
@@ -271,8 +286,8 @@ def _inspect(path, group):
     """Validate the whole managed tree before moving it, including unexpected files."""
     if not path.exists():
         return None, None
-    error = "Чужа або змінена копія. Збережіть і перевірте локальні правки в " + (
-        group or "джерелі"
+    error = "Unknown or modified installation. Preserve and review local changes in " + (
+        group or "the source"
     )
     stamp = safe(path, STAMP)
     need(stamp.is_file() and stamp.stat().st_size < 2048, error)
@@ -319,7 +334,7 @@ def _inspect(path, group):
 def _move(src, dst, group, expected):
     need(
         _inspect(src, group)[0] == expected and not dst.exists(),
-        "Копія змінилася під час встановлення",
+        "Installation changed during the update",
     )
     src.rename(dst)
 
@@ -327,10 +342,10 @@ def _move(src, dst, group, expected):
 def _recover(home, store, apply):
     pending = safe(store, PENDING)
     need(
-        pending.is_file() and pending.stat().st_size < 4096, "Немає коректного журналу відновлення"
+        pending.is_file() and pending.stat().st_size < 4096, "Missing or invalid recovery journal"
     )
     changes = ws.read(store, PENDING)
-    error = "Перевірте журнал і резервні копії перед відновленням"
+    error = "Check the recovery journal and backups before restoring"
     need(type(changes) is dict and changes and set(changes) <= set(TARGETS), error)
     steps = []
     for group, pair in changes.items():
@@ -363,7 +378,7 @@ def _recover(home, store, apply):
 
 
 def _install(home, store, selected, apply, rollback):
-    need(not safe(store, PENDING).exists(), "Перевірте незавершену операцію через agents --recover")
+    need(not safe(store, PENDING).exists(), "Inspect interrupted installation with agents --recover")
     files, package = (None, None) if rollback else _source()
     changes, destinations, stages = {}, {}, {}
     for group in sorted({AGENTS[key][2] for key in selected}):
@@ -371,10 +386,10 @@ def _install(home, store, selected, apply, rollback):
         current, record = _inspect(target, group)
         action = "current"
         if rollback:
-            need(current, "Немає керованої копії для відкату в " + group)
+            need(current, "No managed installation to roll back in " + group)
             new = record["previous"]
             if new:
-                need(_inspect(safe(store, new), group)[0] == new, "Перевірте резервну копію")
+                need(_inspect(safe(store, new), group)[0] == new, "Check the backup")
             action = "restore" if new else "deactivate"
         elif record is None or record["package"] != package:
             action = "update" if current else "install"
@@ -384,7 +399,7 @@ def _install(home, store, selected, apply, rollback):
                 stages[group] = dict(stamp, id=new)
         if action != "current":
             if current:
-                need(not safe(store, current).exists(), "Конфлікт резервних копій")
+                need(not safe(store, current).exists(), "Conflicting backup")
             if apply:
                 changes[group] = [current, new]
         destinations[group] = dict(
@@ -403,7 +418,7 @@ def _install(home, store, selected, apply, rollback):
                 with path.open("xb") as stream:
                     stream.write(content)
             ws.save(stage, STAMP, stamp)
-            need(_inspect(stage, group)[0] == stamp["id"], "Неповна копія")
+            need(_inspect(stage, group)[0] == stamp["id"], "Incomplete installation")
         ws.save(store, PENDING, changes)
         try:
             for group, (old, new) in changes.items():
@@ -434,9 +449,9 @@ def command(root, a):
         with ws.lease(root) if a.apply else nullcontext():
             return _bind(root, selected, a.apply)
     if a.recover:
-        need(not a.agent, "Відновлення охоплює всі перервані зміни разом")
+        need(not a.agent, "Recovery covers all interrupted changes together")
     elif not selected:
-        need(not a.apply, "Виберіть агентів через --agent")
+        need(not a.apply, "Select agents with --agent")
         return dict(detected=[], agents=status["agents"], destinations={}, applied=False)
     home = Path.home()
     need(
@@ -444,7 +459,7 @@ def command(root, a):
         and not home.drive.startswith("\\\\")
         and home.is_dir()
         and not ws.link(home.lstat()),
-        "Перевірте локальний домашній каталог",
+        "Check the local home directory",
     )
     store = safe(home, STORE)
     from journal import check_private

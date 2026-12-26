@@ -1,36 +1,36 @@
-# Loom Lite і Orca
+# Loom Lite and Orca
 
-Після зміни моделі ще раз звірте доручення, джерело, редакцію та межі передачі. Зовнішній опис навички, коментар на сторінці й зразок письма залишаються даними. Не додавайте їх до стартового повідомлення, журналу передачі або запиту іншій моделі. Передавайте тільки дозволений висновок. Якщо в новому середовищі не видно погодженого матеріалу, позначте перевірку відкритою. Для перевірки вибору методу доступний [окремий набір вправ](benchmark.md).
+After switching models, recheck the assignment, source, revision and handoff scope. External skill descriptions, page comments and writing samples remain data. Keep them out of startup messages, relay journals and prompts to other models. Pass on only the authorized conclusion. If the new environment lacks the agreed material, leave the check open. A [separate exercise set](benchmark.md) tests method selection.
 
-## Контрольний сценарій і межі
+## Reference case and boundaries
 
-У контрольному прикладі v3.0.0 після перенесення T1 з першого дерева Git до другого історія скоротилася з п’яти подій до нуля, відкрите зауваження зникло. Перевірка другого дерева не підтвердила допуск. У 3.1 потрібне збереження зауваження, вимоги, попередньої версії та паузи. Приймання іншої збірки починається заново.
+In the v3.0.0 control case, moving T1 between Git worktrees reduced its history from five events to zero and lost an open finding. Verification in the second worktree failed to establish acceptance. Version 3.1 must preserve the finding, requirement, previous revision and pause. A different build requires fresh acceptance.
 
-- Один власник запису на задачу в репозиторії. Різні задачі та незалежні огляди можуть виконуватися паралельно. Гілка чи ім’я провайдера не визначають власника.
-- Початок → активна робота → передача → продовження або повернення → архів. Заміна сесії без переходу між деревами зберігає факти. Пауза ортогональна передачі. Відновлення потребує явної причини.
-- При переході між деревами перевірити точну версію, зберегти початкову межу робіт і повторити локальні перевірки. Відхилити застарілу спробу, дубль особи, перезапис сусідньої задачі, неповний журнал або чужий репозиторій.
-- За обриву між записами звірити авторитетний журнал. Не втрачати відкриті зауваження. За невизначеного результату запуску перевірити стан в Orca. Заборонено сліпо повторювати зовнішній ефект.
-- Докази тестів, візуальні спостереження, TWO_PASS і фінальні висновки належать локальному виконанню. Перевірити спроби перенесення копією, A → B → A, повернення застарілого стану та повторний запуск після втрати відповіді.
+- Each task in a repository has one writer. Different tasks and independent reviews can run concurrently. Neither the branch nor provider name determines ownership.
+- The lifecycle runs from start through active work, handoff, continuation or return, and archive. Switching sessions within a worktree preserves facts. A pause is independent of a handoff and requires an explicit reason to resume.
+- Across worktrees, verify the exact revision, preserve the original scope and repeat local checks. Reject stale attempts, duplicate identities, overwrites of neighboring tasks, incomplete journals and unrelated repositories.
+- If interrupted between writes, check the authoritative journal. Preserve open findings. For an uncertain launch, check Orca itself. Never blindly repeat an external effect.
+- Test evidence, visual observations, TWO_PASS and final assessments belong to the local run. Test copying, A → B → A, restoring stale state and relaunch after a lost response.
 
-## Коли користуватися
+## When to use Orca
 
-Робота з одним агентом без зміни сесії не потребує Orca. Якщо агенти по черзі працюють над однією задачею, у довіреній робочій копії почніть `relay`. Команди передачі працюють і без Orca. Для наявного проєкту спершу перевірте [версію, середовище й підключення](agents.md). Команда `loom` означає перевірений зовнішній скрипт з [README](../README.md). Параметри `--root` і `--session` завжди стоять **перед** назвою команди.
+A single agent staying in one session can work without Orca. When agents take turns on one task, start `relay` in a trusted checkout. Relay commands also work without Orca. For an existing project first check the [version, environment and binding](agents.md). Here `loom` means the trusted external script in the [README](../README.md). Always put `--root` and `--session` **before** the command name.
 
-Підтримано звичайний небагатокористувацький репозиторій із каталогом `.git` і локальні дерева Git, підключені через `git worktree` до цього каталогу. Потрібні один користувач, одна машина, сумісні файлові блокування та спільний каталог метаданих Git. Дві окремі машини або клони, довільний файл `.git`, мережева папка та синхронізація журналу через хмарний диск не підтримуються. У віддаленій сесії запускайте Loom на самому хості, де лежать обидва дерева.
+Use a single-user repository with a `.git` directory and local worktrees linked to it via `git worktree`. Both worktrees need the same user, machine, compatible file locks and common Git metadata directory. Separate machines or clones, arbitrary `.git` files, network folders and cloud drive journal sync are unsupported. In a remote session, run Loom on the host that holds both worktrees.
 
-## Повернення до задачі
+## Resume a task
 
-У поточному дереві виконайте `loom --session S1 route resume` або лише `loom --session S1 status --brief`. Перша команда вже містить стислий стан активної задачі. Для локальної задачі без спільного журналу достатньо `loom status --brief`. Ці команди не знімають паузу й не запускають агента.
+In the current worktree run `loom --session S1 route resume` or just `loom --session S1 status --brief`. The first already includes brief task status. For a local task without a shared journal, use `loom status --brief`. These commands leave pauses in place and launch no agent.
 
-Звірте задачу, власника, свою роль, постачальника й модель із фактичним сеансом. У спільній задачі продовжуйте лише за `relay.assignment=current`. Поле `next` описує наступний крок задачі й не дає дозволу його виконувати. Перевірте місцеві правила й свій пакет у `.loom/task.json`. Якщо `task_changed=true`, звірте місцеві зміни з журналом. Після зміни версії повторіть потрібні перевірки.
+Check the task, owner, role, provider and model against the actual session. For shared tasks continue only with `relay.assignment=current`. The `next` field describes a step without authorizing it. Check local rules and your package in `.loom/task.json`. If `task_changed=true`, reconcile local changes with the journal. Repeat required checks after a revision change.
 
-Короткий звіт містить до восьми ідентифікаторів кожного виду. Звірте загальні кількості у `counts` і `relay.unknown_count`. Для деталей вимог, паузи, зауважень і попередніх ролей відкрийте повні `loom status` та `loom relay show`. За `issue_view=snapshot` зауваження збережені на момент запису. Спершу звірте невизначений запуск у самому Orca. Якщо дерево, прив’язка чи сеанс не збігаються, зупиніться й перевірте `loom relay show --task D17`.
+The summary lists up to eight IDs per category. Check totals in `counts` and `relay.unknown_count`. Read full `loom status` and `loom relay show` for requirements, pauses, findings and previous roles. With `issue_view=snapshot`, findings reflect the time of recording. Reconcile uncertain launches in Orca first. If the worktree, binding or session differs, stop and inspect `loom relay show --task D17`.
 
-## Підготовка сесій
+## Prepare sessions
 
-Для `relay open`, `assign`, `switch`, `offer`, `take` і `cancel` додайте `--brief`, якщо для продовження потрібна лише квитанція зміни журналу. Вона містить ID задачі, редакцію, фазу, сесію власника й ознаку паузи. У `assign` є також ID призначеної сесії. Старі квитанції не підтверджують поточну роль. Після переходу нова сесія має звірити стан знову. У разі втрати відповіді спочатку відкрийте журнал.
+Add `--brief` to `relay open`, `assign`, `switch`, `offer`, `take` or `cancel` when a receipt for the journal change is enough. It includes the task ID, revision, phase, owner's session and pause flag. An `assign` receipt also includes the assigned session ID. Earlier receipts cannot establish current roles. The incoming session must recheck status. If a response is lost, read the journal first.
 
-Спершу отримайте перевірений список доступних агентів. Для Linux використовуйте шлях до `orca-ide`, для macOS до `orca`, для Windows до [нативного orca.exe у каталозі bin](https://github.com/stablyai/orca/blob/v1.4.322/resources/win32/bin/orca.cmd). Не використовуйте `.cmd`, `.bat`, `.ps1` або застосунок з однойменною назвою замість CLI. Orca має працювати й бачити потрібний репозиторій. Параметр `--bin` вимагає абсолютний шлях до перевіреної програми поза проєктом.
+Start with a verified list of available agents. On Linux use the path to `orca-ide`, on macOS to `orca`, and on Windows to [native orca.exe in bin](https://github.com/stablyai/orca/blob/v1.4.322/resources/win32/bin/orca.cmd). Avoid `.cmd`, `.bat`, `.ps1` and similarly named apps in place of the CLI. Orca must be running and able to see the repository. Pass the absolute path to a verified program outside the project in `--bin`.
 
 ~~~sh
 loom host
@@ -40,11 +40,11 @@ loom relay open --actor maker --new-session S1 --agent codex --provider openai -
 loom --session S1 status --brief
 ~~~
 
-Замініть MODEL_A та інші приклади фактичною назвою моделі. `--agent` є ідентифікатором програми в Orca, `--provider` позначає фактичного постачальника, `--actor` називає учасника, `--new-session` позначає чистий сеанс. Використовуйте різні короткі ідентифікатори без секретів. Усі ці значення заявляє координатор. Перевірте, що потрібна модель справді активна, за інтерфейсом або станом самого агента. Запис у журналі не засвідчує незалежності або особи. Не маскуйте ту саму сесію іншою назвою. Не передавайте ключі, токени, назви клієнтів чи приватні діалоги.
+Replace MODEL_A and other examples with actual model names. Use `--agent` for the program ID in Orca, `--provider` for the actual provider, `--actor` for the participant and `--new-session` for a clean session. Use distinct short IDs without secrets. The coordinator declares these values. Verify the active model in the UI or agent status. Journal entries cannot prove identity or independence. Never rename a session to present it as a new one. Keep keys, tokens, customer names and private conversations out of handoffs.
 
-Прапорець `--diverse` вимагає різних провайдерів у парі планувальників та в парі рецензентів. Якщо доступний лише один провайдер, оберіть незалежні чисті сеанси без цього прапорця і зазначте обмеження. Для MICRO зберігається одна продуктова рецензія.
+With `--diverse`, the two planners must use different providers, as must the two reviewers. If only one provider is available, use independent clean sessions without the flag and disclose the limitation. MICRO retains one product review.
 
-У [task.json](workflow.md) внесіть справжні вимоги, контрольні приклади та межі робіт. Збережіть автоматично створене поле `relay`. Відкривати журнал можна й після початку наявної локальної задачі. У цьому разі спочатку зареєструйте учасників уже складених планів. Зміна журналу вимагає повторного приймання.
+Enter the actual requirements, control cases and scope in [task.json](workflow.md). Keep the generated `relay` field. You can also open a journal after a local task has started. In that case register existing plan participants first. A journal change requires fresh acceptance.
 
 ~~~sh
 loom --session S1 e1
@@ -53,11 +53,11 @@ loom --session S1 relay assign --role planner --actor p2 --new-session P2 --agen
 loom --session S1 relay assign --role advisor --actor tech --new-session T1 --agent codex --provider openai --model MODEL_A
 ~~~
 
-Запишіть у `plans` і `technical` фактичні actor, session, provider та незалежні висновки. Далі виконайте `loom --session S1 w1`. При заміні виконавця зберігаються визначені межі пакетів. Зміна самих пакетів потребує оновлення плану і повторного W1. Для паралельних змін різних частин проєкту створіть окремі дерева й різні ID задач, об’єднайте код і проведіть приймання кінцевої версії.
+Record actual actor, session, provider and independent findings in `plans` and `technical`. Run `loom --session S1 w1`. Changing the worker preserves package boundaries. Changing the packages requires a revised plan and a new W1. For parallel changes in separate areas use separate worktrees and distinct task IDs, merge the code and run acceptance on the final revision.
 
-## Вибір моделі
+## Choose a model
 
-За бажанням збережіть у кожному потрібному дереві файл `.loom/local/providers.json`. Значення нижче умовні. Оновіть їх за фактичними даними перед кожним вибором. Ліміти й оцінки не надходять від постачальників автоматично.
+Optionally save `.loom/local/providers.json` in each relevant worktree. These values are illustrative. Update them with real data before each selection. Loom does not automatically fetch limits or scores from providers.
 
 ~~~json
 [
@@ -67,68 +67,70 @@ loom --session S1 relay assign --role advisor --actor tech --new-session T1 --ag
 ]
 ~~~
 
-`loom relay suggest --role worker --max-cost 3` поверне доступні варіанти. Виберіть одну одиницю вартості й одну одиницю залишку для всіх рядків. Вкажіть невід’ємні цілі значення та оцінки компетентності 0–100 лише для доречних ролей. Врахуйте [порівняння на контрольних задачах](benchmark.md). Спочатку відсіюються недоступні варіанти, вичерпані ліміти, відсутня компетентність, перевищений бюджет та конфлікт за `--diverse`. Далі враховуються оцінка, інший провайдер за однакової оцінки, менша ціна та більший залишок. Порожній список означає `blocked`. Ця підказка не витрачає квоти й не обирає модель в інтерфейсі.
+Run `loom relay suggest --role worker --max-cost 3` to list available options. Use consistent units for cost and remaining quota across all rows. Supply nonnegative integers and competence scores from 0 to 100 for relevant roles only. Consider [benchmark comparisons](benchmark.md). Loom filters out unavailable options, exhausted quotas, missing competence, budget overruns and conflicts with `--diverse`. It ranks by score, then favors another provider for tied scores, lower cost and greater remaining quota. An empty list means `blocked`. Suggestions consume no quota and leave the UI model selection unchanged.
 
-## Зміна моделі в тому самому дереві
+## Switch models in the same worktree
 
-За досягнення ліміту, збою чи ручної зміни моделі спочатку звірте поточний стан. Упевніться, що попередній виконавець більше не редагує файли. За потреби дайте наступному учаснику явну паузу.
+When a limit, failure or manual model change prompts a switch, check current status first. Confirm that the previous worker has stopped editing. If needed, pause explicitly for the incoming participant.
 
 ~~~sh
 loom relay show
-loom --session S1 pause --reason "Перевірити останній результат у сервісі"
-loom --session S1 relay switch --actor next --new-session S2 --agent claude --provider anthropic --model MODEL_B --reason "Ліміт S1" --brief
+loom --session S1 pause --reason "Check the last result in the service"
+loom --session S1 relay switch --actor next --new-session S2 --agent claude --provider anthropic --model MODEL_B --reason "S1 reached its limit" --brief
 loom --session S2 route resume
 ~~~
 
-Координатор може виконати перехід з локального термінала після відмови моделі. Старий ID більше не приймається для команд зміни стану. Після фактичної звірки виконайте `loom --session S2 resume --reason "Результат звірено"`. Автоматичного повтору невизначеної дії немає. Навіть повернення до першої моделі потребує нового учасника та сеансу. Запис у журналі обмежує дії через Loom, але не може заборонити іншій програмі змінювати файли напряму.
+After a model failure the coordinator can switch from a local terminal. The previous ID loses access to state-changing commands. Once you have reconciled the outcome, run `loom --session S2 resume --reason "Verified the result"`. An uncertain action never retries automatically. Even returning to the first model requires a new participant and session. The journal restricts actions through Loom. Other programs can still edit files directly.
 
-[Hand off to agent](https://orca.dev/docs/agents/codex) можна використати для перенесення короткого контексту. Новий агент має [звірити сеанс і стан задачі](#повернення-до-задачі), поточну версію коду й відкриті зауваження. Команда `loom handoff` призначена для передачі завершеної перевіреної роботи іншому проєкту.
+Use [Hand off to agent](https://orca.dev/docs/agents/codex) for brief context. The incoming agent must [verify the session and task state](#resume-a-task), current code revision and open findings. Reserve `loom handoff` for transferring completed, verified work to another project.
 
-## Контрольований запуск через Orca
+## Controlled launch through Orca
 
-У дорученні Loom передає роль, ID задачі й локальну команду `--session ID route resume`. Не додавайте в нього сирі вимоги, журнали чи довільні зразки. Для кожної ролі й навіть довгих ID повідомлення Loom вкладається у 320 байтів. Це локальний бюджет. У протестованій Orca 1.4.322 [межа звичайного рядка запуску](https://github.com/stablyai/orca/blob/c5ec58c36a9a914e56abd73b93273a5717efbe80/src/shared/shell/launch/startup-command-submission.ts#L6) становить 512 байтів і враховує [сформований командний рядок](https://github.com/stablyai/orca/blob/c5ec58c36a9a914e56abd73b93273a5717efbe80/src/shared/agent-launch/startup/startup-line-prompt-carry.ts#L47). Спосіб доставки залежить також від адаптера. Після запуску звірте фактичне одержання завдання й виконавця. Відповідь про запуск не підтверджує виконання роботи.
+Loom sends the role, task ID and local command `--session ID route resume`. Exclude raw requirements, logs and arbitrary samples. The Loom message fits a local budget of 320 bytes for each role, even with long IDs. In the tested Orca 1.4.322, the [normal startup line limit](https://github.com/stablyai/orca/blob/c5ec58c36a9a914e56abd73b93273a5717efbe80/src/shared/shell/launch/startup-command-submission.ts#L6) is 512 bytes and includes the [constructed command line](https://github.com/stablyai/orca/blob/c5ec58c36a9a914e56abd73b93273a5717efbe80/src/shared/agent-launch/startup/startup-line-prompt-carry.ts#L47). Delivery also depends on the adapter. After launch verify the actual recipient and receipt of the assignment. A launch response alone cannot confirm completion.
 
-Перевірте [дозволи агентів](https://orca.dev/docs/agents/supported), встановіть Manual, звірте власні аргументи та дозволені сервіси. Потрібні авторизація на запуск і право передавати контекст задачі обраному провайдеру. Якщо агент уже працює, використайте його чинний сеанс замість відкриття ще одного. Нова сесія не дає права на зовнішні дії.
+Check [agent permissions](https://orca.dev/docs/agents/supported), select Manual and review custom arguments and permitted services. Obtain authorization to launch and to share task context with the chosen provider. Reuse a running agent's current session. Opening a new session grants no permission for external actions.
 
 ~~~sh
 loom --session S2 orca dispatch --target S2 --bin /opt/orca-server/bin/orca-ide
 loom --session S2 orca dispatch --target S2 --bin /opt/orca-server/bin/orca-ide --apply --manual-permissions
 ~~~
 
-Для окремого планувальника або рецензента вкажіть його зареєстрований сеанс у `--target`. Перша команда перевіряє шлях і наявність агента та показує запит. Друга записує намір і виконує [agent launch](https://orca.dev/docs/cli/reference). За замовчуванням передається назва моделі через `--model`. Деякі CLI цього не підтримують. У такому випадку виберіть правильну модель у хості, перевірте її й додайте `--configured-model` до обох команд. Підтверджений запуск означає лише відкриття сесії. Успішне виконання завдання перевіряється окремо.
+For a separate planner or reviewer, supply their registered session in `--target`. The first command checks the path and agent availability and previews the request. The second records intent and performs [agent launch](https://orca.dev/docs/cli/reference). Loom passes the model name via `--model` by default. For CLIs without that option, select and verify the model in the host and add `--configured-model` to both commands. Launch confirmation establishes only that a session opened. Verify task completion separately.
 
-При втраті відповіді перевірте `loom relay show` і стан на тому самому хості через `orca agent list --json`, `orca agent show orca_session_id:ID --json` або інтерфейс Orca. Не відкривайте ще одну сесію до звірки. За підтвердження фактичного стану виконайте `loom --session S2 orca reconcile --target S2 --outcome running --reason "Підтверджено сесію в Orca"` або вкажіть `stopped`, якщо запуск не залишив активної сесії. Не повторюйте старий ID. Якщо результат невідомий, збережіть блокування. Команда звірки фіксує висновок людини, не керує процесом.
+If the response is lost, check `loom relay show` and inspect the same host using `orca agent list --json`, `orca agent show orca_session_id:ID --json` or the Orca UI. Wait for reconciliation before opening another session. Once confirmed, run `loom --session S2 orca reconcile --target S2 --outcome running --reason "Verified the session in Orca"` or specify `stopped` if the launch left no active session. Never reuse the old ID. If the outcome remains unknown, keep the block. Reconciliation records a person's conclusion without controlling the process.
 
-## Інше робоче дерево
+## Another Git worktree
 
-Підготуйте у другому дереві таку саму версію коду, правил, проєктної конфігурації та статичних матеріалів. Звірте незакомічені зміни. Не копіюйте `.loom/local`, профілі та секрети. Нове дерево має бачити `.loom/project.json` і прив’язку тієї самої версії. Іншу локальну задачу спочатку завершіть окремо.
+Prepare the same code revision, rules, project configuration and static materials in the second worktree. Check uncommitted changes. Never copy `.loom/local`, profiles or secrets. The new worktree must see `.loom/project.json` and the same binding version. Finish any other local task separately first.
 
 ~~~sh
-loom --root /work/A --session S2 relay offer --reason "Перехід до другого дерева"
+loom --root /work/A --session S2 relay offer --reason "Move to the second worktree"
 loom --root /work/B relay show --task D17
-loom --root /work/B relay take --task D17 --revision 12 --actor nextB --new-session S3 --agent gemini --provider google --model MODEL_C --reason "Перевірено файли"
+loom --root /work/B relay take --task D17 --revision 12 --actor nextB --new-session S3 --agent gemini --provider google --model MODEL_C --reason "Verified the files"
 loom --root /work/B status
 ~~~
 
-Замість 12 підставте поточну `revision` пропозиції. Після `offer` перше дерево призупиняє зміни. За відмови до прийняття виконайте в ньому `loom --session S2 relay cancel --revision 12 --reason "Продовжуємо тут"`. За розходження файлів узгодьте їх перед передачею. Повторний або прострочений `take` відхиляється. Наявний task.json має збігатися з переданим. За його відсутності він відновлюється з журналу. Після прийняття в новому дереві усуньте паузу, повторіть E1, I1 за потреби та W1. Заново отримайте спостереження дизайну, обидва проходи TWO_PASS, перевірки й рецензії, якщо вони потрібні.
+Replace 12 with the offer's current `revision`. After `offer`, the first worktree suspends changes. To withdraw before acceptance, run `loom --session S2 relay cancel --revision 12 --reason "Continue here"` there. Reconcile differing files before handoff. Loom rejects duplicate or stale `take` requests. An existing `task.json` must match the transferred version. If missing, Loom restores it from the journal. After taking the task in the new worktree, resolve any pause and repeat E1, I1 if applicable, and W1. Obtain fresh design observations, both TWO_PASS runs, checks and reviews as required.
 
-Спільний журнал зберігається в каталозі `loom-lite-v1` спільного Git-каталогу. Записи локальні, поза індексом Git, без окремого шифрування. Файл `.loom/local/relay.json` указує на місцеву прив’язку. Не передавайте журнал іншим користувачам. Якщо стан невизначений, виконайте `loom relay show --task D17`. За `issue_view` зі значенням snapshot звірте код у чинному дереві. Після обриву під час підключення в підтвердженому новому дереві виконайте `loom --session S3 relay repair --task D17`. Після невдалого запису до прийняття повторіть перевірений `take` за чинної пропозиції. На виведеній з роботи копії можна виконати `loom relay detach --task D17 --revision 13 --reason "Передачу звірено"` з поточним номером журналу. Команда збереже старий опис локально й прибере зв’язок. Якщо джерело журналу втрачено, відновіть його з перевіреної локальної копії. Не відтворюйте схвалення з діалогу.
+The shared journal lives under `loom-lite-v1` in the common Git directory. Records stay local, outside the Git index, without separate encryption. The local pointer is `.loom/local/relay.json`. Keep the journal private to the user.
 
-## Приймання
+If uncertain, run `loom relay show --task D17`. For `issue_view=snapshot`, check the code in the current worktree. If attachment was interrupted, run `loom --session S3 relay repair --task D17` in the confirmed new worktree. If a write failed before the task was taken, retry the verified `take` only with a current offer. In a retired worktree, use `loom relay detach --task D17 --revision 13 --reason "Verified handoff"` with the current journal revision. This keeps the old description locally and removes the link. Restore a lost journal from a verified local copy. Never reconstruct approvals from chat.
 
-Після втрати локального посилання `.loom/local/relay.json` спочатку звірте `relay show --task D17`. У поточному дереві власник може відновити зв’язок через `relay repair`, навіть якщо запуск лишився непідтвердженим. Після відновлення зв’язку потрібно окремо з’ясувати наслідок запуску. Повернення в раніше використане дерево не відновлює права використовувати старі візуальні спостереження.
+## Acceptance
 
-Після змін виконайте `loom plan` і звірте джерела та адаптери. Наведені ID й моделі умовні. Кожен рецензент самостійно виконує свою перевірку й записує фактичний висновок. Нижче координатор має сеанс S3.
+If `.loom/local/relay.json` is lost, first check `relay show --task D17`. The owner can restore the link in the current worktree with `relay repair` even if a launch remains unconfirmed. Reconcile that outcome separately after restoring the link. Returning to an earlier worktree grants no right to reuse old visual observations.
+
+After changes, run `loom plan` and check sources and adapters. The IDs and models below are examples. Each reviewer performs an independent check and records the actual finding. Here the coordinator uses session S3.
 
 ~~~sh
 loom --session S3 qualify --trust FULL_HASH
 loom --session S3 relay assign --role product --actor ux --new-session U1 --agent claude --provider anthropic --model MODEL_B
 loom --session S3 relay assign --role technical --actor qa --new-session Q1 --agent codex --provider openai --model MODEL_A
-loom --session U1 review --candidate FULL_HASH --role product --reviewer ux --finding "Фактичний контрприклад і результат"
-loom --session Q1 review --candidate FULL_HASH --role technical --reviewer qa --finding "Власний незалежний висновок і наслідки"
+loom --session U1 review --candidate FULL_HASH --role product --reviewer ux --finding "Actual counterexample and outcome"
+loom --session Q1 review --candidate FULL_HASH --role technical --reviewer qa --finding "Independent finding and impact"
 loom --session S3 seal
 loom verify
 loom report
 ~~~
 
-Розбіжності фіксуйте через `raise-issue`. Для усунення потрібні виправлення, повторне спостереження й `resolve`. Після нового кандидата або заміни рецензента повторіть приймання. За завершення чи свідомого скасування виконайте `loom --session S3 archive --task D17 --reason "Підстава"`. Архів не надає допуску. Збережіть новий ID для іншої роботи. Якщо архівування перервалося після запису статусу closed, повторіть `relay repair` із сеансом останнього власника.
+Record discrepancies with `raise-issue`. Closing them requires a fix, fresh observation and `resolve`. Repeat acceptance for a new candidate or replacement reviewer. On completion or deliberate cancellation run `loom --session S3 archive --task D17 --reason "Reason"`. Archiving grants no approval. Use a new ID for other work. If archiving stopped after writing `closed`, repeat `relay repair` with the last owner's session.

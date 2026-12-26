@@ -17,6 +17,15 @@ METHODS = {
     "ui": ("design", "product-design"),
     "visual": ("visual",),
     "research": ("research",),
+    "ux-research": ("loom-ux", "research"),
+    "ux-audit": ("loom-ux", "accessibility"),
+    "design-audit": ("loom-ux", "visual", "design-system"),
+    "service-design": ("loom-ux",),
+    "accessibility": ("accessibility",),
+    "design-system": ("design-system", "tokens"),
+    "localization": ("localization",),
+    "team": ("teams",),
+    "preflight": ("preflight",),
     "onboard": ("bootstrap",),
     "presence": ("presence",),
     "intake": ("intake",),
@@ -39,14 +48,14 @@ ALL = {m for group in METHODS.values() for m in group} | {"workflow", "writing",
 def register(sub):
     from flow import RISKS
 
-    parser = sub.add_parser("route", allow_abbrev=False, help="Вибрати методи за метою і ризиком")
+    parser = sub.add_parser("route", allow_abbrev=False, help="Choose methods by intent and risk")
     parser.add_argument("intent", choices=INTENTS, nargs="+")
     parser.add_argument("--scope", choices=sorted(SCOPES), default="unknown")
     parser.add_argument("--level", choices=LEVELS)
     parser.add_argument("--risk", action="append", choices=sorted(RISKS), default=[])
-    parser.add_argument("--input", action="store_true", help="Є погоджений локальний матеріал")
-    parser.add_argument("--explain", action="store_true", help="Пояснити вибір і показати пропуски")
-    parser.add_argument("--read", action="store_true", help="Додати потрібні розділи довідки")
+    parser.add_argument("--input", action="store_true", help="Approved local input is available")
+    parser.add_argument("--explain", action="store_true", help="Explain selections and omissions")
+    parser.add_argument("--read", action="store_true", help="Include relevant guidance")
 
 
 def brief_plan(p):
@@ -64,17 +73,21 @@ def _guides(use, intents, active, sensitive, supplied):
     if "workflow" in use:
         state = active.get("state")
         if state in {"DUAL_REVIEW", "REVIEWED", "READY"}:
-            sections["workflow"] = {"Приймання і передача"}
+            sections["workflow"] = {"Acceptance and handoff"}
         elif state in {"PLAN_APPROVED", "IMPLEMENTING"}:
-            sections["workflow"] = {"Реалізація та два проходи", "Приймання і передача"}
+            sections["workflow"] = {"Implementation and two passes", "Acceptance and handoff"}
         else:
-            sections["workflow"] = {"Короткий порядок роботи"}
+            sections["workflow"] = {"First steps"}
     if "orca" in use:
-        sections["orca"] = {"Повернення до задачі"}
+        sections["orca"] = {"Resume a task"}
         if "switch" in intents and active.get("state") not in {"STALE", "BLOCKED"}:
-            sections["orca"].add("Зміна моделі в тому самому дереві")
+            sections["orca"].add("Switch models in the same worktree")
     if "product-design" in use:
-        sections["product-design"] = {"Як використати візуальний орієнтир", "Межі висновку"}
+        sections["product-design"] = {"Visual references", "Limits"}
+    if "design-system" in use and "design-system" not in intents:
+        sections["design-system"] = set()
+    if "localization" in use and "localization" not in intents:
+        sections["localization"] = {"Choose the local wording"} if "translate" in intents else set()
     if "writing" in use:
         sections["writing"] = {"Edit for the reader, then verify meaning"}
         if "write" in intents:
@@ -86,7 +99,8 @@ def _guides(use, intents, active, sensitive, supplied):
     out = {}
     for key in use:
         need(key in ALL, "Unknown guide")
-        text = ws.safe(ws.HOME, f"references/{key}.md").read_text(encoding="utf-8-sig")
+        path = "skills/loom-ux/SKILL.md" if key == "loom-ux" else f"references/{key}.md"
+        text = ws.safe(ws.HOME, path).read_text(encoding="utf-8-sig")
         if key in sections:
             parts = text.split("\n## ")
             by_title = {part.split("\n", 1)[0]: part for part in parts[1:]}
@@ -141,8 +155,18 @@ def _select(a, d, cfg, active, bound):
         for intent in dict.fromkeys(a.intent):
             for method in ("writing",) if intent in TEXT else METHODS.get(intent, ()):
                 add(method, intent)
+        if intents & {"translate"} or "localization" in profiles and "ui" in intents:
+            add("localization", "translated-interface")
+        if "ui" in intents:
+            add("design-system", "reuse-before-creation")
         if a.input:
             tools.extend(k for k in ("intake", "presence") if k in intents)
+            if intents & {"ux-research", "ux-audit", "service-design", "design-audit"}:
+                tools.append("study")
+            if intents & {"localization", "translate"}:
+                tools.append("localization")
+            if "design-system" in intents:
+                tools.append("system")
             if intents & TEXT:
                 tools.append("prose")
         if active.get("design"):
@@ -152,7 +176,8 @@ def _select(a, d, cfg, active, bound):
             add("handoff", "recipient")
         if active.get("two_pass"):
             add("acceptance", "two-pass")
-        if building or intents & {"visual", "release", "audit", "resume"}:
+        if building or intents & {"visual", "release", "audit", "resume", "localization",
+                                  "translate", "ux-audit", "design-audit", "accessibility", "design-system"}:
             for platform in ("wff", "macos"):
                 if platform in profiles:
                     add(platform, "profile")

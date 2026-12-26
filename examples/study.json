@@ -1,0 +1,12 @@
+{
+  "decision": "Synthetic exercise. Should a watch offer immediate undo after dismissal?",
+  "sources": [
+    {"id":"obs1","method":"usability","unit":"P01","scope":"Prototype, round screen, large type","observation":"Participant dismissed a timer while trying to scroll."},
+    {"id":"obs2","method":"interview","unit":"P01","scope":"Same session as obs1","observation":"Participant expected to recover the timer."},
+    {"id":"obs3","method":"usability","unit":"P02","scope":"Prototype, round screen, standard type","observation":"Participant completed the task and wanted the list cleared immediately."}
+  ],
+  "findings": [
+    {"id":"F1","type":"interpretation","claim":"A recovery step could prevent accidental loss.","support":["obs1","obs2"],"contrary":["obs3"],"confidence":"low","next":"Compare undo and confirmation on identical tasks, grouped by type scale.","owner":"Research lead","measure":"Accidental dismissals recovered per accidental dismissal, plus time to clear deliberately."}
+  ],
+  "limits":["Two synthetic participants. Device, language, accessibility and field behavior remain untested."]
+}

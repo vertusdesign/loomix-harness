@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "build": "training-demo-1",
+  "source": {
+    "locale": "en-US",
+    "cardinal": ["one", "other"],
+    "messages": {
+      "laps": {
+        "context": "Completed running laps shown after stopping the timer",
+        "terms": ["lap"],
+        "text": {"one": "{count} lap", "other": "{count} laps"}
+      },
+      "best": {
+        "context": "Spoken name for the best lap time in the session",
+        "terms": ["lap"],
+        "text": "Fastest lap in {time}"
+      },
+      "phone": {
+        "context": "Action to open the same session on the paired phone",
+        "terms": ["phone"],
+        "text": "Open on phone"
+      }
+    }
+  },
+  "targets": [
+    {
+      "locale": "uk-UA",
+      "platform": "watchos",
+      "direction": "ltr",
+      "domain": "Track running",
+      "audience": "Amateur runners",
+      "cardinal": ["one", "few", "many", "other"],
+      "glossary": {
+        "lap": {"register": "industry", "allowed": ["коло", "кола", "кіл"], "avoid": ["раунд"]},
+        "phone": {"register": "neutral", "allowed": ["телефоні"], "avoid": []}
+      },
+      "messages": {
+        "laps": {"one": "{count} коло", "few": "{count} кола", "many": "{count} кіл", "other": "{count} кола"},
+        "best": "Найшвидше коло за {time}",
+        "phone": "Відкрити на телефоні"
+      },
+      "review": {}
+    },
+    {
+      "locale": "es-MX",
+      "platform": "android",
+      "direction": "ltr",
+      "domain": "Track running",
+      "audience": "Amateur runners",
+      "cardinal": ["one", "other"],
+      "glossary": {
+        "lap": {"register": "industry", "allowed": ["vuelta", "vueltas", "Vuelta"], "avoid": ["ronda"]},
+        "phone": {"register": "regional", "allowed": ["celular"], "avoid": ["móvil"]}
+      },
+      "messages": {
+        "laps": {"one": "{count} vuelta", "other": "{count} vueltas"},
+        "best": "Vuelta más rápida en {time}",
+        "phone": "Abrir en el celular"
+      },
+      "review": {}
+    },
+    {
+      "locale": "es-ES",
+      "platform": "ios",
+      "direction": "ltr",
+      "domain": "Track running",
+      "audience": "Amateur runners",
+      "cardinal": ["one", "other"],
+      "glossary": {
+        "lap": {"register": "industry", "allowed": ["vuelta", "vueltas", "Vuelta"], "avoid": ["ronda"]},
+        "phone": {"register": "regional", "allowed": ["móvil"], "avoid": ["celular"]}
+      },
+      "messages": {
+        "laps": {"one": "{count} vuelta", "other": "{count} vueltas"},
+        "best": "Vuelta más rápida en {time}",
+        "phone": "Abrir en el móvil"
+      },
+      "review": {}
+    }
+  ]
+}

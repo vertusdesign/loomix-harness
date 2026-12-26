@@ -98,7 +98,10 @@ def discover(names):
             mark("android")
         if "companion" in parts and base.startswith("build.gradle"):
             mark("mobile")
-        if base in {"localization.md","glossary.md"} or ext in {".strings",".xcstrings",".po",".xliff"}:
+        if (base in {"localization.md","glossary.md","glossary.json","localization.json"}
+                or ext in {".strings",".stringsdict",".xcstrings",".po",".xliff",".xlf",".arb",".resx",".resw"}
+                or (base=="strings.xml" and any(p.startswith("values-") for p in parts))
+                or (ext==".json" and set(parts[:-1]) & {"i18n","locales"})):
             mark("localization")
         if ext == ".ps1":
             mark("windows")
