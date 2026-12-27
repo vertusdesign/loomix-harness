@@ -12,6 +12,10 @@ TEXT = {"write", "proofread", "translate"}
 BUILD = {"bulk", "change", "debug", "feature", "ui"}
 # Related methods share a file, but only explicit intents select its sections.
 FOCUSED = {
+    "content-intelligence": ("audience", "Compare performance"),
+    "audience-retention": ("audience", "Read retention data"),
+    "video-packaging": ("audience", "Package a video"),
+    "channel-audit": ("audience", "Audit a channel"),
     "pricing": ("market", "Pricing and packaging"),
     "content-strategy": ("market", "Content strategy"),
     "social-post": ("market", "A post and its visual"),
@@ -219,6 +223,11 @@ def _select(a, d, cfg, active, bound):
             if intents & {"seo-audit", "ai-seo"}:
                 add("presence", "public-snapshot")
             tools.extend(k for k in ("bulk", "watch", "intake", "presence") if k in reasons)
+            for request, tool in (("content-intelligence", "outliers"),
+                                  ("audience-retention", "retention"),
+                                  ("video-packaging", "timeline")):
+                if request in intents:
+                    tools.append(tool)
             if "pricing" in intents:
                 tools.append("bills")
             if intents & {"ux-research", "ux-audit", "service-design", "design-audit"}:

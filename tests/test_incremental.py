@@ -1,0 +1,322 @@
+"""Controller tests. The native inventory and receipt witness live outside the candidate."""
+from contextlib import ExitStack
+from copy import deepcopy
+import json
+from pathlib import Path
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+KIT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(KIT / "scripts"))
+import dependency_graph as graph
+import evidence_store
+import incremental as inc
+import lanes
+import resources
+from workspace import digest
+
+
+class Protocol(unittest.TestCase):
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        temp = Path(stack.enter_context(tempfile.TemporaryDirectory())).resolve()
+        stack.enter_context(patch.object(Path, "home", return_value=temp))
+        stack.enter_context(patch.object(resources, "ready", return_value=dict(
+            cpu_count=6, cpu_busy_percent=0, ram_mib=4096, disk_mib=4096)))
+        self.root, self.home = temp / "candidate", temp / "controller"
+        self.root.mkdir()
+        g = json.loads((KIT / "examples/dependencies.json").read_bytes())
+        self.units, self.nodes = g["units"], g["nodes"]
+        self.s = dict(candidate=digest("version1"), base="base1", graph=g, policy=digest("critical"),
+                      inventory={n: u["tests"][:] for n, u in self.units.items()},
+                      environment=dict(python="3.11", node="20", php="8", library="v3"))
+        self.options = dict(pin=graph.fingerprint(g), review=digest("review-1"), sample=10**10,
+                            limits=dict(wait_seconds=0))
+        self.calls = []
+        self.e = self.engine()
+
+    def engine(self, **options):
+        return inc.Engine(self.root, self.home, "project", lambda: self.s, **{**self.options, **options})
+
+    def execute(self, name):
+        self.calls.append(name)
+        wanted = "killed" if name == "mutation-range" else "passed"
+        return dict(complete=True, unstable=False, cases=[[n, wanted] for n in self.s["inventory"][name]])
+
+    def seed(self):
+        for index in ("first", "control"):
+            out = self.e.run(index, self.execute)
+            self.assertTrue(self.e.verify(out))
+            self.assertEqual(out["counts"]["executed"], 4)
+            self.e.accept(out, lambda r: r == out)
+        self.assertEqual(set(out["compared"]), {"telegram", "deploy", "mutation-range"})
+        self.calls.clear()
+        return out
+
+    def test_approved_permission_and_exact_combined_version(self):
+        before = self.seed()
+        self.s.update(candidate=digest("v2"), base="new-head")
+        for flag in ("false", "true"):
+            change = graph.deployment("AGENTS.md", f"<!-- loomix-deployment scope=catalog.plugin.install allowed={flag} -->")
+            key = "AGENTS.md#permission"
+            if self.nodes[key] != change[key]:
+                self.nodes[key] = change[key]
+                break
+        views = []
+        out = self.e.run("second", self.execute, "enabled", preview=views.append)
+        self.assertEqual(set(self.calls), {"deploy", "bundle"})
+        self.assertEqual(out["counts"]["inherited"], 2)
+        self.assertEqual(views[0], out["plan"])
+        self.assertTrue(any(key in r for r in views[0]["units"]["deploy"]["reasons"]))
+        self.assertTrue(self.e.verify(out))
+        self.assertFalse(out["admission"])
+        self.assertIsNone(out["seconds"]["saved"])
+        self.assertEqual(out["objects"]["telegram"], before["objects"]["telegram"])
+        with self.assertRaises(ValueError):
+            self.e.verify(before)
+        with self.assertRaises(ValueError):
+            self.e.accept(out, lambda r: False)
+        self.e.accept(out, lambda r: True)
+        self.s.update(candidate=digest("merged"), base="another")
+        self.nodes["transmit"]["depends"].append("delivery")
+        self.assertTrue(self.e.plan("new", "enabled")["full"])
+
+    def test_untrusted_maps_cover_every_case_and_bind_discovery_order(self):
+        self.seed()
+        for k in ("node", "php", "python", "library"):
+            with patch.dict(self.s["environment"], {k: "changed"}):
+                self.assertIn("native policy or environment changed", self.e.plan("fresh", "enabled")["full"])
+        with patch.dict(self.s, policy=digest("different rules")):
+            self.assertTrue(self.e.plan("fresh", "enabled")["full"])
+        with patch.dict(self.s, inventory=dict(reversed(list(self.s["inventory"].items())))):
+            self.assertTrue(self.e.plan("new", "enabled")["full"])
+        with patch.dict(self.units):
+            self.units.pop("telegram")
+            with self.assertRaises(ValueError):
+                self.e.run("new", self.execute, "enabled")
+        with patch.dict(self.nodes["transmit"], depends=[], static=[]):
+            self.assertTrue(self.e.plan("new", "enabled")["full"])
+        with patch.dict(self.nodes["format"], unknown=["hidden import"]):
+            plan = self.e.plan("new", "enabled", "telegram")
+            self.assertEqual(plan["units"]["telegram"]["status"], "executed")
+            self.assertTrue(plan["units"]["telegram"]["unknown"])
+
+    def test_mutation_provenance_and_detector_are_part_of_the_key(self):
+        self.seed()
+        for node in ("format", "message-test", "boundary", "range", "replace"):
+            with self.subTest(node=node), patch.dict(self.nodes[node], digest=digest("different")):
+                view = self.e.plan("changed", "enabled")
+                self.assertEqual(view["units"]["mutation-range"]["status"], "executed")
+                if node == "replace":
+                    self.assertTrue(view["full"])
+        self.nodes["message-test"]["digest"] = digest("opposite assertion")
+
+        def survivor(name):
+            result = self.execute(name)
+            if name == "mutation-range":
+                result["cases"][0][1] = "survived"
+            return result
+
+        report = self.e.run("changed", survivor, "enabled")
+        self.assertEqual(report["failed"], ["mutation-range"])
+        self.assertIn("telegram", self.calls)
+        with self.assertRaises(ValueError):
+            self.e.verify(report)
+
+    def test_interrupted_checkpoint_restarts_without_repeating_completed_groups(self):
+        def interrupt(name):
+            if len(self.calls) == 2:
+                raise InterruptedError
+            return self.execute(name)
+
+        with self.assertRaises(InterruptedError):
+            self.e.run("checkpoint", interrupt)
+        report = self.engine().run("checkpoint", self.execute)
+        self.assertEqual(report["counts"]["resumed"], 2)
+        self.assertEqual(len(set(self.calls)), len(self.calls))
+        self.assertTrue(self.e.verify(report))
+        self.assertEqual(self.e.run("unrelated", self.execute)["counts"]["resumed"], 0)
+
+    def test_no_partial_save_or_corrupt_cache_can_pass(self):
+        with patch.object(evidence_store, "replace", side_effect=InterruptedError):
+            with self.assertRaises(InterruptedError):
+                self.e.run("first", self.execute)
+        self.assertFalse(any(self.e.store.objects.iterdir()))
+        self.calls.clear()
+        proof = self.seed()
+        cas = self.e.store.objects
+        (cas / proof["objects"]["telegram"]).write_bytes((cas / proof["objects"]["deploy"]).read_bytes())
+        (cas / proof["objects"]["deploy"]).write_bytes(b"{")
+        with self.assertRaises(ValueError):
+            self.e.verify(proof)
+        report = self.e.run("test", self.execute, "enabled")
+        self.assertEqual(set(self.calls), {"telegram", "deploy", "bundle"})
+        self.assertTrue(self.e.verify(report))
+        for change in (dict(review="old"), dict(objects={}), dict(complete=False)):
+            with self.assertRaises(ValueError):
+                self.e.verify(dict(report, **change))
+        (cas / report["objects"]["telegram"]).unlink()
+        with self.assertRaises(ValueError):
+            self.e.verify(report)
+
+    def test_a_missed_defect_quarantines_the_review_even_after_restart(self):
+        self.seed()
+
+        def defect(n):
+            result = self.execute(n)
+            if n == "telegram":
+                result["cases"][0][1] = "failed"
+            return result
+
+        report = self.e.run("poison", defect)
+        self.assertEqual(report["misses"], ["telegram"])
+        self.assertEqual(len(self.calls), 4)
+        again = self.engine().run("fresh", self.execute, "enabled")
+        self.assertEqual(again["counts"]["inherited"], 0)
+        self.assertIn("quarantined", str(again["plan"]["full"]))
+        self.assertEqual(self.engine(review=digest("new review")).run("new", self.execute,
+                                                                      "enabled")["counts"]["executed"], 4)
+
+    def test_skipped_incomplete_flaky_or_unexpected_results_fail(self):
+        for i, change in enumerate((dict(unstable=True), dict(complete=False), dict(cases=[]),
+                                    dict(cases=[["deploy", "skipped"]]), dict(extra="ignored"))):
+            report = self.e.run(str(i), lambda n: dict(self.execute(n), **change))
+            self.assertEqual(report["counts"]["failed"], 4)
+            with self.assertRaises(ValueError):
+                self.e.accept(report, lambda r: True)
+        self.assertTrue(self.e.plan("attempt", "enabled")["full"])
+
+    def test_expiry_and_no_implicit_enable(self):
+        out = self.e.run("base", self.execute)
+        self.e.accept(out, lambda _: True)
+        self.assertEqual(self.e.run("cold", self.execute, "enabled")["counts"]["inherited"], 0)
+        self.seed()
+        with patch.object(inc.time, "time", return_value=time.time() + 100000):
+            self.assertEqual(self.e.run("old", self.execute, "enabled")["counts"]["inherited"], 0)
+
+    def test_periodic_and_sample_control_and_emergency_mode(self):
+        for options in (dict(period=3), dict(sample=1), dict()):
+            self.e = self.engine(**options)
+            self.seed()
+            result = self.e.run("test", self.execute, "enabled" if options else "full")
+            self.assertEqual(result["counts"]["executed"], 4)
+            self.assertEqual(len(result["compared"]), 3)
+
+    def test_prepare_before_reservation_and_recheck_after_wait(self):
+        saved = self.e.run("early", self.execute, early=True)
+        self.assertEqual(saved["missing"], ["bundle"])
+        with self.assertRaises(ValueError):
+            self.e.verify(saved)
+        out = self.e.run("early", self.execute)
+        self.assertEqual(out["counts"]["resumed"], 3)
+        self.assertEqual(self.calls.count("bundle"), 1)
+        with patch.object(self.e, "_claim", wraps=self.e._claim) as claim:
+            normal = claim._mock_wraps
+
+            def drift(*args):
+                job = normal(*args)
+                self.s["base"] = "concurrent writer"
+                return job
+
+            claim.side_effect = drift
+            with self.assertRaisesRegex(ValueError, "changed"):
+                self.e.run("drift", self.execute)
+        self.assertEqual(len(self.calls), 4)
+
+    def test_content_single_flight_and_compatible_work_first(self):
+        self.e = self.engine(limits={"wait_seconds": 0, "short": ["telegram"], "gui": ["deploy"]})
+        key = self.e.plan("wait")["units"]["telegram"]["key"]
+        with lanes.lock(self.home, "job-" + key), lanes.lock(self.home.parent / ".loomix-runners-v1", "gui"):
+            with self.assertRaisesRegex(ValueError, "queue busy"):
+                self.e.run("wait", self.execute)
+        self.assertEqual(self.calls, ["bundle", "mutation-range"])
+        self.assertEqual(self.e.run("wait", self.execute)["counts"]["resumed"], 2)
+        self.assertEqual(self.calls[2], "telegram")
+
+    def test_commit_cannot_race_a_quarantine(self):
+        self.seed()
+        out = self.e.run("ready", self.execute, "enabled")
+
+        def race(_):
+            self.e.run("parallel", lambda n: dict(self.execute(n), unstable=True))
+            return True
+
+        with self.assertRaises(ValueError):
+            self.e.accept(out, race)
+        with self.assertRaises(ValueError):
+            self.e.verify(out)
+        with self.assertRaises(ValueError):
+            self.e.run("ready", self.execute, "enabled")
+
+    def test_new_policy_cannot_reuse_previous_calibration(self):
+        self.seed()
+        self.s["policy"] = digest("policy-2")
+        cold = self.e.run("changed", self.execute, "enabled")
+        self.e.accept(cold, lambda r: True)
+        self.assertEqual(self.e.run("repeat", self.execute, "enabled")["counts"]["inherited"], 0)
+
+    def test_indirect_policy_change_and_unbounded_early_execution(self):
+        self.nodes["policy"]["depends"].append("delivery")
+        self.e = self.engine(pin=graph.fingerprint(self.s["graph"]))
+        self.seed()
+        self.nodes["delivery"]["digest"] = digest("different policy helper")
+        self.assertIn("indirect global", str(self.e.plan("change", "enabled")["full"]))
+        self.s["graph"]["unknown"] = ["lost monitor"]
+        result = self.e.run("early", self.execute, early=True)
+        self.assertEqual(result["objects"], {})
+        self.assertFalse(self.calls)
+
+    def test_staged_isolated_work_rebinds_without_a_ticket_or_old_approval(self):
+        self.seed()
+        self.s["candidate"] = digest("feature")
+        early = self.e.run("precompute", self.execute, "enabled", early=True)
+        with self.assertRaises(ValueError):
+            self.e.certify(early, lambda r: False)
+        stage = self.e.certify(early, lambda r: True)
+        self.s.update(base="new-main", candidate=digest("actual-merge"))
+        self.nodes["delivery"]["digest"] = digest("main added an interaction")
+        merged = self.engine(staged=stage)
+        result = merged.run("merge", self.execute, "enabled")
+        self.assertTrue(result["plan"]["base_changed"])
+        self.assertEqual(result["counts"]["inherited"], 2)
+        self.assertEqual(set(self.calls), {"deploy", "bundle"})
+        self.assertTrue(merged.verify(result))
+        self.assertFalse(result["admission"])
+        full = merged.run("reference", self.execute, "full")
+        self.assertIn("saved", merged.compare(full, result))
+
+    def test_drift_during_shadow_forces_fresh_recovery(self):
+        self.seed()
+
+        def drift(n):
+            self.s["base"] = "new"
+            return self.execute(n)
+
+        with self.assertRaises(ValueError):
+            self.e.run("moved", drift)
+        cold = self.e.run("redo", self.execute, "full")
+        self.e.accept(cold, lambda r: True)
+        self.assertIn("quarantined", str(self.e.plan("confirm", "enabled")["full"]))
+
+    def test_budget_lanes_allow_short_work_before_a_heavy_request(self):
+        self.e = self.engine(limits=dict(wait_seconds=0, estimates={
+            "deploy": {"ram_mib_per_worker": 5000}, "telegram": {"disk_mib_per_worker": 5000}}))
+        with patch.object(resources, "ready", return_value=dict(
+                cpu_count=6, cpu_busy_percent=0, ram_mib=4096, disk_mib=4096)) as ready:
+            def release(name):
+                ready.return_value.update(ram_mib=6000, disk_mib=6000)
+                return self.execute(name)
+            out = self.e.run("small-first", release)
+        self.assertEqual(out["queues"], {"ram": ["deploy"], "disk": ["telegram"]})
+        self.assertEqual(self.calls[0], "bundle")
+
+    def test_overlap_and_control_directory(self):
+        self.assertEqual(inc._metrics([("queue", 1, 5), ("resources", 2, 6), ("compute", 4, 7)]),
+                         dict(queue=1, resources=2, compute=3))
+        self.home = self.root / "cache"
+        with self.assertRaises(ValueError):
+            self.engine()

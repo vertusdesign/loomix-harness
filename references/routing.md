@@ -53,6 +53,8 @@ loomix route video video-edit --read
 loomix route challenge experiment --read
 ~~~
 
+For channel work, load only the relevant section of [Audience](audience.md). Use `content-intelligence` for comparable releases, `audience-retention` for curves, `video-packaging` for a script, thumbnail or chapters and `channel-audit` for feedback and performance. Add `--input` to suggest local tools for supplied material. Nothing runs automatically.
+
 ## Reuse and scope
 
 On repeated calls in the same live conversation, pass the previous `guide_key` to `route INTENT --read --known KEY`. The agent must still have that guidance in context. Only a matching route and guide body can yield `guides_unchanged`. The command always evaluates the current state. A pause or uncertain launch still shows recovery guidance. Never carry the key into a new session, after a handoff, or after compacting away the text.

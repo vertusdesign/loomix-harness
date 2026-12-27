@@ -1,0 +1,151 @@
+{
+  "schema": 1,
+  "full_on": [
+    "migration",
+    "document:architecture"
+  ],
+  "nodes": {
+    "AGENTS.md#permission": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "role": "deployment",
+      "scope": "catalog.plugin.install",
+      "depends": [],
+      "digest": "eaf05fcb5285a9bd2433b65a9c86f8a8ac19489df40aa058a6bcf33da3c8168a"
+    },
+    "AGENTS.md#rules": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "role": "admission",
+      "depends": [],
+      "digest": "9b100e95bdbd3d0665f35bdb688aaadc73b5f27af128a3e4c68405a2adb58878"
+    },
+    "delivery": {
+      "kind": "module",
+      "digest": "eea2c730a7421f6209e1dcf201e7534355b0477f83b719c80d1f61e225161db2",
+      "depends": [
+        "AGENTS.md#permission"
+      ]
+    },
+    "auth-test": {
+      "kind": "test",
+      "digest": "20cfd98648529b32136c11708808cc87def13f6343acccbf189794daacf76e5c",
+      "depends": [
+        "delivery",
+        "AGENTS.md#rules"
+      ]
+    },
+    "format": {
+      "kind": "function",
+      "digest": "8ba43d893ae343d96685a97a77db0ba4f681ad0fb57467836248cf2dc0750883",
+      "depends": []
+    },
+    "transmit": {
+      "kind": "module",
+      "digest": "7b2ede46c1c496c76dc4cdd18321633ee616e69732d771f5abd485d7e02f0594",
+      "depends": [
+        "format"
+      ],
+      "static": [
+        "format"
+      ],
+      "observed": [
+        "format"
+      ],
+      "history": [
+        "format"
+      ]
+    },
+    "message-test": {
+      "kind": "test",
+      "digest": "2b37f0a20dff22d11bc8fd7ae47c8311a83d22b20eb24aeb5af7693c590adb5a",
+      "depends": [
+        "transmit"
+      ]
+    },
+    "policy": {
+      "kind": "policy",
+      "digest": "b97a10dd5a495422758cd07d76a532d7443492cbe9f075cca90987b13026865d",
+      "depends": []
+    },
+    "bundle-test": {
+      "kind": "test",
+      "digest": "6c3b5b91dca0051c4aadbd7f55b459112975cbec19b0f638855361e7e300c88c",
+      "depends": [
+        "policy",
+        "delivery",
+        "transmit"
+      ]
+    },
+    "range": {
+      "kind": "invariant",
+      "digest": "ba9d82e48ad241877faf998d76f174c2f8c06d4b791e7110336a76a3408bf0fc",
+      "depends": []
+    },
+    "replace": {
+      "kind": "operator",
+      "digest": "041584cb2d2a7cddca8ba02800b144288168a86be595159e00d7a82b46471330",
+      "depends": []
+    },
+    "boundary": {
+      "kind": "mutation",
+      "digest": "84220c639172c35a560bdd37a36d59827b78e7325fcda5702cbd68692cfe778d",
+      "depends": [
+        "format"
+      ]
+    }
+  },
+  "units": {
+    "deploy": {
+      "kind": "check",
+      "tests": [
+        "plugin.scope"
+      ],
+      "fresh": false,
+      "isolated": true,
+      "depends": [
+        "auth-test"
+      ]
+    },
+    "telegram": {
+      "kind": "check",
+      "tests": [
+        "messages.boundary"
+      ],
+      "fresh": false,
+      "isolated": true,
+      "depends": [
+        "message-test"
+      ]
+    },
+    "bundle": {
+      "kind": "check",
+      "tests": [
+        "release.integrated"
+      ],
+      "fresh": true,
+      "isolated": false,
+      "depends": [
+        "bundle-test"
+      ]
+    },
+    "mutation-range": {
+      "kind": "mutation",
+      "tests": [
+        "messages.boundary"
+      ],
+      "fresh": false,
+      "isolated": true,
+      "depends": [
+        "message-test"
+      ],
+      "mutation": {
+        "condition": "boundary",
+        "target": "format",
+        "operator": "replace",
+        "detector": "message-test",
+        "invariant": "range"
+      }
+    }
+  }
+}

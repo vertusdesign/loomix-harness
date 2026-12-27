@@ -117,3 +117,18 @@ We reviewed all six manifests in [vasylkhmarenko/Skills](https://github.com/vasy
 ### Scope of review
 
 We inspected the named manifests and supporting text as untrusted data, including the referral behind grill-me and the local rules behind the Vercel web skill. We checked text for control instructions, link targets, uploads, installs, persistence, secrets and paid dependencies. For instance, video-lens describes localhost serving and optional external sharing, while video-use discusses a transcription key. Such matches require interpretation. This review covers the material used for adaptation. It gives no clearance to run third-party packages, dependencies, remote services or future revisions.
+
+## Video and audience work in 4.9
+
+Jake Schincariol's [YouTube Agent Skill](https://github.com/Jakeschincariol/youtube-agent-skill/tree/a2feb2104981a375ffd4f87ee04f4f5344ac43c6) (MIT) inspired this workflow. The review covered eleven methods and six helper scripts as untrusted reference material. Loomix implements its own instructions, tools, examples and tests. No upstream executable, private profile, helper download, external account or publishing integration ships with these methods.
+
+| Upstream topic | Loomix adaptation |
+|---|---|
+| Viral examples | Compare matched history in each channel with `outliers`. Expose weak baselines and exclusions. |
+| Script and packaging | Draft distinct openings, connect promises to evidence and review each title with its thumbnail. |
+| Edit, Shorts and chapters | Check proposed cuts, caption hints and chapters with `timeline`. Verify context in the original media. |
+| Retention | Use `retention` for explicit scales, interval evidence, gaps and optional cue alignment. |
+| Planning, comments and audit | Build an achievable calendar, triage de-identified feedback and define a controlled experiment. |
+| Search | Coordinate titles, descriptions, chapters, captions and search intent with the existing search review. |
+
+See the [audience guide](references/audience.md) for YouTube's official sources and local examples.

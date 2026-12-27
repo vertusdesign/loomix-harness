@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "source": "fixture",
+  "metric": "views",
+  "age_hours": 168,
+  "targets": ["large", "small", "missing"],
+  "posts": [
+    {"id": "large", "channel": "west", "published": "2026-05-22", "age_hours": 168, "format": "clip", "duration_seconds": 45, "traffic": "organic", "season": "spring", "audience": 10000, "views": 1800},
+    {"id": "small", "channel": "east", "published": "2026-05-22", "age_hours": 168, "format": "clip", "duration_seconds": 45, "traffic": "organic", "season": "spring", "audience": 1000, "views": 300},
+    {"id": "missing", "channel": "east", "published": "2026-05-20", "age_hours": 168, "format": "clip", "duration_seconds": 45, "traffic": null, "season": "spring", "audience": 1000, "views": null},
+    {"id": "w1", "channel": "west", "published": "2026-04-01", "age_hours": 168, "format": "clip", "duration_seconds": 40, "traffic": "organic", "season": "spring", "audience": 9000, "views": 900},
+    {"id": "w2", "channel": "west", "published": "2026-04-03", "age_hours": 168, "format": "clip", "duration_seconds": 41, "traffic": "organic", "season": "spring", "audience": 9100, "views": 950},
+    {"id": "w3", "channel": "west", "published": "2026-04-05", "age_hours": 168, "format": "clip", "duration_seconds": 42, "traffic": "organic", "season": "spring", "audience": 9200, "views": 990},
+    {"id": "w4", "channel": "west", "published": "2026-04-07", "age_hours": 168, "format": "clip", "duration_seconds": 43, "traffic": "organic", "season": "spring", "audience": 9300, "views": 1000},
+    {"id": "w5", "channel": "west", "published": "2026-04-09", "age_hours": 168, "format": "clip", "duration_seconds": 44, "traffic": "organic", "season": "spring", "audience": 9400, "views": 1100},
+    {"id": "w6", "channel": "west", "published": "2026-04-11", "age_hours": 168, "format": "clip", "duration_seconds": 45, "traffic": "organic", "season": "spring", "audience": 9500, "views": 1200},
+    {"id": "w7", "channel": "west", "published": "2026-04-13", "age_hours": 168, "format": "clip", "duration_seconds": 46, "traffic": "organic", "season": "spring", "audience": 9600, "views": 1800},
+    {"id": "w8", "channel": "west", "published": "2026-04-15", "age_hours": 168, "format": "clip", "duration_seconds": 47, "traffic": "organic", "season": "spring", "audience": 9700, "views": 1000},
+    {"id": "w9", "channel": "west", "published": "2026-04-17", "age_hours": 168, "format": "clip", "duration_seconds": 48, "traffic": "organic", "season": "spring", "audience": 9800, "views": 990},
+    {"id": "w10", "channel": "west", "published": "2026-04-19", "age_hours": 168, "format": "clip", "duration_seconds": 49, "traffic": "organic", "season": "spring", "audience": 9900, "views": 1010},
+    {"id": "e1", "channel": "east", "published": "2026-04-10", "age_hours": 168, "format": "clip", "duration_seconds": 35, "traffic": "organic", "season": "spring", "audience": 900, "views": 90},
+    {"id": "e2", "channel": "east", "published": "2026-04-13", "age_hours": 168, "format": "clip", "duration_seconds": 37, "traffic": "organic", "season": "spring", "audience": 920, "views": 95},
+    {"id": "e3", "channel": "east", "published": "2026-04-16", "age_hours": 168, "format": "clip", "duration_seconds": 39, "traffic": "organic", "season": "spring", "audience": 940, "views": 100},
+    {"id": "e4", "channel": "east", "published": "2026-04-19", "age_hours": 168, "format": "clip", "duration_seconds": 41, "traffic": "organic", "season": "spring", "audience": 960, "views": 105},
+    {"id": "e5", "channel": "east", "published": "2026-04-22", "age_hours": 168, "format": "clip", "duration_seconds": 43, "traffic": "organic", "season": "spring", "audience": 980, "views": 107},
+    {"id": "ad", "channel": "east", "published": "2026-04-25", "age_hours": 168, "format": "clip", "duration_seconds": 45, "traffic": "paid", "season": "spring", "audience": 1000, "views": 3800},
+    {"id": "long", "channel": "west", "published": "2026-04-25", "age_hours": 168, "format": "clip", "duration_seconds": 240, "traffic": "organic", "season": "spring", "audience": 10000, "views": 4000},
+    {"id": "early", "channel": "west", "published": "2026-04-26", "age_hours": 24, "format": "clip", "duration_seconds": 45, "traffic": "organic", "season": "spring", "audience": 10000, "views": 90}
+  ]
+}

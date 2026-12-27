@@ -32,9 +32,13 @@ CORE = (
     "inspect init plan audit doctor adapt upgrade rollback test qualify review seal "
     "verify release report checkpoint handoff design preflight timings"
 ).split() + ACTIONS
-ATTENTION = ("bulk", "watch", "intake", "presence", "prose", "localization", "study", "impact", "capacity", "architecture", "assurance", "model-trials")
-LOCAL = (*ATTENTION, "actions", "bills", "route", "system", "parallel", "coordinate", "performance")
+ATTENTION = ("timeline", "bulk", "watch", "intake", "presence", "prose", "localization", "study", "impact", "capacity", "architecture", "assurance", "model-trials")
+LOCAL = (*ATTENTION, "incremental", "outliers", "retention", "actions", "bills", "route", "system", "parallel", "coordinate", "performance")
 MODULES = {
+    "incremental": "incremental",
+    "retention": "retention",
+    "outliers": "outliers",
+    "timeline": "timeline",
     "actions": "actions_policy",
     "bills": "bills",
     "finish": "completion",

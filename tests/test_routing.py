@@ -40,6 +40,16 @@ class Routing(unittest.TestCase):
         self.assertEqual(before, self.snapshot())
         return result
 
+    def test_video_guidance_is_opt_in_and_scoped(self):
+        for intent, tools in (("audience-retention", ["retention"]), ("content-intelligence", ["outliers"]),
+                              ("video-packaging", ["timeline"]), ("channel-audit", [])):
+            result = self.route(intent, "--input", "--read")
+            self.assertEqual(result["tools"], tools)
+            self.assertEqual(result["use"], ["audience"])
+            self.assertEqual(result["guides"]["audience"].count("\n## "), 1)
+        self.assertNotIn("audience", self.route("feature")["use"])
+        self.assertEqual(self.route("video-packaging")["tools"], [])
+
     def test_consult_is_minimal_even_in_a_web_project(self):
         (self.root / "index.html").write_bytes(b"private_content")
         result = self.route("consult")

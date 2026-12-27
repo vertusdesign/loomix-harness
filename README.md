@@ -1,4 +1,4 @@
-# Loomix Harness 4.8
+# Loomix Harness 4.9
 
 **Keep everyday work simple. Bring in a second opinion when the decision warrants it.**
 
@@ -7,6 +7,12 @@
 Loomix Harness, formerly Loom Lite, gives coding agents a repeatable way to understand a project, pick the right checks and verify what will actually ship. A portable skill guides the conversation. A local Python CLI checks evidence. The core needs Python 3.9+ with the standard library and SQLite. Bring your own target SDKs, trusted host and independent reviewers.
 
 **First visit?** Open [GUIDE.html](GUIDE.html) from the download in any modern browser. It works offline. Then tell your agent “Connect Loomix to this project, keep our current checks and show me what is missing.” Choose defaults to keep working or guided setup to decide how much the agent may do.
+
+## What's new in 4.9
+
+- **Explain a repeat run.** Ask “Why does the message test run after a plugin permission change?” See the [dependency chain](references/dependency-graph.md) and [native adapter guide](references/incremental.md). A reviewed native runner can reuse individual results after a successful shadow comparison. Existing installations keep their checks. See the [measured case study](references/ltk-adoption.md).
+- **Keep a small feature moving.** If the destination advances after review, [rebuild the isolated candidate](references/combine.md#rebuild-one-frozen-change), inspect the combined dependencies and obtain fresh decisions.
+- **Find the moment to inspect in a video.** Ask for like-for-like comparisons, a retention report, a title and thumbnail pair, or a channel audit. [Three offline tools](references/audience.md) read supplied files. Try `python -I -B -X utf8 scripts/loomix.py retention --input examples/retention.csv --axis seconds --unit percent --duration 60 --transcript examples/retention.srt`. The largest drop spans 10–15 seconds. The export cannot identify the exact word that caused someone to leave.
 
 ## Focused methods in 4.8.2
 

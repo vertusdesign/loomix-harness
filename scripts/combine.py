@@ -196,9 +196,12 @@ def withdraw(root, branch):
     return dict(withdrawn=remaining != rows, admission=False)
 
 
-def assemble(root, rows, base, cfg):
+def assemble(root, rows, base, cfg, *, rebuild=False):
     """Check every source before writing objects. Never resolve a conflict implicitly."""
-    need(len(rows) >= 2, "At least two current offers are required")
+    if rebuild:
+        need(len(rows) == 1 and rows[0]["base"] != base, "Rebuild one source after a destination advance")
+    else:
+        need(len(rows) >= 2, "At least two current offers are required")
     expected = ws.digest([cfg, ws.engine()])
     protected = protected_paths(cfg).union(*(r["protected"] for r in rows))
     combined, scope, advances = {}, (set(), set(), set()), {}
@@ -247,6 +250,34 @@ def assemble(root, rows, base, cfg):
                 next="For managed work record E1/W1 on base, then advance to head. Freeze and verify there.")
 
 
+def rebuild_source(root, cfg, level, head, base):
+    """Reconstruct only this checkout's reviewed delta. Never honor a stale approval."""
+    import admission
+    import flow
+    clean(root)
+    p, current = ws.plan(root, level)
+    prior = admission.read(root, p)
+    need(cfg == current and not p["missing"] and prior.get("status") == "frozen"
+         and prior["candidate"] == p["candidate"] and prior["git"][0] == head
+         and set(prior["reviews"]) == set(admission.roles(p, cfg))
+         and all(v["decision"] == "approve" for v in prior["reviews"].values()),
+         "Identify a clean, previously frozen source revision")
+    old = prior["git"][1]
+    need(lanes.OID.fullmatch(old) and old != base and old != head, "Check destination advance")
+    task = ws.read(root, flow.TASK) if "task" in p else {}
+    protected = {canonical(r["source"]) for r in task.get("requirements", [])}
+    paths, components, contracts = coordination.scopes(task) if task else ([], [], [])
+    change = delta(root, old, head, protected | protected_paths(cfg))
+    need(not task or set(change) == set(p["task"]["changed"]), "Check reviewed change set")
+    row = dict(base=old, head=head, protected=protected, planned=paths, components=components,
+               contracts=contracts, config=ws.digest([cfg, ws.engine()]), delta=ws.digest(change), level=p["level"])
+    result = assemble(root, [row], base, cfg, rebuild=True)
+    clean(root)
+    need(ws.plan(root, level)[0] == p and admission.read(root, p) == prior, "Source changed during rebuild")
+    return dict(result, destination_changes=sorted(delta(root, old, base, protected | protected_paths(cfg))),
+                original_base=old)
+
+
 def command(root, a, cfg, branch):
     need(branch == cfg.get("delivery") and not a.include, "Use configured delivery without --include")
     need(a.action == "ready" or not (a.component or a.contract), "Declare scopes with delivery ready")
@@ -267,7 +298,10 @@ def command(root, a, cfg, branch):
                                          mine=r["owner"] == ws.checkout(root)) for r in rows])
         pending = queue.read(queue.folder / (queue.key + ".json"))
         live = [r for r in pending if r["expires"] > now and r["base"] == base]
-        if a.action == "ready":
+        if a.action == "rebuild":
+            need(not any(r["head"] == head for r in live), "Cancel the current reservation first")
+            result = rebuild_source(root, cfg, a.level, head, base)
+        elif a.action == "ready":
             need(not any(r["owner"] == queue.owner or r["head"] == head for r in live),
                  "Cancel the source reservation before offering it")
             need(len(rows) < MAX and not any(r["owner"] == ws.checkout(root) or r["head"] == head

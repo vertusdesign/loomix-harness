@@ -159,20 +159,25 @@ def _read(probe, *args):
     return None
 
 
-def _capacity(spec, view, reserved):
+def _capacity(spec, view, reserved, blocked=None):
     cores, busy = view["cpu_count"], view["cpu_busy_percent"]
     cpu = max(1, cores * (100 - busy) // 100 - 1) if cores and busy is not None else 1
     limit = min(spec.get("max_workers", LIMIT), cpu) - len(reserved)
+    if blocked is not None and limit <= 0:
+        blocked.add("cpu")
     for i, key in enumerate(("ram_mib", "disk_mib")):
         field = key + "_per_worker"
         budget, amount = view[key], spec.get(field, DEFAULT[field])
+        remaining = budget - sum(pair[i] for pair in reserved) if budget is not None else None
+        if blocked is not None and (remaining is None or remaining < amount):
+            blocked.add(key.split("_")[0])
         if field in spec:
             lanes.require(budget is not None and budget >= amount,
                           "Insufficient or unknown " + key + " for one worker")
         if budget is None or budget < amount:
             limit = min(limit, 1 - len(reserved))
         else:
-            limit = min(limit, (budget - sum(pair[i] for pair in reserved)) // amount)
+            limit = min(limit, remaining // amount)
     return max(0, limit)
 
 
@@ -196,7 +201,7 @@ def _claim(stack, folder, name):
         return False
 
 
-def _allocate(stack, folder, root, cfg, wanted, gui):
+def _allocate(stack, folder, root, cfg, wanted, gui, blocked=None):
     # Call under the short allocator lock. A concurrent release can only free capacity.
     if gui and not _claim(stack, folder, "gui"):
         return 0
@@ -218,10 +223,12 @@ def _allocate(stack, folder, root, cfg, wanted, gui):
                 lanes.require(all(1 <= n <= 2**30 for n in pair), "Invalid active worker budget")
                 reserved.append(pair)
         if not available:
+            if blocked is not None:
+                blocked.add("cpu")
             return 0
         spec = cfg.get("resources", {})
-        view = ready(root, cfg)
-        count = min(wanted, len(available), _capacity(spec, view, reserved))
+        view = ready(root, cfg if blocked is None else {})
+        count = min(wanted, len(available), _capacity(spec, view, reserved, blocked))
         costs = [spec.get(k, DEFAULT[k]) for k in ("ram_mib_per_worker", "disk_mib_per_worker")]
         for lease, path in available[:count]:
             path.write_bytes(struct.pack(">II", *costs))
@@ -296,7 +303,7 @@ def order(cfg, names):
 
 
 @contextmanager
-def slots(root, cfg, names):
+def slots(root, cfg, names, *, blocked=None):
     """Lease a compatible prefix without holding resources while queued."""
     lanes.require(names, "Empty adapter batch")
     spec = cfg.get("resources", {})
@@ -322,9 +329,15 @@ def slots(root, cfg, names):
                         index = _ticket(folder, ticket, start, short, mask)
                     count = 0
                     if not _ahead(folder, index, _priority(start, short, index)):
-                        if all(not mask & (1 << i) or _claim(held, folder, key)
-                               for i, key in enumerate(GATES)):
-                            count = _allocate(held, folder, root, cfg, wanted, False)
+                        for i, key in enumerate(GATES):
+                            if mask & (1 << i) and not _claim(held, folder, key):
+                                if blocked is not None:
+                                    blocked.add(key)
+                                break
+                        else:
+                            count = _allocate(held, folder, root, cfg, wanted, False, blocked)
+                    elif blocked is not None:
+                        blocked.add("priority")
                     if count:
                         ticket.close()
                 if count:

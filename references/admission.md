@@ -4,6 +4,8 @@ A floor such as `critical` defines obligations. A reviewed dependency map tells 
 
 For repeated presentation work, use [case-level selection](precision.md) to separate individual test methods, verify color contrast, compare rendered pixels and set full regression limits. Existing unit maps retain their original behavior until you opt in. Declare the measured cost and purpose of each expensive check.
 
+If a native adapter already executes thousands of checks, adopt the [incremental native protocol](incremental.md) inside that runner. Keep its single outer evidence validator and all mandatory gates. First [compare the two dependency graphs](dependency-graph.md). The runner must show its own complete inventory and separately trusted results. A missing proof calls for execution.
+
 ## When code and its own test change together
 
 A reviewed isolated unit can opt in to `"isolated_tests": ["tests/test_panel.py"]` inside `admission`. Use this only for a local test leaf. Declare the exact file in one module area directly named by its unit. Its test runner must exercise that file in the staged copy. Confirm that the test does not affect global discovery, setup or shared behavior. Review filenames and contents. The CLI excludes protected names as an additional safeguard. Never list fixtures, dynamic helpers, native tests or a runner.

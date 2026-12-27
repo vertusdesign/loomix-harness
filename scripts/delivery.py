@@ -10,7 +10,7 @@ BUDGETS = {"editorial": 180, "visual": 300, "module": 600, "integration": 900, "
 
 def register(sub):
     parser = sub.add_parser("delivery", allow_abbrev=False, help="Coordinate one integration branch")
-    parser.add_argument("action", choices=("status", "reserve", "cancel", "ready", "combine", "withdraw", "candidates"))
+    parser.add_argument("action", choices=("status", "reserve", "cancel", "ready", "combine", "rebuild", "withdraw", "candidates"))
     import combine
     combine.register_options(parser)
     parser.add_argument("--branch", default=None)
@@ -43,7 +43,7 @@ def command(root, a):
     cfg = ws.config(root)
     branch = cfg.get("delivery", a.branch or "main")
     ws.need(not a.branch or branch == a.branch, "Use the configured integration branch")
-    if a.action in ("ready", "combine", "withdraw", "candidates"):
+    if a.action in ("ready", "combine", "rebuild", "withdraw", "candidates"):
         import combine
         return combine.command(root, a, cfg, branch)
     ws.need(not (a.component or a.contract), "Declare scopes with delivery ready")

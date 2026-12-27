@@ -20,6 +20,8 @@ Distinguish a durable answer to a recurring query from something worth passing o
 
 Return a short ordered backlog. For each item give the audience question, source, existing URL or gap, keep/update/merge/create decision, format, useful next step, distribution, owner and review trigger. Name a success measure and a failure signal. For example, improve a confusing refund page before writing a second one. Monitor completed refunds and repeat contact alongside visits.
 
+For video calendars, connect each idea to a viewer question and a measurable change. Use [channel-audit](audience.md#audit-a-channel) to turn approved comment samples into experiments.
+
 ## A post and its visual
 
 Verify the original source and any quotations. Date changing figures and check the value, unit, scope and comparison period across the text, image, caption and alt text. If they disagree, resolve the discrepancy or omit the claim. Never pass off reported experience as firsthand.
@@ -33,6 +35,8 @@ Define the desired outcome for each locale, page type and audience. Keep intenti
 1. Trace discovery through internal links, redirects, HTTP status, crawl controls and sitemap. Compare intended indexing, page and header directives, canonical targets and reciprocal language alternatives. A crawl block cannot confirm removal from an index.
 2. Compare raw HTML, rendered content and accessible names. Inspect structured data against visible facts after rendering. Missing markup in one snapshot may be injected later. Check title, primary heading, navigation, duplicate pages, mobile behavior and actual performance evidence.
 3. Separate eligibility from observed indexing and ranking. Record unavailable server or search-console evidence as unknown. Prioritize blockers affecting many intended pages, then individual mismatches. Give the URL or template, evidence, impact, owner, correction and a test that confirms the fix without exposing protected pages.
+
+For videos check the title, spoken answer, captions, chapter names and landing page together. Verify that viewers can find the promised demonstration. Use [video-packaging](audience.md#package-a-video) for publication copy.
 
 ## Answer visibility
 

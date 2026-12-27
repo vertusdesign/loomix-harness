@@ -212,6 +212,16 @@ class Agents(unittest.TestCase):
             ):
                 self.assertEqual((installed / name).read_bytes(), (BASE / name).read_bytes())
             self.assertFalse(cli(installed, "actions")["paid"])
+            for item in ("outliers.json", "retention.csv", "retention.srt", "chapters.txt", "dependencies.json"):
+                (self.root / item).write_bytes((installed / "examples" / item).read_bytes())
+            self.assertIn("ranked", cli(installed, "outliers", "--input", "outliers.json"))
+            self.assertEqual(cli(installed, "retention", "--input", "retention.csv", "--duration", "60",
+                                 "--transcript", "retention.srt", "--axis", "seconds", "--unit", "percent")
+                             ["intro_30s"]["delta_pp"], -28)
+            self.assertFalse(cli(installed, "timeline", "--input", "chapters.txt", "--duration", "60")["attention"])
+            impact = cli(installed, "incremental", "--input", "dependencies.json", "--explain", "telegram")
+            self.assertEqual(list(impact["units"]), ["telegram"])
+            self.assertFalse(impact["admission"])
             self.assertEqual(cli(installed, "parallel")["local"], "inspect-scope")
             self.assertEqual(cli(installed, "intake", "pack")["skills"], 1)
             self.assertFalse(cli(installed, "prose", "pack/SKILL.md")["attention"])

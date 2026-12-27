@@ -111,7 +111,7 @@ def recovery(root, p, cfg, state, step):
     if state == "REOPEN":
         data = read(root, p)
         if "delivery" in cfg and data.get("git") and revisions(root, cfg)[1] != data["git"][1]:
-            return "integrate the new base in isolation, reopen for integration and repeat affected checks"
+            return "integrate the new base in isolation with delivery rebuild, reopen for integration and repeat affected checks"
         return "inspect candidate drift, reopen for the actual cause and repeat reviews"
     if step != "qualify" or current(root, p).get("status") in DONE:
         return

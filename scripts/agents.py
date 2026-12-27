@@ -42,6 +42,7 @@ PENDING = "pending.json"
 FILES = set(
     "tutorial/precision/card.py tutorial/precision/policy.json tutorial/precision/render.py "
     "tutorial/precision/tests/test_card.py "
+    "examples/dependencies.json tutorial/ltk_shadow.py tutorial/native_checks.py examples/retention.csv examples/retention.srt examples/chapters.txt examples/cuts.txt examples/outliers.json "
     "examples/bills.json examples/bulk.json examples/architecture.json examples/assurance.json examples/capacity.json examples/trials.json "
     "SKILL.md README.md PROFILES.md SOURCES.md ATTRIBUTION.md CHANGELOG.md LICENSE GUIDE.html "
     "agents/openai.yaml scripts/probe.js examples/capture_ui.py skills/loom-ux/SKILL.md "
@@ -52,7 +53,7 @@ FILES = set(
 FILES.update(
     f"scripts/{stem}.py"
     for stem in (
-        "actions_policy bills completion bulk watch architecture capacity assurance escalation trials delivery lanes admission precision calibration observation partitions resources combine "
+        "incremental dependency_graph evidence_store retention outliers timeline actions_policy bills completion bulk watch architecture capacity assurance escalation trials delivery lanes admission precision calibration observation partitions resources combine "
         "adapter agents benchmark bridges dashboard design flow gate journal loom models orca profiles "
         "relay tokens workspace yamleer intake presence prose routing preflight timing receipts "
         "design_system localization study loomix model_policy spend harness escort parallel coordination performance impact"
@@ -61,7 +62,7 @@ FILES.update(
 FILES.update(
     f"references/{stem}.md"
     for stem in (
-        "market decisions direction video browser bulk watch architecture refactor security optimize data-architecture infrastructure capacity model-trials assurance "
+        "incremental incremental-measurements dependency-graph ltk-adoption audience market decisions direction video browser bulk watch architecture refactor security optimize data-architecture infrastructure capacity model-trials assurance "
         "acceptance agents benchmark bootstrap bridges design engineering handoff macos memory orca "
         "plan product-design release research tokens transfer visual wff workflow writing yamleer intake presence routing "
         "design-system localization preflight accessibility teams budgets models performance impact delivery admission precision efficiency resources combine"

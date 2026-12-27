@@ -48,6 +48,29 @@ class Compose(test_preflight.Fixture):
         freeze(lambda *args: self.at(root, *args), self.at(root, "plan"))
         return self.at(root, "delivery", "ready", *options, fail=fail)
 
+    def test_rebuild_one_frozen_source_after_main_drift(self):
+        self.cli("delivery", "rebuild", fail=True)
+        freeze(self.cli, self.cli("plan"))
+        self.cli("delivery", "rebuild", fail=True)
+        old = self.git("rev-parse", "HEAD")
+        target = self.base / "target"
+        self.git("worktree", "add", str(target), "main")
+        (target / "base.txt").write_bytes(b"advanced")
+        self.git("commit", "-qam", "update", root=target)
+        result = self.cli("delivery", "rebuild")
+        self.assertFalse(result["admission"])
+        self.assertEqual(result["sources"], [old])
+        self.assertEqual(result["destination_changes"], ["base.txt"])
+        self.assertEqual(result["original_base"], self.initial)
+        self.assertEqual(result["base"], self.git("rev-parse", "main"))
+        self.assertEqual(self.git("show", result["head"] + ":base.txt"), "advanced")
+        self.assertEqual(self.git("show", result["head"] + ":app.py"), "state=1")
+        self.assertEqual(self.git("rev-parse", "HEAD"), old)
+        self.cli("delivery", "reserve", fail=True)
+        (target / "app.py").write_bytes(b"state=9")
+        self.git("commit", "-qam", "overlap", root=target)
+        self.assertIn("feature path", self.cli("delivery", "rebuild", fail=True))
+
     def test_combines_exact_sources_without_updating_refs_worktrees_or_indexes(self):
         left = self.ready(self.root, "--component", "draft")
         right = self.ready(self.other, "--contract", "read")

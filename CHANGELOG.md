@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.9.0 · Recheck the work that changed
+
+- Add an optional native controller with ordered case evidence, scoped dependency analysis, mutation proofs, shadow calibration and independent origin checks. Keep risk floors, mandatory fresh work and the full fallback. Ship two runnable tutorials and a historical comparison.
+- Reassemble a single frozen change on an advanced destination without moving any branch. Separate early computation from final reservation, review and promotion.
+- Keep hosted diagnostics optional under a zero-spend policy. Preserving local gates and any required external evidence takes priority.
+- Add four focused audience routes and local checks for relative performance, retention, chapter boundaries, proposed cuts and caption hints. See [credits](SOURCES.md#video-and-audience-work-in-49).
+
 ## 4.8.2 · Choose a method for the request
 
 - Add 17 on-demand intents across five guides. Read the relevant sections for decisions, product marketing, design direction, browser tasks and video.
