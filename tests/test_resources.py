@@ -164,7 +164,8 @@ class Pool(unittest.TestCase):
                             self.fail()
                     else:
                         with pending as result:
-                            self.assertEqual(result, dict(workers=2, wait_seconds=0.1))
+                            self.assertEqual(result, dict(workers=2, wait_seconds=0.015))
+                            clock.sleep.assert_called_once_with(0.015)
                     clock.sleep.assert_called_once()
 
     def test_timeout_cannot_start_a_late_job_or_keep_focus(self):
