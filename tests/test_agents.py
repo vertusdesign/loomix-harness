@@ -211,6 +211,7 @@ class Agents(unittest.TestCase):
                 "references/models.md", "GUIDE.html", "examples/routing.json",
             ):
                 self.assertEqual((installed / name).read_bytes(), (BASE / name).read_bytes())
+            self.assertFalse(cli(installed, "actions")["paid"])
             self.assertEqual(cli(installed, "parallel")["local"], "inspect-scope")
             self.assertEqual(cli(installed, "intake", "pack")["skills"], 1)
             self.assertFalse(cli(installed, "prose", "pack/SKILL.md")["attention"])

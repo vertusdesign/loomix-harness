@@ -16,6 +16,10 @@ Tell your agent what you want in ordinary language. “Compare our plans for a s
 - Choose an [art direction](references/direction.md), critique a website or prepare a poster. Use [browser checks](references/browser.md) for rendered interactions.
 - Review [recordings and edit decisions](references/video.md), [challenge a plan](references/decisions.md) or [edit a draft](references/writing.md). See [what was adapted](SOURCES.md#focused-methods-in-482).
 
+## GitHub Actions
+
+Run `loomix actions` before GitHub delivery. The [cost policy](references/delivery.md#github-actions) defaults to local checks, requires evidence before optional hosted jobs and never authorizes spending. Standard public jobs remain available. Private workflows need protection against automatic dispatch, including on a push. Local acceptance and independent review still apply.
+
 ## Finishing a change in 4.8.1
 
 A verified feature branch can still be waiting for integration. Follow [delivery](references/delivery.md#finish-the-requested-work) through the requested destination. The optional document map requires review of the affected guides before qualification. `loomix finish` compares a verified local target with a supplied live GitHub observation. No remote write is implicit.

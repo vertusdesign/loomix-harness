@@ -3,10 +3,33 @@ on:
   push:
     branches: [main, loom-3.0, loom-3.1, loom-3.2, loom-3.3, loom-3.4, loom-next-design, loomix-4.0, loomix-4.2, loomix-4.3, loomix-4.4, loomix-4.5, loomix-4.6, loomix-4.7, loomix-4.8]
   pull_request:
+concurrency:
+  group: loomix-checks-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
+  scope:
+    if: github.event.repository.visibility == 'public'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify guides and classify plain prose
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 -I -B tests/ci_scope.py >> "$GITHUB_OUTPUT"
+      - name: Check the documented version
+        run: python3 -I -B -m unittest discover -s tests -p test_engineering.py -k test_version_contract
   tests:
+    if: github.event.repository.visibility == 'public' && needs.scope.outputs.full != 'false'
+    needs: scope
     strategy:
       fail-fast: false
       matrix:
@@ -43,6 +66,8 @@ jobs:
       - run: python -I -B -X utf8 scripts/loomix.py host
       - run: python -I -B -X utf8 scripts/loomix.py agents --agent codex --agent claude --agent gemini --agent antigravity --agent opencode --agent orca
   orca:
+    if: github.event.repository.visibility == 'public' && needs.scope.outputs.full != 'false'
+    needs: scope
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -52,6 +77,8 @@ jobs:
       - name: Verify the pinned Orca CLI and local worktree RPC
         run: bash tests/orca-runtime.sh
   claude:
+    if: github.event.repository.visibility == 'public' && needs.scope.outputs.full != 'false'
+    needs: scope
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     permissions:
