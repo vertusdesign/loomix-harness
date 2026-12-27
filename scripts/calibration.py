@@ -36,13 +36,14 @@ def journal(root, cfg):
     from contextlib import nullcontext
     with (lanes.lock(directory, name) if "delivery" in cfg else nullcontext()):
         path = name + ".json"
-        current = dict(epoch="0" * 32, pending=False, rejected=None, controls=0, misses=0)
+        current = dict(epoch="0" * 32, pending=False, rejected=[], forecasts={}, controls=0, misses=0)
         if ws.safe(directory, path).exists():
             record = ws.read(directory, path)
             row = record["state"]
             need(set(row) == set(current) and record["digest"] == digest(row)
                  and re.fullmatch("[0-9a-f]{32}", row["epoch"]) and type(row["pending"]) is bool
-                 and (row["rejected"] is None or re.fullmatch("[0-9a-f]{64}", row["rejected"]))
+                 and type(row["rejected"]) is list and type(row["forecasts"]) is dict
+                 and all(re.fullmatch("[0-9a-f]{64}", v) for v in row["rejected"])
                  and all(type(row[k]) is int and row[k] >= 0 for k in ("controls", "misses")),
                  "Inspect the cold control record")
             current = row
@@ -63,12 +64,28 @@ def map_key(cfg):
     return digest([detail["targets"], canonical])
 
 
-def fence(root, cfg, miss=False):
+def fence(root, cfg, miss=False, *, candidate=None, prediction=None):
     with journal(root, cfg) as (row, store):
         row.update(epoch=secrets.token_hex(16), pending=True)
         if miss:
-            row.update(rejected=map_key(cfg), misses=row["misses"] + 1)
+            row["rejected"] = sorted(set(row["rejected"]) | {map_key(cfg)})
+            row["misses"] += 1
+        if candidate is not None and prediction:
+            key = digest([candidate, map_key(cfg)])
+            # Save indices in the exact inventory, never test names or file paths.
+            earlier = row["forecasts"].setdefault(key, {})
+            for suite, cases in cfg["admission"]["precision"]["suites"].items():
+                hidden = prediction.get(suite, set())
+                indices = [i for i, case in enumerate(sorted(cases)) if case in hidden]
+                earlier[suite] = sorted(set(earlier.get(suite, [])) | set(indices))
         store()
+
+
+def forecast(row, cfg, candidate):
+    key = digest([candidate, map_key(cfg)])
+    previous = row["forecasts"].get(key, {})
+    suites = cfg["admission"]["precision"]["suites"]
+    return {n: {names[i] for i in previous[n]} for n in previous for names in [sorted(suites[n])]}
 
 
 def before(root, cfg, reason, p, files, stamp):
@@ -77,7 +94,7 @@ def before(root, cfg, reason, p, files, stamp):
     policy = cfg.get("admission", {}).get("precision")
     if not policy:
         return
-    need(state(root, cfg)["rejected"] != map_key(cfg), "Review and correct the rejected dependency map")
+    need(map_key(cfg) not in state(root, cfg)["rejected"], "Review and correct the rejected dependency map")
     prior = partitions.baseline(root, cfg)
     expired = prior and precision.due(prior.get("cycle"), policy)
     shadow = {}
@@ -86,19 +103,19 @@ def before(root, cfg, reason, p, files, stamp):
         plan = partitions.Plan(root, p, cfg, files, stamp, forecast=True)
         shadow = {n: set(rows) for n, rows in plan.retained.items()}
     if reason in ("environment", "regression") or p["level"] == "release" or expired:
-        fence(root, cfg)
-    return shadow
+        fence(root, cfg, candidate=p["candidate"], prediction=shadow)
+    return forecast(state(root, cfg), cfg, p["candidate"])
 
 
 def verify(root, cfg, data, publish=False):
     with journal(root, cfg) as (row, store):
         need(data["control_epoch"] == row["epoch"], "A later control invalidated this evidence")
         if row["pending"]:
-            need(row["rejected"] != map_key(cfg), "Review and correct the rejected dependency map")
+            need(map_key(cfg) not in row["rejected"], "Review and correct the rejected dependency map")
             need(not data["inherited"] and not data["resumed"] and not any(data["kept"].values()),
                  "Cold control cannot reuse earlier results")
             if publish:
-                row.update(pending=False, rejected=None, controls=row["controls"] + 1)
+                row.update(pending=False, forecasts={}, controls=row["controls"] + 1)
                 store()
 
 
@@ -125,7 +142,10 @@ def report(root, cfg):
             suites[name] = dict(total=len(cases), unknown=sum("*" in r for r in cases.values()),
                                 selected=groups, inspect=[k for k, v in groups.items()
                                                          if v == len(cases) and v > 1])
-    return dict(admission=False, control=state(root, cfg) if policy else None, suites=suites,
+    info = state(root, cfg) if policy else None
+    if info:
+        info["pending_forecasts"] = len(info.pop("forecasts"))
+    return dict(admission=False, control=info, suites=suites,
                 attempts=len(attempts), samples=measurements,
                 inspect_slow=[m["stage"] for m in measurements
                               if m["ms"]["n"] >= 2 and m["ms"]["p95"] >= 30000])
@@ -154,14 +174,15 @@ def command(root, a):
     need(check["argv"] == ["{python}", "-I", "-B", "-S", "{loom}/scripts/adapter.py", "cases"],
          "Use the built-in isolated runner")
     plan = partitions.Plan(root, p, cfg, files, {}, diagnostic=True)
-    projection = partitions.Plan(root, p, cfg, files, {})
+    projection = partitions.Plan(root, p, cfg, files, {}, forecast=True)
     observed = {}
-    fence(root, cfg)
+    fence(root, cfg, candidate=p["candidate"], prediction=projection.retained)
+    previous = forecast(state(root, cfg), cfg, p["candidate"])
     try:
         with resources.slots(root, cfg, [a.suite]):
             isolated_check(root, check, plan.inputs[a.suite], files, {}, observe=(policy["targets"], observed))
     except FailedCases as exc:
-        if set(projection.retained.get(a.suite, {})) & exc.failed:
+        if previous.get(a.suite, set()) & exc.failed:
             fence(root, cfg, miss=True)
         raise
     need(ws.plan(root, a.level)[0] == p, "Calibration inputs changed")

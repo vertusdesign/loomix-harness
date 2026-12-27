@@ -123,9 +123,7 @@ def observe(targets, result):
         finally:
             result.startTest, result.stopTest = start, stop
             os.environ.pop(CHANNEL, None)
-            thread_profile = getattr(threading, "getprofile", lambda: getattr(threading, "_profile_hook", None))
-        previous_threads = thread_profile()
-        if previous is not None or previous_threads is not None:
+            if previous is not None:
                 os.environ[CHANNEL] = previous
         for i, path in enumerate(p for p in folder.iterdir() if p.name != "targets.json"):
             if (i >= 256 or path.is_symlink() or not path.is_file()

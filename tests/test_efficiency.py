@@ -177,7 +177,24 @@ class Calibration(unittest.TestCase):
     def test_cold_failure_in_retained_case_automatically_quarantines(self):
         self.check_missed_case(False)
 
-    def check_missed_case(self, observe):
+    def test_interrupted_cold_control_preserves_forecast(self):
+        self.check_missed_case(False, interrupt=True)
+
+    def test_multiple_failed_maps_stay_rejected(self):
+        import calibration
+        import copy
+        first = self.f.cfg
+        other = copy.deepcopy(first)
+        other["admission"]["precision"]["suites"]["glyph"]["test_card.Card.test_title"] = ["ink"]
+        for cfg in (first, other):
+            calibration.fence(self.f.root, cfg, miss=True)
+        report = self.cli("calibrate", "report")
+        self.assertEqual(set(report["control"]["rejected"]), {calibration.map_key(c) for c in (first, other)})
+        for cfg in (first, other):
+            with self.assertRaisesRegex(ValueError, "rejected"):
+                calibration.before(self.f.root, cfg, "auto", {}, {}, {})
+
+    def check_missed_case(self, observe, interrupt=False):
         # Deliberately simulate an incomplete map that escaped the initial review.
         self.f.cfg["admission"]["precision"]["monitor"] = False
         self.f.store()
@@ -200,7 +217,14 @@ class Calibration(unittest.TestCase):
         plan = self.cli("plan")
         freeze(self.cli, plan)
         self.assertEqual(len(self.cli("admit", "plan")["cases"]["glyph"]), 1)
+        if interrupt:
+            with patch.object(gate.precheck, "readiness", side_effect=ValueError("Unavailable")):
+                self.cli("qualify", "--trust", plan["candidate"], "--reason", "regression", fail=True)
         if observe:
+            import partitions
+            body = partitions.load(self.f.root, partitions.LOCAL)
+            body["cycle"]["count"] = self.f.cfg["admission"]["precision"]["full_after"]
+            partitions.save(self.f.root, partitions.LOCAL, body)
             self.cli("calibrate", "observe", "--suite", "glyph", "--trust", plan["candidate"], fail=True)
         else:
             message = self.cli("qualify", "--trust", plan["candidate"], "--reason", "regression", fail=True)
