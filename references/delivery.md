@@ -56,7 +56,7 @@ For managed tasks, optional `completion.documents` maps exact source paths to th
 }
 ~~~
 
-Use real, existing paths. Map the actual interfaces and their consumers. Maintain the map when paths move. A document map requires managed work. Before editing include writable documents in the package or use the protected source revision procedure. `plan` lists the mapped files and which ones changed. A modified file alone cannot prove correctness. Check the claims against current evidence and record one short review for the entire set, including a reason for unchanged guidance.
+Use real, existing paths. Map the actual interfaces and their consumers. Maintain the map when paths move. A document map requires managed work. Keep the active document and GitHub obligations through renewed E1. For TWO_PASS, check the documents before the first full test, then confirm the final presentation revision before qualification. Before editing include writable documents in the package or use the protected source revision procedure. `plan` lists the mapped files and which ones changed. A modified file alone cannot prove correctness. Check the claims against current evidence and record one short review for the entire set, including a reason for unchanged guidance.
 
 ~~~text
 loomix plan

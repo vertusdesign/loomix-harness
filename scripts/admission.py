@@ -123,9 +123,12 @@ def recovery(root, p, cfg, state, step):
     if run["status"] == "running":
         return "check the original process and receipts before resuming"
     if run["status"] == "failed":
-        failed = next((s["stage"] for s in run["stages"] if s["status"] == "failed"), "")
-        if failed.startswith("queue/"):
-            return "observe the active owner, continue independent work and resume when available"
+        failures = [s["stage"] for s in run["stages"] if s["status"] == "failed"]
+        failed = next((s for s in failures if s != "composition"), "")
+        if failed == "queue/delivery":
+            return "check clean checkout, ancestry, destination and reservation. Wait only for a confirmed writer"
+        if failed == "queue/worker":
+            return "check limits, free capacity and slot owners. Wait only for confirmed contention"
         if failed.startswith("adapter/"):
             return "diagnose " + failed + ", fix the cause and recheck before qualification"
         return "inspect the failed attempt and resume from the last valid stage"

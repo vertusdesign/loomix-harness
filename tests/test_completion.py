@@ -77,6 +77,57 @@ class Managed(unittest.TestCase):
         self.case.source.write_text("state=3")
         self.assertEqual(self.cli("status")["next"], "admit reopen")
 
+
+    def test_documentation_precedes_a_two_pass_run_and_cannot_be_removed(self):
+        import gate
+        cfg = ws.read(self.case.root, ws.CONFIG)
+        cfg["completion"] = {"documents": {"app.py": ["request.txt"]}}
+        ws.save(self.case.root, ws.CONFIG, cfg)
+        self.case.setup_task(more=["--two-pass"])
+        p = self.cli("plan")
+        self.assertEqual(self.cli("status", "--brief")["next"], "plan and finish --docs")
+        with patch.object(gate, "invoke") as launch:
+            self.cli("test", "--trust", p["candidate"], fail=True)
+            launch.assert_not_called()
+        original = cfg.pop("completion")
+        ws.save(self.case.root, ws.CONFIG, cfg)
+        self.cli("e1", fail=True)
+        cfg["completion"] = original
+        ws.save(self.case.root, ws.CONFIG, cfg)
+        self.cli("finish", "--candidate", p["candidate"], "--docs", "request.txt",
+                 "--reason", "The saved draft contract still holds after the change")
+        self.assertEqual(self.cli("status")["next"], "test then checkpoint")
+        key = self.cli("plan")["candidate"]
+        self.cli("test", "--trust", key)
+        self.cli("checkpoint", "--candidate", key)
+        self.case.source.write_text("state=2")
+        self.assertEqual(self.cli("plan")["documentation"]["pending"], ["request.txt"])
+
+    def test_renewed_facts_cannot_redirect_a_github_target(self):
+        import completion
+        book = {}
+        policy = dict(delivery="main", completion=dict(github="owner/project"))
+        completion.retain(book, policy, {})
+        for drift in ({}, dict(policy, delivery="other"),
+                      dict(policy, completion=dict(github="owner/fork"))):
+            with self.assertRaises(ValueError):
+                completion.retain(book, drift, {})
+        completion.retain(book, policy, {})
+
+    def test_recovery_never_assumes_contention_and_prefers_the_exact_probe(self):
+        import admission
+        key = "f" * 64
+        for stages, cue in ((["queue/delivery"], "clean"), (["queue/worker"], "limits"),
+                            (["composition", "adapter/lint"], "adapter/lint")):
+            last = dict(status="failed", candidate=key, stages=[
+                dict(stage=name, status="failed") for name in stages])
+            with patch("timing.history", return_value=[last]):
+                hint = admission.recovery(self.case.root, {"candidate": key}, {}, "IMPLEMENTING", "qualify")
+                self.assertIn(cue, hint)
+                self.assertNotIn("observe the active owner", hint)
+                self.assertIsNone(admission.recovery(self.case.root, {"candidate": "0"*64},
+                                                     {}, "IMPLEMENTING", "qualify"))
+
     def test_estimates_are_bound_to_the_actual_adapter(self):
         limits = dict(ram_mib_per_worker=128, disk_mib_per_worker=52)
         cfg = {"resources": {"estimates": {"a": limits, "b": limits}, "wait_seconds": 0}}

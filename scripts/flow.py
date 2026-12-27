@@ -585,6 +585,9 @@ def command(root, a):
         if cmd == "e1":
             if "mode" in b:
                 need(MODES.index(t["mode"]) >= MODES.index(b["mode"]), "Do not lower mode")
+            if "completion" in cfg or "completion" in b:
+                import completion
+                completion.retain(b, cfg, files)
             if b.get("E1") == e:
                 if "relay" in t:
                     import relay
@@ -730,7 +733,10 @@ def status(root, t, b, files, cfg, a):
                     ):
                         step = "resolve"
                     if t["two_pass"] and not b.get("behavior"):
-                        step = "test then checkpoint"
+                        if set(p["missing"]) == {"TWO_PASS checkpoint and presentation change"}:
+                            step = "test then checkpoint"
+                        elif set(p["missing"]) == {"TWO_PASS checkpoint and presentation change", "documentation review"}:
+                            step = "plan and finish --docs"
                 else:
                     from admission import progress, recovery
                     state, step = progress(root, p, cfg)

@@ -94,6 +94,8 @@ def run(root, p, cfg, trust, qualify, *, selected=None, reason="auto", source=No
 
     need(trust == p["candidate"], "Review the checkout and adapters first. Supply --trust with the full candidate")
     need(not qualify or selected is None, "Qualification cannot be filtered")
+    if selected is None:
+        need("documentation review" not in p["missing"], "Confirm mapped documents before full tests")
     from delivery import admission
     protected = precheck.roles(p, cfg)
     stamp = None

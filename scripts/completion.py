@@ -36,6 +36,20 @@ def validate(cfg, files):
                  "Check the mapped sources and documents")
 
 
+def retain(book, cfg, files):
+    """Do not let refreshed facts silently remove a promised document or target."""
+    if "completion" in cfg:
+        validate(cfg, files)
+    prior = book.get("completion", {})
+    policy = cfg.get("completion", {})
+    for src, docs in prior.get("documents", {}).items():
+        need(set(docs) <= set(policy.get("documents", {}).get(src, ())), "Retain mapped documentation")
+    if "github" in prior:
+        need(prior["github"] == policy.get("github") and prior["branch"] == cfg.get("delivery"),
+             "Retain the approved repository and branch")
+    book["completion"] = dict(policy, branch=cfg.get("delivery"))
+
+
 def documentation(root, plan, files, cfg, baseline):
     links = cfg.get("completion", {}).get("documents", {})
     touched = {d for src, docs in links.items() if baseline.get(src) != files[src] for d in docs}
