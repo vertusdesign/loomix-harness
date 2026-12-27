@@ -1,5 +1,7 @@
 # Verify a small change at the level of individual tests
 
+See [request time and verification](efficiency.md) for combined routing, same-context reuse, dependency calibration, control failures and queue metrics.
+
 Suppose a single foreground color changes in a file that also calculates column widths. A test for the new foreground must run. A test for an unrelated title formatter in the same file can keep its previous result if its inputs and environment are unchanged. The render check always runs.
 
 Use this extension when an established suite is too coarse. It works with [admission](admission.md), [early feedback](preflight.md), [native evidence](acceptance.md) and [worker limits](resources.md). The framework itself requires no new dependency.

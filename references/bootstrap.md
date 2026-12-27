@@ -1,5 +1,7 @@
 # Connect a project
 
+During adaptation, follow [the calibration procedure](efficiency.md) for trusted, expensive offline suites. Generate a draft when the inventory is known. Review before enabling it. Record a blocker and keep full checks when it is unsafe to observe a runner.
+
 During adaptation, inventory the slow native suites, prerequisites, desktop checks and shared integration branch. Apply the [admission upgrade checklist](admission.md) and [worker limits](resources.md). Keep the cold path until a project-specific dependency map is proven. On upgrade explain the early review step and preserve local obligations.
 
 When starting or attaching, offer defaults or a short guided setup once. Use `loomix setup` to see the host. Continue with safe defaults unless the user opts into `loomix setup --guided`. Ask only for gaps and present related choices together. Preserve prior decisions on upgrades. The [model policy](models.md) is a separate opt-in for this user and repository.

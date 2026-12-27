@@ -194,7 +194,7 @@ def previous(root, run):
     return {}
 
 
-def isolated_check(root, check, inputs, files, stage, selection=None):
+def isolated_check(root, check, inputs, files, stage, selection=None, observe=None):
     import shutil
     import tempfile
     import time
@@ -219,7 +219,20 @@ def isolated_check(root, check, inputs, files, stage, selection=None):
             packet = {"id": name}
             if selection:
                 packet["cases"] = selection[1]
+            if observe:
+                packet["observe"] = {k: t for k, t in observe[0].items() if t["file"] in inputs}
             result = invoke(check, folder, packet, isolated=True)
+            if (observe or selection) and type(result) is dict and "failed_cases" in result:
+                from calibration import FailedCases
+                raise FailedCases(result["failed_cases"])
+            if observe:
+                import precision
+                seen = result.pop("observed")
+                need(type(seen) is dict and seen and len(seen) <= 20000
+                     and all(precision.ID.fullmatch(k) for k in seen), "Invalid observed inventory")
+                observe[1].update(seen)
+                if not selection:
+                    selection = (seen, sorted(seen))
             if selection:
                 import precision
                 result = precision.check_results(*selection, result)
@@ -278,8 +291,11 @@ class Diagnostics:
                     continue
             jobs.append((name, {}))
         from admission import slots
+        import resources
         while jobs:
-            with slots(self.root, self.plan, self.config, [name for name, _ in jobs]) as grant:
+            names = resources.order(self.config, [name for name, _ in jobs])
+            jobs = [(name, {}) for name in names]
+            with slots(self.root, self.plan, self.config, names, self.attempt) as grant:
                 self.execute(jobs[:grant["workers"]], early, checks)
                 del jobs[:grant["workers"]]
 

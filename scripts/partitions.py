@@ -9,6 +9,7 @@ import re
 import sys
 
 import admission
+import calibration
 from delivery import BUDGETS
 import flow
 import lanes
@@ -62,6 +63,7 @@ def validate(cfg, files):
     checks = {c["id"]: c for c in cfg["checks"]}
     blocked = set(early.get("always", [])) | set(cfg.get("resources", {}).get("gui", []))
     blocked.add(cfg.get("reports", {}).get("check"))
+    blocked.update(cfg.get("resources", {}).get("browser", []))
     discovered = set()
     builtin = False
     for name, unit in units.items():
@@ -142,6 +144,8 @@ def publish(root, p, cfg, obj):
     body = load(root, LOCAL)
     if body.get("run") != obj["record"]["run"] or body.get("proofs") != obj["record"]["execution"]["proofs"]:
         return  # Damaged or discarded optimization state cannot be propagated.
+    if "precision" in cfg["admission"]:
+        calibration.verify(root, cfg, obj["record"]["execution"], publish=True)
     body["seal"] = obj["seal"]
     save(root, LOCAL, body)
     if "delivery" in cfg:
@@ -174,13 +178,14 @@ def shape(root, path, tier):
 
 
 class Plan:
-    def __init__(self, root, p, cfg, files, stamp, reason="auto", *, diagnostic=False):
+    def __init__(self, root, p, cfg, files, stamp, reason="auto", *, diagnostic=False, forecast=False):
         self.detail = cfg.get("admission", {}).get("precision")
         self.suites = self.detail["suites"] if self.detail else {}
         self.selected = {n: sorted(cases) for n, cases in self.suites.items()}
         self.retained = {n: {} for n in self.suites}
         self.fields, self.edits, self.boundaries = {}, set(), set()
         self.diagnostic = diagnostic
+        self.shadow = {}
         self.root, self.p, self.cfg, self.files = root, p, cfg, files
         spec = cfg.get("admission", {})
         self.areas, self.units = spec.get("areas", {}), spec.get("units", {})
@@ -233,13 +238,20 @@ class Plan:
                          checkout=ws.checkout(root), contract=sorted(contract),
                          files=self.scope, shapes=self.shapes, proofs=self.proofs)
         if self.detail:
-            self.body.update(fields=self.fields, cycle={"at": int(time.time()), "count": 0})
+            self.control = calibration.state(root, cfg)
+            self.body.update(control_epoch=self.control["epoch"], fields=self.fields, cycle={"at": int(time.time()), "count": 0})
         exact = old.get("candidate") == p["candidate"] and old.get("freeze") == digest(stamp)
         from escalation import assess
         risk = assess(task=task, changed=changed)["risk"]
         affected = {key for path in changed for key in owners.get(path, [])}
         tiers = [self.areas[k]["tier"] for k in affected]
         self.reason = "fresh"
+        if self.detail and self.control["pending"]:
+            self.reason = "control-pending"
+            return
+        if self.detail and old and old.get("control_epoch") != self.control["epoch"]:
+            self.reason = "control-changed"
+            return
         if p["level"] == "release" or task.get("two_pass") or reason == "regression":
             self.reason = "mandatory-full"
             return
@@ -255,7 +267,7 @@ class Plan:
             if self.boundaries:
                 self.reason = "declared-boundary"
                 return
-            if precision.due(old.get("cycle"), self.detail):
+            if not forecast and precision.due(old.get("cycle"), self.detail):
                 self.reason = "periodic-regression"
                 return
             if changed & self.fields.keys():
@@ -344,7 +356,7 @@ class Plan:
             change_types = set(kinds.values()) | self.boundaries
             if self.reason == "unproven-presentation":
                 change_types.add("unknown-behavior")
-            extra = dict(targets=kinds, change_types=sorted(change_types), cases=self.selected,
+            extra = dict(control_epoch=self.control["epoch"], targets=kinds, change_types=sorted(change_types), cases=self.selected,
                          kept={n: len(rows) for n, rows in self.retained.items()},
                          costs=costs, estimated_heavy_seconds=sum(v["seconds"] for v in costs.values()))
         return dict(**extra, prerequisites=sorted((early - final) | probes), candidate=self.p["candidate"], tier=self.tier, reason=self.reason,
@@ -367,20 +379,38 @@ class Plan:
                 record["checks"][name] = dict(passed=self.proofs[name]["passed"], failed=0, skipped=0)
             else:
                 jobs.append(name)
+        import resources
         while jobs:
-            with admission.slots(self.root, self.p, self.cfg, jobs) as grant:
+            jobs = resources.order(self.cfg, jobs)
+            with admission.slots(self.root, self.p, self.cfg, jobs, attempt) as grant:
                 group = jobs[:grant["workers"]]
                 del jobs[:len(group)]
                 if self.diagnostic:
                     self.revoke(group)
                 stages = {n: {} for n in group}
+                watches = {n: (self.detail["targets"], {}) for n in group if n in self.suites
+                           and self.detail.get("monitor")}
                 with ThreadPoolExecutor(max_workers=len(group)) as pool:
                     pending = {n: pool.submit(isolated_check, self.root, checks[n],
                                self.inputs[n], self.files, stages[n],
-                               *([(self.suites[n], self.selected[n])] if n in self.suites else []))
+                               (self.suites[n], self.selected[n]) if n in self.suites else None,
+                               watches.get(n))
                                for n in group}
+                for n in group:
+                    if n in self.suites:
+                        stages[n]["selection"] = digest(self.selected[n])
                 attempt.row["stages"].extend(stages.values())
                 attempt.flush()
+                for n, job in pending.items():
+                    error = job.exception()
+                    if isinstance(error, calibration.FailedCases) and self.shadow.get(n, set()) & error.failed:
+                        calibration.fence(self.root, self.cfg, miss=True)
+                        raise ValueError("Cold check caught a retained test. Repair the dependency map")
+                for n, (_, trace) in watches.items():
+                    if not pending[n].exception():
+                        if calibration.diverges(self.suites[n], self.selected[n], trace):
+                            calibration.fence(self.root, self.cfg, miss=True)
+                            raise ValueError("Observed new dependencies. Inspect calibrate observe")
                 for n, job in pending.items():
                     if not job.exception():
                         result = record["checks"][n] = job.result()
@@ -435,6 +465,7 @@ def verify(root, p, cfg, record):
     plan = Plan(root, p, cfg, files, {})
     need(all(plan.keys[n] == proof["key"] for n, proof in proofs.items()), "Unit environment drift")
     if plan.detail:
+        calibration.verify(root, cfg, data)
         views = plan.detail["views"]
         need(set(data["renders"]) == set(views), "Missing visual checks")
         for guard, ids in views.items():

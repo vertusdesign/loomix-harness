@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-OzkwkruCZ8fgyNOucWzgtMZDxTJCdl82LK4z7Z9Jk9I='; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Loomix Harness 4.6 · User guide</title>
+  <title>Loomix Harness 4.7 · User guide</title>
   <style>
 :root {
   color-scheme: light;
@@ -236,7 +236,7 @@ footer { border-top: 1px solid var(--ink); color: var(--muted); }
     <svg aria-hidden="true" focusable="false" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4.5">
       <path d="M7 4v18a11 11 0 0 0 11 11h18M16 4v15a5 5 0 0 0 5 5h15M25 4v9a2 2 0 0 0 2 2h9"/>
     </svg>
-    User guide <span class="version">4.6</span>
+    User guide <span class="version">4.7</span>
   </div>
   <nav class="shortcuts" aria-label="Shortcuts">
     <a href="#examples">Examples</a>
@@ -417,7 +417,9 @@ footer { border-top: 1px solid var(--ink); color: var(--muted); }
           <p>For FAST and FULL, get two independent plans and a separate feasibility review before edits. Start with the affected behavior. Check the test environment before expensive runs. If a check times out, diagnose that group first.</p>
           <p><strong>“I only changed the title color. What needs to run again?”</strong> Check the contrast, render every affected view and compare the pixels with an independent reference. Run the tests that read that color. A title-formatting test in the same file can keep its earlier result when a reviewed map shows that it is independent.</p>
           <p>A test that launches a worker with unknown inputs runs again. An uncertain change to the code calls for broader checks. Your project can set a full regression interval by time and number of runs. Releases still get a full check.</p>
-          <p>The new selection rules are optional. The included example runs with <code>python -I -B tests/benchmark46.py</code> from the extracted kit. It shows how to compare a focused run with a full control in an isolated sample.</p>
+          <p>For a quick update, ask which checks are fresh, which results can be reused and how much time went into waiting. Loomix 4.7 can summarize long lists and skip repeated guidance in the same conversation. The full evidence stays local.</p>
+          <p>A project can reserve the browser, storage and desktop separately. Short checks get a head start when a worker becomes available. An interrupted full control must finish before results can be reused. A missed defect requires a corrected map and another full check.</p>
+          <p>The selection rules are optional. The included example runs with <code>python -I -B tests/benchmark46.py</code> from the extracted kit. It shows how to compare a focused run with a full control in an isolated sample.</p>
           <p>Use <code>loomix admit plan</code> to see which checks will run and <code>loomix admit status</code> to see who still needs to review the work. Resolve objections before starting a long run. Sessions share available capacity and take turns using the desktop for marked checks.</p>
           <p>Two features can compete for the same branch even if their files never overlap. Check the integration queue, combine reviewed work where appropriate and freeze one version. Qualify the combined result and check the destination again before transfer.</p>
           <p>Independent product and technical reviewers inspect that same run. MICRO requires a product review. Resolve findings, repeat qualification and obtain fresh reviews after fixes. Seal and verify the reviewed version. Keep stricter project rules in force. Once the result is verified, put cosmetic ideas on a follow-up list and finish.</p>
@@ -521,7 +523,7 @@ loomix models choose --role technical --skill architecture</code></pre>
   </div>
 </main>
 <footer class="frame">
-  <span>Loomix Harness 4.6 &nbsp;·&nbsp; Offline user guide</span>
+  <span>Loomix Harness 4.7 &nbsp;·&nbsp; Offline user guide</span>
   <a href="#top">Back to the top <span aria-hidden="true">&nbsp;↑</span></a>
 </footer>
 </body>

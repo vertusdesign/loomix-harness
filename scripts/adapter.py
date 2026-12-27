@@ -19,6 +19,12 @@ class _Result(unittest.TestResult):
         super().__init__()
         self.passed = 0
         self.covered = set()
+        self.failed_parents = set()
+
+    def addSubTest(self, test, subtest, err):
+        if err is not None:
+            self.failed_parents.add(test.id())
+        super().addSubTest(test, subtest, err)
 
     def addSuccess(self, test):
         super().addSuccess(test)
@@ -95,8 +101,15 @@ def selected_tests(packet):
     """Discover the full isolated inventory. Execute exactly the requested unittest methods."""
     import contextlib
 
-    selected = packet["cases"]
-    if not selected or selected != sorted(set(selected)):
+    selected = packet.get("cases")
+    tracing = "observe" in packet
+    if tracing:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "_loomix_observer", Path(__file__).resolve().with_name("observation.py"))
+        observation = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(observation)
+    if not (tracing and selected is None) and (not selected or selected != sorted(set(selected))):
         raise ValueError("Expected ordered unique tests")
     sys.path.insert(0, str(Path.cwd()))
     with open(os.devnull, "w", encoding="utf8") as sink, contextlib.redirect_stdout(sink):
@@ -113,15 +126,27 @@ def selected_tests(packet):
         if required != declarations.keys() or suite.countTestCases() != len(found):
             raise ValueError("Incomplete discovery")
         # Preserve the runner's discovery order and class/module fixtures.
+        if selected is None:
+            selected = sorted(found)
         wanted = set(selected)
         chosen = unittest.TestSuite(t for key, t in found.items() if key in wanted)
         result = _Result()
-        chosen.run(result)
+        if tracing:
+            with observation.observe(packet["observe"], result) as tracker:
+                chosen.run(result)
+        else:
+            chosen.run(result)
+        if result.errors or result.failures:
+            failed = {test.id() for test, _ in result.errors + result.failures}
+            return dict(failed_cases=sorted((failed | result.failed_parents) & wanted))
         if (not result.wasSuccessful() or result.expectedFailures or result.skipped or result.shouldStop
                 or result.passed != len(selected) or result.testsRun != result.passed
                 or {declarations[entry] for entry in result.covered} != wanted):
             raise ValueError("Incomplete selected tests")
-    return dict(inventory=sorted(found), results=[dict(id=k, status="pass") for k in selected])
+    response = dict(inventory=sorted(found), results=[dict(id=k, status="pass") for k in selected])
+    if tracing:
+        response["observed"] = tracker.summary(selected)
+    return response
 
 
 def _discover(start, pattern, destination):

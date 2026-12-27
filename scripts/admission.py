@@ -15,6 +15,7 @@ DONE = ("qualified", "reviewing", "reviewed", "sealed")
 def register(sub):
     parser = sub.add_parser("admit", allow_abbrev=False, help="Review scope and freeze before qualification")
     parser.add_argument("action", choices=("status", "plan", "ready", "review", "defer", "reopen"))
+    parser.add_argument("--brief", action="store_true", help="Summarize case counts in a preview")
     parser.add_argument("--level", choices=ws.LEVELS)
     parser.add_argument("--decision", choices=("approve", "changes"), default="approve")
     parser.add_argument("--role", choices=("product", "technical"))
@@ -154,10 +155,11 @@ def review(root, p, cfg, a):
     return dict(status=old["status"], candidate=a.candidate, pending=pending, admission=False)
 
 
-def slots(root, p, cfg, names):
+def slots(root, p, cfg, names, attempt=None):
     import resources
     if roles(p, cfg) or "resources" in cfg:
-        return resources.slots(root, cfg, names)
+        manager = resources.slots(root, cfg, names)
+        return attempt.waiting("worker", manager) if attempt else manager
     return nullcontext(dict(workers=len(names), wait_seconds=0))
 
 
@@ -187,7 +189,7 @@ def readiness(root, p, cfg, attempt=None):
     probes = list(dict.fromkeys([*spec.get("probes", []),
                                 *(n for n in cfg.get("preflight", {}).get("always", []) if n in adapters)]))
     for name in probes:
-        with slots(root, p, cfg, [name]), (attempt.stage("adapter/" + name) if attempt else nullcontext()):
+        with slots(root, p, cfg, [name], attempt), (attempt.stage("adapter/" + name) if attempt else nullcontext()):
             gate.counts(gate.invoke(adapters[name], root, {"id": name}), name)
     return dict(status="ready", capacity=capacity, probes=probes, admission=False)
 

@@ -14,7 +14,7 @@ import lanes
 
 LIMIT = 4
 DEFAULT = dict(max_workers=LIMIT, ram_mib_per_worker=1024, disk_mib_per_worker=512,
-               gui=[], wait_seconds=30)
+               gui=[], browser=[], io=[], short=[], wait_seconds=30)
 BOUNDS = dict(max_workers=(1, LIMIT), ram_mib_per_worker=(1, 2**30),
               disk_mib_per_worker=(1, 2**30), wait_seconds=(0, 60))
 MIB = 1024**2
@@ -27,6 +27,10 @@ def validate(cfg, ids):
         if key in spec:
             lanes.require(type(spec[key]) is int and low <= spec[key] <= high,
                           "Invalid resource limit for " + key)
+    for key in ("browser", "io", "short"):
+        names = spec.get(key, [])
+        lanes.require(type(names) is list and all(type(n) is str and n in ids for n in names)
+                      and len(set(names)) == len(names), "Use distinct adapter IDs for " + key)
     gui = spec.get("gui", [])
     lanes.require(type(gui) is list and all(type(n) is str and re.fullmatch("[a-z0-9_-]{1,64}", n)
                   and n in ids for n in gui) and len(set(gui)) == len(gui),
@@ -202,27 +206,103 @@ def _allocate(stack, folder, root, cfg, wanted, gui):
         return count
 
 
+# Fixed-size OS leases for waiters. Unlocked records are stale even after a crash.
+WAITERS = 24
+AGE_SECONDS = 3
+GATES = ("gui", "browser", "io")
+
+
+def _ticket(folder, stack, start, short, mask):
+    for index in range(WAITERS):
+        name = "waiting-" + str(index)
+        if _claim(stack, folder, name):
+            path = folder / (name + ".request")
+            lanes.plain(path)
+            path.write_bytes(struct.pack(">dBB", start, short, mask))
+            return index
+    raise ValueError("Worker queue full. Retry after a release")
+
+
+def _priority(start, short, index):
+    # Bounded head start. A short job arriving more than AGE_SECONDS later cannot overtake.
+    return (start - AGE_SECONDS * short, start, index)
+
+
+def _blocked(folder, mask):
+    with ExitStack() as probes:
+        return any(mask & (1 << i) and not _claim(probes, folder, key)
+                   for i, key in enumerate(GATES))
+
+
+def _ahead(folder, index, priority):
+    for pos in range(WAITERS):
+        name = "waiting-" + str(pos)
+        if pos == index or not lanes.plain(folder / (name + ".lock")):
+            continue
+        with ExitStack() as probe:
+            if _claim(probe, folder, name):
+                continue
+        path = folder / (name + ".request")
+        lanes.require(lanes.plain(path), "Missing live request")
+        with path.open("rb") as stream:
+            data = stream.read(11)
+        lanes.require(len(data) == 10, "Invalid worker request")
+        start, short, mask = struct.unpack(">dBB", data)
+        lanes.require(float("-inf") < start < float("inf") and short <= 1 and mask < 8,
+                      "Invalid worker request")
+        if _priority(start, short, pos) < priority and not _blocked(folder, mask):
+            return True
+    return False
+
+
+def _shape(spec, name):
+    mask = sum(1 << i for i, k in enumerate(GATES) if name in spec.get(k, []))
+    return mask, name in spec.get("short", [])
+
+
+def order(cfg, names):
+    """Only independent isolated units may change order. Prefer ready, short work."""
+    spec = cfg.get("resources", {})
+    if len(names) < 2 or not any(spec.get(k) for k in (*GATES, "short")):
+        return names
+    folder = Path.home().resolve() / ".loomix-runners-v1"
+    def rank(name):
+        mask, short = _shape(spec, name)
+        return (bool(mask and _blocked(folder, mask)), not short)
+    return sorted(names, key=rank)
+
+
 @contextmanager
 def slots(root, cfg, names):
-    """Lease a consecutive prefix. The caller joins it before requesting more."""
+    """Lease a compatible prefix without holding resources while queued."""
     lanes.require(names, "Empty adapter batch")
     spec = cfg.get("resources", {})
-    focus = set(spec.get("gui", []))
-    gui = names[0] in focus
-    wanted = 1 if gui else next((i for i, n in enumerate(names) if n in focus), len(names))
+    mask, short = _shape(spec, names[0])
+    wanted = 1 if mask else next((i for i, n in enumerate(names)
+                                 if _shape(spec, n) != (mask, short)), len(names))
     folder = Path.home().resolve() / ".loomix-runners-v1"
     start = time.monotonic()
     wait = spec.get("wait_seconds", DEFAULT["wait_seconds"])
     deadline = start + wait
     busy = "Worker capacity busy. Resume after the active run"
-    while True:
-        with ExitStack() as held:
-            with lanes.lock(folder, "allocator", max(0, deadline - time.monotonic())):
-                lanes.require(not wait or time.monotonic() < deadline, busy)
-                count = _allocate(held, folder, root, cfg, wanted, gui)
-            if count:
-                yield dict(workers=count, wait_seconds=round(time.monotonic() - start, 3))
-                return
-        remaining = deadline - time.monotonic()
-        lanes.require(remaining > 0, busy)
-        time.sleep(min(0.1, remaining))
+    with ExitStack() as ticket:
+        index = None
+        while True:
+            with ExitStack() as held:
+                with lanes.lock(folder, "allocator", max(0, deadline - time.monotonic())):
+                    lanes.require(not wait or time.monotonic() < deadline, busy)
+                    if index is None:
+                        index = _ticket(folder, ticket, start, short, mask)
+                    count = 0
+                    if not _ahead(folder, index, _priority(start, short, index)):
+                        if all(not mask & (1 << i) or _claim(held, folder, key)
+                               for i, key in enumerate(GATES)):
+                            count = _allocate(held, folder, root, cfg, wanted, False)
+                    if count:
+                        ticket.close()
+                if count:
+                    yield dict(workers=count, wait_seconds=round(time.monotonic() - start, 3))
+                    return
+            remaining = deadline - time.monotonic()
+            lanes.require(remaining > 0, busy)
+            time.sleep(min(0.05 if short else 0.1, remaining))

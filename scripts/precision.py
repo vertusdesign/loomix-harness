@@ -20,7 +20,8 @@ def validate(cfg, inputs):
     policy = spec["precision"]
     need(
         type(policy) is dict
-        and set(policy) - {"boundaries"}
+        and type(policy.get("monitor", False)) is bool
+        and set(policy) - {"boundaries", "monitor"}
         == {"targets", "suites", "costs", "views", "full_after", "max_hours"}
         and all(type(policy[k]) is int and 1 <= policy[k] <= 10000 for k in ("full_after", "max_hours")),
         "Set both periodic regression limits",
@@ -114,6 +115,10 @@ def validate(cfg, inputs):
             and 12 <= len(row["why"].strip()) <= 320,
             "Give each expensive check a time estimate and specific reason",
         )
+    if policy.get("monitor"):
+        for suite in suites:
+            need(checks[suite]["argv"] == ["{python}", "-I", "-B", "-S", "{loom}/scripts/adapter.py", "cases"],
+                 "Automatic observation requires a supported unittest suite")
     covered = set()
     anchors = {(t["file"], t["function"], t["binding"], t["source"]) for t in targets.values()}
     need(len(anchors) == len(targets), "A literal may have only one owner")

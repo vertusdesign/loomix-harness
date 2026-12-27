@@ -3,10 +3,11 @@
 import json
 import re
 import time
-from contextlib import contextmanager
+import sys
+from contextlib import contextmanager, ExitStack
 from datetime import datetime, timezone
 
-from workspace import CACHE, digest, read, safe, replace
+from workspace import CACHE, VERSION, digest, read, safe, replace
 
 LOG = CACHE + "timings.json"
 REASONS = ("auto", "first", "fix", "review", "integration", "environment", "retry", "scope", "regression")
@@ -30,6 +31,10 @@ def valid(row):
     when = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}\+00:00"
 
     def interval(item, fields):
+        if type(item) is dict and "stage" in fields and "selection" in item:
+            if not re.fullmatch("[a-f0-9]{64}", item["selection"]):
+                return False
+            fields = fields | {"selection"}
         return (type(item) is dict and set(item) in (fields, fields | {"ms", "end"})
                 and re.fullmatch(when, item["start"], re.ASCII)
                 and ("ms" not in item or (type(item["ms"]) is int and item["ms"] >= 0
@@ -45,7 +50,7 @@ def valid(row):
             and type(row["stages"]) is list
             and all(interval(s, {"stage", "start", "status"})
                     and s["status"] in {"failed", "passed"}
-                    and re.fullmatch("composition|recheck|adapter/[a-z0-9_-]{1,64}", s["stage"])
+                    and re.fullmatch("composition|recheck|queue/(?:worker|delivery)|adapter/[a-z0-9_-]{1,64}", s["stage"])
                     for s in row["stages"]))
 
 
@@ -67,7 +72,7 @@ class Attempt:
     def __init__(self, root, p, cfg, action, reason, run):
         self.root, self.rows = root, history(root)
         old = self.rows[-1] if self.rows else {}
-        facts = {"candidate": p["candidate"], "policy": digest([cfg, p["level"]]),
+        facts = {"candidate": p["candidate"], "policy": digest([VERSION, sys.version, sys.platform, sys.executable, cfg, p["level"]]),
                  "scope": digest(p.get("task", {}))}
         changes = [key for key in facts if old and old.get(key) != facts[key]]
         if reason == "auto":
@@ -101,6 +106,14 @@ class Attempt:
         finally:
             row.update(end=utc(), ms=round((time.monotonic() - start) * 1000))
             self.flush()
+
+    @contextmanager
+    def waiting(self, kind, manager):
+        """Record acquisition once per batch, including timeouts. Do not time the body."""
+        with ExitStack() as stack:
+            with self.stage("queue/" + kind):
+                grant = stack.enter_context(manager)
+            yield grant
 
     def finish(self, status):
         self.row.update(end=utc(), ms=round((time.monotonic() - self.timer) * 1000), status=status)

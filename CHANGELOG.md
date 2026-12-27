@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.7.0 · From request to verified result
+
+- Combine an up-to-date plan with routing. Reuse matching guides across related requests and compact large case and proof lists for display.
+- Schedule small isolated jobs ahead of longer work within a bounded window. Reserve separate browser, storage and desktop lanes. Report acquisition time, including failed attempts.
+- Bootstrap conservative Python maps, check observed reads and child activity and inspect expensive groups. A missed regression blocks the old map across the delivery branch. A failed control cannot resume from partial coverage.
+- Keep older policies valid. Review [calibration and measurement](references/efficiency.md) before enabling new monitors or adapting an existing native runner.
+
 ## 4.6.0 · Test the affected cases
 
 - Select individual cases in a reviewed isolated unit by Python binding, default parameter or flat JSON token. Carry original proof identities across safe edits. Keep uncertain workers in scope.

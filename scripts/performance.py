@@ -94,7 +94,11 @@ def validate(row, running=False):
          and all(row[k] is None or number(row[k]) for k in METERS)
          and type(row["attempts"]) is list and len(row["attempts"]) <= 50, INVALID)
     for item in row["attempts"]:
-        shape(item, ("action", "reason", "status", "ms", "adapter_ms"))
+        if "queue_ms" in item:
+            shape(item, ("action", "reason", "status", "ms", "adapter_ms", "queue_ms"))
+            need(number(item["queue_ms"]) and item["queue_ms"] <= item["ms"], INVALID)
+        else:
+            shape(item, ("action", "reason", "status", "ms", "adapter_ms"))
         action = item["action"]
         need(type(action) is str and action in PASS
              and item["reason"] in (*timing.REASONS, "changed", "next-stage")
@@ -194,8 +198,12 @@ def attempts(root, cursor):
         # Rounded stage intervals can add up to slightly more than their rounded parent.
         if adapters > ms + len(stages):
             intact = False
-        result.append(dict(action=row["action"], reason=row["reason"], status=row["status"],
-                           ms=ms, adapter_ms=min(ms, adapters)))
+        item = dict(action=row["action"], reason=row["reason"], status=row["status"],
+                    ms=ms, adapter_ms=min(ms, adapters))
+        waits = [s for s in stages if s["stage"].startswith("queue/")]
+        if waits:
+            item["queue_ms"] = min(ms, sum(s.get("ms", 0) for s in waits))
+        result.append(item)
     return result, intact, ids[-1] if ids else None
 
 
@@ -301,6 +309,9 @@ def measures(row):
     counts = Counter(r["action"] for r in runs)
     return dict(
         wall_ms=wall, active_ms=wall - wait, wait_ms=wait,
+        verified_result_ms=wall if row["verified"] and row["outcome"] == "passed" else None,
+        worker_and_delivery_ms=(sum(r["queue_ms"] for r in runs)
+                                if runs and all("queue_ms" in r for r in runs) else None),
         check_ms=sum(r["ms"] for r in runs), adapter_ms=sum(r["adapter_ms"] for r in runs),
         preflight_runs=counts["preflight"], full_runs=counts["test"] + counts["qualify"],
         full_repeats=sum(max(0, counts[k] - 1) for k in ("test", "qualify")),

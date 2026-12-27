@@ -1,4 +1,4 @@
-# Loomix Harness 4.6
+# Loomix Harness 4.7
 
 **Keep everyday work simple. Bring in a second opinion when the decision warrants it.**
 
@@ -8,7 +8,17 @@ Loomix Harness, formerly Loom Lite, gives coding agents a repeatable way to unde
 
 **First visit?** Open [GUIDE.html](GUIDE.html) from the download in any modern browser. It works offline. Then tell your agent “Connect Loomix to this project, keep our current checks and show me what is missing.” Choose defaults to keep working or guided setup to decide how much the agent may do.
 
-## What changed in 4.6?
+## What changed in 4.7?
+
+**How long did a request take to reach a verified result?** Measure the whole task, see time waiting for shared workers and find checks worth splitting. The same review, evidence and release rules apply.
+
+- **Read less repeated text.** Start with `route change --read --with-plan --reuse new` in a bound project. Pass the returned key to the next route in the same context. Read fresh guidance after a handoff. Use `admit plan --brief` for counts and the full plan for exact cases.
+- **Keep useful work moving.** Short requests get a bounded head start. Independent background checks can run while another worker uses a reserved browser, disk or desktop lane.
+- **Check the test map.** Generate a conservative draft from a trusted isolated Python suite. Review every dependency. Enable monitoring to catch a new consumer. A missed case invalidates the map. Repair and recheck it before relying on focused results again.
+
+[Set up and measure the workflow](references/efficiency.md) · [Share resources](references/resources.md) · [Upgrade an adapted project](#upgrade-an-adapted-project)
+
+## Case selection from 4.6
 
 **A new text color can be a small change.** A project can now tell Loomix exactly which test methods depend on a function's foreground color, a default size or a design token. A test that starts an unknown worker stays in the selection. Neighbors in the same test file can keep valid results.
 
@@ -18,7 +28,7 @@ Loomix Harness, formerly Loom Lite, gives coding agents a repeatable way to unde
 
 [Set up case selection](references/precision.md) · [Read the example policy](tutorial/precision/policy.json) · Run `python -I -B tests/benchmark46.py` from the full ZIP.
 
-**Upgrading from the last public release, 4.2?** This distribution also includes the engineering reviews from 4.3, early diagnostics and queue controls from 4.4, and the review freeze, worker limits and combined delivery from 4.5. Follow the [upgrade procedure](#upgrade-an-adapted-project). Preserve the project's existing checks. Precision is opt-in and requires a reviewed map and a comparison against the complete suite.
+**Upgrading from 4.2?** This distribution also includes the engineering reviews from 4.3, early diagnostics and queue controls from 4.4, and the review freeze, worker limits and combined delivery from 4.5. Follow the [upgrade procedure](#upgrade-an-adapted-project). Preserve the project's existing checks. Precision is opt-in and requires a reviewed map and a comparison against the complete suite.
 
 In a [measured report-rendering example](references/precision.md#what-a-measurement-means), a color edit went from 182 tests in one batch to 22 consumer tests plus 14 image comparisons. The median for that batch fell from 55.61 to 13.54 seconds. End-to-end time also depends on the project's other checks.
 

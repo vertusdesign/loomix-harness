@@ -54,6 +54,7 @@
       }
     },
     "precision": {
+      "monitor": true,
       "targets": {
         "ink": {
           "file": "card.py",

@@ -1,5 +1,7 @@
 # Measure whole tasks
 
+See [request time and verification](efficiency.md) for combined routing, same-context reuse, dependency calibration, control failures and queue metrics.
+
 Use `loomix performance report` in an initialized, isolated project. The report separates total elapsed time, recorded waits, work phases, checks, retries and outcomes. All commands run locally. No measurement grants permission, passes a gate, launches a provider or changes the required [acceptance process](acceptance.md).
 
 ## Record a task

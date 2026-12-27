@@ -43,6 +43,7 @@ MODULES = {
     "impact": "impact",
     "coordinate": "coordination",
     "admit": "admission",
+    "calibrate": "calibration",
     "delivery": "delivery",
     "parallel": "parallel",
     "setup": "harness",
@@ -252,7 +253,7 @@ def _parser(selected):
         if selected is not None and cmd != selected:
             continue
         c = sub.add_parser(cmd)
-        if cmd in ("status", "plan"):
+        if cmd in ("status", "plan", "qualify", "test", "verify"):
             c.add_argument("--brief", action="store_true", help="Show the compact result")
         if cmd == "design":
             c.add_argument("--record", action="store_true")
@@ -301,6 +302,23 @@ def _parser(selected):
     return parser
 
 
+def concise(result):
+    """Project the completed result for display only. Gates always see full records."""
+    result = dict(result)
+    if "execution" in result:
+        result["execution"] = concise(result["execution"])
+    for field in ("cases", "proofs", "renders"):
+        if field in result:
+            items = result.pop(field)
+            if field == "cases":
+                result["case_counts"] = {name: len(v) for name, v in items.items()}
+            elif field == "renders":
+                result["view_counts"] = {name: len(v) for name, v in items.items()}
+            else:
+                result["proof_count"] = len(items)
+    return result
+
+
 def main():
     a = _parser(_selection(sys.argv[1:])).parse_args()
     try:
@@ -339,6 +357,7 @@ def main():
 
                         observe(resolved, a.command, a, result)
         if (a.command in ("plan", "status") or
+                (a.command == "route" and getattr(a, "with_plan", False)) or
                 (a.command == "route" and set(getattr(a, "intent", ())) &
                  {"change", "feature", "debug", "ui", "team", "release", "resume", "switch", "onboard"})):
             from parallel import annotate
@@ -347,6 +366,8 @@ def main():
         if result is False:
             return 1
         if result is not None:
+            if getattr(a, "brief", False) and a.command in ("admit", "qualify", "test", "verify"):
+                result = concise(result)
             if a.command == "route" or getattr(a, "brief", False):
                 print(json.dumps(result, separators=(",", ":"), ensure_ascii=False))
             else:

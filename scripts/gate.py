@@ -106,29 +106,40 @@ def run(root, p, cfg, trust, qualify, *, selected=None, reason="auto", source=No
         need(not p["missing"], "Complete missing obligations in plan")
     if reason == "regression":
         need(qualify, "Use qualify for a periodic regression")
+    shadow = {}
+    if qualify and cfg.get("admission", {}).get("precision"):
+        import calibration
+        shadow = calibration.before(root, cfg, reason, p, files, stamp or {})
     if reason in ("environment", "regression") and cfg.get("admission", {}).get("units"):
         # Fence old evidence before any queue, probe or readiness failure. Also mask shared baselines.
         import partitions
         save(root, partitions.LOCAL, {"reset": True})
-    with activity(root), admission(root, cfg, qualify, not qualify and selected is None) as ticket:
-        return _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket, stamp)
-
-
-def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket, stamp):
-    from collections import deque
     from timing import Attempt
+    action = "qualify" if qualify else "test" if selected is None else "preflight"
+    with activity(root):
+        attempt = Attempt(root, p, cfg, action, reason, secrets.token_hex(16))
+        try:
+            manager = admission(root, cfg, qualify, not qualify and selected is None)
+            with attempt.waiting("delivery", manager) as ticket:
+                return _run(root, p, cfg, qualify, selected, reason, source, files, mapped,
+                            ticket, stamp, attempt, shadow)
+        except BaseException:
+            attempt.finish("failed")
+            raise
+
+
+def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket, stamp, attempt, shadow):
+    from collections import deque
     from preflight import Diagnostics, required
 
     key = p["candidate"]
-    action = "qualify" if qualify else "test" if selected is None else "preflight"
-    record = dict(candidate=key, run=secrets.token_hex(16), checks={}, models={})
+    record = dict(candidate=key, run=attempt.row["run"], checks={}, models={})
     if stamp:
         record["freeze"] = digest(stamp)
     if "delivery" in cfg:
         record["delivery"] = ticket
     path = CACHE + key + ".json"
     save(root, path, {"status": "incomplete"})
-    attempt = Attempt(root, p, cfg, action, reason, record["run"])
     spec = cfg.get("preflight", {})
     diagnostics = parts = None
     probed = set()
@@ -154,6 +165,7 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket,
                     need(plan(root, p["level"], snapshot=files)[0] == p, "Changed before checks")
                 parts = partitions.Plan(root, p, cfg, files, stamp or {}, reason, diagnostic=not qualify)
                 if qualify:
+                    parts.shadow = shadow
                     parts.begin(record)
             if source is not None or "reports" in cfg and selected is None:
                 import receipts
@@ -187,7 +199,7 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket,
                     batch.append(order.popleft())
                 parts.batch(batch, checks, record, attempt)
                 continue
-            with precheck.slots(root, p, cfg, [name]), attempt.stage("adapter/" + name):
+            with precheck.slots(root, p, cfg, [name], attempt), attempt.stage("adapter/" + name):
                 if name in models:
                     c = models[name]
                     m = generate(c["graph"])
@@ -231,7 +243,10 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket,
                 from delivery import recheck
                 recheck(root, cfg, record, "qualify")
     except BaseException:
-        attempt.finish("failed")
+        if qualify and cfg.get("admission", {}).get("precision") and parts and not parts.diagnostic:
+            if parts.reason == "periodic-regression":
+                import calibration
+                calibration.fence(root, cfg)
         raise
     status = "qualified" if qualify else "tested" if selected is None else "preflight-passed"
     attempt.finish(status)

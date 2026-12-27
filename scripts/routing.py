@@ -70,6 +70,8 @@ def register(sub):
     parser.add_argument("--input", action="store_true", help="Approved local input is available")
     parser.add_argument("--explain", action="store_true", help="Explain selections and omissions")
     parser.add_argument("--read", action="store_true", help="Include relevant guidance")
+    parser.add_argument("--with-plan", action="store_true", help="Include the current compact project plan")
+    parser.add_argument("--reuse", help="Use new or the prior guide manifest from the same context")
     parser.add_argument("--known", help="Skip identical guide text already read in this session")
 
 
@@ -288,15 +290,32 @@ def _select(a, d, cfg, active, bound):
             if getattr(a, "known", None) == token:
                 del result["guides"]
                 result["guides_unchanged"] = True
+            elif getattr(a, "reuse", None):
+                import base64
+                context = [ws.VERSION, str(a.root.resolve()), getattr(a, "session", None),
+                           level, profiles, sorted(risks), mode, active.get("task", active.get("id"))]
+                prior = set(re.findall(".{22}", a.reuse[1:]))
+                current = {}
+                for key, guide in result["guides"].items():
+                    raw = bytes.fromhex(ws.digest([context, key, guide]))[:16]
+                    current[key] = base64.urlsafe_b64encode(raw).decode().strip("=")
+                result["reused_guides"] = [k for k, value in current.items() if value in prior]
+                result["reuse_key"] = "m" + "".join(current.values())
+                for key in result["reused_guides"]:
+                    del result["guides"][key]
     return result
 
 
 def command(root, a):
     from flow import active, command as workflow
 
+    if getattr(a, "reuse", None) is not None:
+        need(a.read and not a.known and (a.reuse == "new" or re.fullmatch(
+            r"m(?:[a-zA-Z0-9_-]{22}){1,128}", a.reuse)), "Use one context manifest with --read")
     if getattr(a, "known", None) is not None:
         need(a.read and re.fullmatch("[a-f0-9]{64}", a.known), "Use a previous guide key with --read")
     if not ws.safe(root, ".loom").exists():
+        need(not getattr(a, "with_plan", False), "A combined plan requires a project binding")
         # A standalone editorial or material review needs no directory traversal.
         d = (
             discover(ws.inventory(root, False))
@@ -306,6 +325,14 @@ def command(root, a):
         return _select(a, d, ws.DEFAULT, {}, False)
 
     def project(now):
+        if (getattr(a, "with_plan", False)
+                and now.get("state") not in ("STALE", "BLOCKED") and not now.get("paused")):
+            lock = ws.read(root, ws.LOCK)
+            p, cfg = ws.plan(root, "release" if "release" in a.intent else a.level)
+            need(ws.read(root, ws.LOCK) == lock, "Binding changed during routing")
+            result = _select(a, lock["discovery"], cfg, now, True)
+            result["plan"] = brief_plan(p)
+            return result
         cfg = ws.config(root)
         lock = ws.read(root, ws.LOCK)
         current = ws.view(ws.project_names(ws.inventory(root, False)))

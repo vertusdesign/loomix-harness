@@ -1,5 +1,7 @@
 # Route by intent
 
+See [request time and verification](efficiency.md) for combined routing, same-context reuse, dependency calibration, control failures and queue metrics.
+
 The host agent selects intents from the actual request. The CLI maps them to trusted guides. No prompt classifier, background agent, automatic uploads or silent checks run. `loomix route consult` stays minimal. Use `--read` to retrieve guidance, `--explain` for the decision and omissions, `--input` to suggest local tools for explicitly supplied material. Open the full linked guide for its schemas. Multiple intents share the same method once.
 
 | Need | Example |

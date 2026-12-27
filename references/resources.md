@@ -13,6 +13,9 @@ Size each worker from a representative run, including its child processes and te
     "ram_mib_per_worker": 1536,
     "disk_mib_per_worker": 768,
     "gui": ["shortcuts"],
+    "short": [],
+    "browser": [],
+    "io": [],
     "wait_seconds": 20
   }
 }
@@ -26,6 +29,9 @@ Every field is optional. An empty object uses the defaults. Use whole numbers fo
 | `ram_mib_per_worker` | 1024 | Estimate available physical memory per worker in MiB. |
 | `disk_mib_per_worker` | 512 | Estimate free space per worker in MiB on both the checkout and temporary volumes. |
 | `gui` | [] | List unique configured adapter IDs that need exclusive access to the desktop. Mark every focus-sensitive check, including wrappers that launch a GUI. |
+| `short` | [] | Give short, measured checks up to three seconds of priority over a competing request. |
+| `browser` | [] | Reserve a single shared browser lane for each named adapter. Also use GUI for window focus. |
+| `io` | [] | Reserve a single shared lane for heavy storage activity, in addition to free disk space. |
 | `wait_seconds` | 30 | Allow 0–60 seconds of contention per request. Zero tries once. |
 
 The two size estimates accept 1–1,073,741,824 MiB. Setting either explicitly makes that estimate a required minimum, even if the chosen number matches the default. If a required reading is unavailable or cannot fit one worker, resolve the shortage before retrying. Without explicit minima, low or missing readings reduce parallel work to one worker. Keep your own checks for write access, dependencies, permissions and output locations.
@@ -40,6 +46,6 @@ The read-only estimate reports `available_workers` before competing leases. It g
 
 Before each group Loomix checks current capacity and reserves a consecutive group of at most four workers. It counts live slots and subtracts their estimated memory and disk costs. This can leave extra headroom when the operating system already reflects those costs. A GUI check runs alone in its group and holds the shared GUI lock. Other participating checks that need focus wait. Background work may continue. Reserve a dedicated desktop if other tools or users could interfere.
 
-Each user account shares OS locks and small numeric budget files in `.loomix-runners-v1` under its home directory. Jobs in other worktrees and participating repositories share this pool. Waiting releases partial claims and retries with fresh readings. Once a group starts, its workers finish before the next group. If capacity stays busy, inspect the active run and resume after it releases its slots. Keep all required checks and preserve failure evidence.
+Each user account shares OS locks and small numeric budget files in `.loomix-runners-v1` under its home directory. Jobs in other worktrees and participating repositories share this pool. Waiting releases partial claims and retries with fresh readings. For isolated groups only, ready work runs before blocked resources and short jobs go first. Only compatible independent workers share a group. The scheduler reserves all needed lanes or releases them before waiting. Earlier requests cannot be overtaken indefinitely. Up to 24 live requests share the queue. Once a group starts, its workers finish before the next group. If capacity stays busy, inspect the active run and resume after it releases its slots. Keep all required checks and preserve failure evidence.
 
 Process exit releases locks. Unlocked budget files are ignored. Check for surviving child processes before resuming interrupted work. Never delete active locks or assume that a free slot proves a desktop is clear. Separate hosts, accounts and nonparticipating processes need their own coordination. These estimates do not impose operating-system quotas or change process priorities.

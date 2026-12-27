@@ -11,7 +11,7 @@ from pathlib import Path
 
 from profiles import CATALOG, LEVELS, discover, obligations
 
-VERSION = "4.6.0"
+VERSION = "4.7.0"
 HOME = Path(__file__).resolve().parents[1]
 IGNORE = {
     ".git",
@@ -372,8 +372,9 @@ def plan(root, requested=None, *, snapshot=None):
     if "resources" in cfg:
         import resources
         resources.validate(cfg, ids | {c["id"] for c in cfg.get("preflight", {}).get("adapters", [])})
-        need(not set(cfg["resources"].get("gui", [])) & set(cfg.get("preflight", {}).get("isolated", {})),
-             "GUI checks cannot be isolated or reused")
+        need(not (set(cfg["resources"].get("gui", [])) | set(cfg["resources"].get("browser", [])))
+             & set(cfg.get("preflight", {}).get("isolated", {})),
+             "GUI or browser checks cannot be isolated or reused")
     if cfg["models"]:
         from models import generate
 
