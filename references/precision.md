@@ -6,7 +6,7 @@ Use this extension when an established suite is too coarse. It works with [admis
 
 ## Start with a small experiment
 
-Run `python -I -B tests/benchmark46.py` from the extracted distribution. The script copies the [glyph example](../examples/precision/card.py) to a temporary directory. It simulates reviewers only inside that disposable test. It warms the cache, alternates two approved colors and measures four differential and four cold qualifications. Each trial checks a real 5 × 7 RGB image and all three obligations, then verifies its own seal. The median includes qualification overhead. Startup often dominates this small fixture.
+Run `python -I -B tests/benchmark46.py` from the extracted distribution. The script copies the [glyph example](../tutorial/precision/card.py) to a temporary directory. It simulates reviewers only inside that disposable test. It warms the cache, alternates two approved colors and measures four differential and four cold qualifications. Each trial checks a real 5 × 7 RGB image and all three obligations, then verifies its own seal. The median includes qualification overhead. Startup often dominates this small fixture.
 
 For an existing application, measure a real edit in an isolated export. Start with its exact normal test inventory. Record the original run, inputs, pass counts, failures, peak worker limit and elapsed time. Collect coverage per test, including setup, teardown, shared fixtures and subprocesses. Trace every consumer of the named value, including exports and generated views. An import alone cannot establish which value was read. Absence from a trace cannot prove independence. Review static consumers and failure paths as well.
 
@@ -25,7 +25,7 @@ In a private, offline Python report renderer on Windows, the old batch contained
 
 ## Declare a contract
 
-The [complete example](../examples/precision/policy.json) is a policy for the sample project. Merge reviewed fields into your project configuration. Preserve existing obligations, stronger adapters and project-specific instructions. An upgrade alone does not infer dependencies or rewrite a project's scheduler.
+The [complete example](../tutorial/precision/policy.json) is a policy for the sample project. Merge reviewed fields into your project configuration. Preserve existing obligations, stronger adapters and project-specific instructions. An upgrade alone does not infer dependencies or rewrite a project's scheduler.
 
 Under `admission`, keep the [isolated areas and units](admission.md). Add `precision` with these fields.
 
@@ -69,13 +69,15 @@ Missing tests, extra or repeated IDs, skips, expected failures and aggregate-onl
 
 ### Render guard
 
-A named guard runs outside the reuse map. Its input contains `id` and the configured `views`. Return the standard counts and a `renders` object. Each view has `actual` and `expected` SHA-256 digests of the dimensions and decoded RGB bytes. The [sample guard](../examples/precision/render.py) builds the expected glyph from an independent mask and the declared approved ink. The framework checks every pair and binds it to the run. Trust still depends on the reviewed adapter and approved references.
+A named guard runs outside the reuse map. Its input contains `id` and the configured `views`. Return the standard counts and a `renders` object. Each view has `actual` and `expected` SHA-256 digests of the dimensions and decoded RGB bytes. The [sample guard](../tutorial/precision/render.py) builds the expected glyph from an independent mask and the declared approved ink. The framework checks every pair and binds it to the run. Trust still depends on the reviewed adapter and approved references.
 
 For a real font color, render the same fixture before and after the edit. Recolor only the approved text in the original renderer or use a reviewed coverage mask, including antialiased edges. Compare the resulting expected pixels to the actual render. Check the palette and all affected sizes, themes, locales, empty states and pages. Test a stale approved color and a one-pixel shift. Never use the candidate's output as its own reference.
 
 ## Periodic and native regression
 
 A first run, expired baseline, explicit reset, unknown change, protected input or release requires broad checks. Use `loomix qualify --trust HASH --reason regression` on a newly reviewed candidate for a forced cold control. The cycle advances on completed qualifications, including the initial cold pass. Retaining a test does not renew the original full-run time. Checks run on an invocation. There is no background scheduler. An existing CI schedule can submit a candidate for the same controlled process.
+
+Cost estimates do not extend the 300-second timeout per adapter process. Split longer work into reviewed checks or keep it in the native runner with its own receipt.
 
 Keep mandatory mutations fresh. Review the purpose, likely failure and measured cost of each expensive stage. An optional exploratory campaign can run in a separate periodic job only when local policy permits. A declared mandatory stage can never be silently postponed.
 

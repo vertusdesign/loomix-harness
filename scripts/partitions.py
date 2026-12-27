@@ -321,7 +321,7 @@ class Plan:
         # All other edits require a full pass of each affected suite.
         if not self.edits and proof.get("key") != self.keys[name]:
             return
-        force = set() if exact else set(precision.affected(cases, self.edits))
+        force = set(precision.affected(cases, self.edits))
         for case, row in items.items():
             if (case not in force and type(row) is dict and set(row) == {"key", "run"}
                     and row["key"] == self.case_key(name, case)
@@ -445,6 +445,7 @@ def verify(root, p, cfg, record):
             rows = proofs[name]["cases"]
             need(set(rows) == set(cases) and len(cases) == proofs[name]["passed"]
                  and selected == sorted(k for k, v in rows.items() if v["run"] == record["run"])
+                 and set(precision.affected(cases, set())) <= set(selected)
                  and data["kept"][name] == len(rows) - len(selected)
                  and all(r["key"] == plan.case_key(name, k) and re.fullmatch("[a-f0-9]{32}", r["run"])
                          for k, r in rows.items()), "Invalid case evidence")

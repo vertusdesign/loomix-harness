@@ -132,6 +132,27 @@ def validate(cfg, inputs):
     need(set(targets) <= covered, "Map every target to its consumer tests")
 
 
+def single_write(scope, key):
+    """Reject ambiguous names, including conditional writes and nested rebinding."""
+    writes = 0
+    for node in ast.walk(scope):
+        if isinstance(node, ast.Name):
+            writes += node.id == key and not isinstance(node.ctx, ast.Load)
+        elif isinstance(node, ast.arg):
+            writes += node.arg == key
+        elif isinstance(node, ast.alias):
+            writes += (node.asname or node.name.split(".")[0]) in (key, "*")
+        elif isinstance(node, (ast.Global, ast.Nonlocal)):
+            if key in node.names:
+                return False
+        else:
+            # Functions, classes, except aliases and pattern captures (also on Python 3.9).
+            writes += getattr(node, "name", None) == key or getattr(node, "rest", None) == key
+        if writes > 1:
+            return False
+    return writes == 1
+
+
 def literal(tree, target):
     """Return one exact AST span. No evaluation, imports, regex editing or code execution."""
     function, key = target["function"], target["binding"]
@@ -142,9 +163,11 @@ def literal(tree, target):
             for node in tree.body
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == function
         ]
-        if len(funcs) != 1 or funcs[0].decorator_list:
+        if len(funcs) != 1 or funcs[0].decorator_list or not single_write(tree, function):
             return
         owner = funcs[0]
+    if not single_write(owner, key):
+        return
     found = []
     if target["source"] == "parameter":
         args = owner.args

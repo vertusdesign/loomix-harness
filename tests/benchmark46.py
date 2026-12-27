@@ -26,7 +26,7 @@ class Example(test_preflight.Fixture):
         environment.start()
         self.addCleanup(environment.stop)
         self.root = base / "fixture"
-        shutil.copytree(ws.HOME / "examples/precision", self.root)
+        shutil.copytree(ws.HOME / "tutorial/precision", self.root)
         self.cli("init", "--goal", "Render a glyph")
         self.cfg = ws.read(self.root, "policy.json")
         self.store()

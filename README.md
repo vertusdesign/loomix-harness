@@ -16,7 +16,7 @@ Loomix Harness, formerly Loom Lite, gives coding agents a repeatable way to unde
 - **Check the image.** A fresh adapter compares every required view with an independent reference. The planner checks text contrast and binds results to the reviewed source.
 - **Keep a cold control.** Set a full regression interval by time and count. Unknown edits, protected changes and releases still need broad checks.
 
-[Set up case selection](references/precision.md) · [Read the example policy](examples/precision/policy.json) · [Run the local benchmark](tests/benchmark46.py)
+[Set up case selection](references/precision.md) · [Read the example policy](tutorial/precision/policy.json) · Run `python -I -B tests/benchmark46.py` from the full ZIP.
 
 **Upgrading from the last public release, 4.2?** This distribution also includes the engineering reviews from 4.3, early diagnostics and queue controls from 4.4, and the review freeze, worker limits and combined delivery from 4.5. Follow the [upgrade procedure](#upgrade-an-adapted-project). Preserve the project's existing checks. Precision is opt-in and requires a reviewed map and a comparison against the complete suite.
 

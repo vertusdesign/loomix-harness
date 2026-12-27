@@ -193,6 +193,23 @@ class Card(unittest.TestCase):
         self.assertEqual(self.cli("admit", "plan")["cases"]["render"], sorted(CASES))
         self.cli("qualify", "--trust", key, fail=True)
 
+    def test_unresolved_case_runs_again_after_an_unrelated_failure(self):
+        key = self.start()
+        invoke = gate.invoke
+
+        def fail_after_unit(check, *args, **kwargs):
+            data = invoke(check, *args, **kwargs)
+            if check["id"] == "native":
+                raise ValueError("Simulated native failure")
+            return data
+
+        with patch.object(gate, "invoke", side_effect=fail_after_unit):
+            self.cli("qualify", "--trust", key, fail=True)
+        plan = self.cli("admit", "plan")
+        self.assertEqual(plan["cases"]["render"], ["worker.unknown"])
+        receipt = self.cli("qualify", "--trust", key, "--reason", "retry")
+        self.assertEqual(receipt["execution"]["cases"], plan["cases"])
+
     def test_stale_or_substituted_child(self):
         self.run_and_verify()
         body = partitions.load(self.root, partitions.LOCAL)
@@ -218,6 +235,21 @@ class Card(unittest.TestCase):
             "A replaced proof must fail.",
             fail=True,
         )
+
+    def test_unknown_dependency_cannot_be_recorded_as_kept(self):
+        key = self.start()
+        self.cli("qualify", "--trust", key)
+        path = ws.CACHE + key + ".json"
+        saved = ws.read(self.root, path)
+        record = saved["record"]
+        result = record["execution"]
+        result["proofs"]["render"]["cases"]["worker.unknown"]["run"] = "1" * 32
+        result["cases"]["render"].remove("worker.unknown")
+        result["kept"]["render"] += 1
+        result["digest"] = partitions.execution_digest(record)
+        ws.save(self.root, path, saved)
+        self.cli("review", "--candidate", key, "--reviewer", "peer",
+                 "--finding", "The worker has no current result.", fail=True)
 
     def test_declared_algorithm_and_broad_preflight(self):
         self.policy["boundaries"] = {"app.py": "algorithm"}
@@ -324,6 +356,22 @@ class Projection(unittest.TestCase):
             b"invalid ",
         ):
             self.assertIsNone(delta(CARD, other, both), other)
+
+    def test_ambiguous_writes_are_not_color_sources(self):
+        for extra in (
+            b"ink = alias = '#eeeeee'",
+            b"if name: ink = '#eeeeee'",
+            b"del ink",
+            b"import copy as ink",
+            b"for ink in []: pass",
+            b"if (ink := name): pass",
+            b"def ink(): pass",
+        ):
+            with self.subTest(extra=extra):
+                source = CARD.replace(b"return", extra + b"\n    return")
+                self.assertIsNone(precision.examine(source, dict(ink=INK)))
+        self.assertIsNone(precision.examine(CARD + b"label = other\n", dict(ink=INK)))
+        self.assertIsNone(precision.examine(CARD.replace(b"return", b"width = 1\n    return"), dict(width=WIDTH)))
 
     def test_json_and_an_expired_clock(self):
         for src in (b'{"font":"A","font":"B"}', b'{"font":["A"]}', b"{}", b'{"font":1e999}'):
