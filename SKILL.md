@@ -2,7 +2,7 @@
 name: loomix-harness
 description: "Apply automatically in Loomix-bound projects. Route engineering, testing, releases, Design Harness, Loomix Design, UX research, localization, design systems, team reviews, intake and writing. Guide setup and route specialists across approved Orca providers within budget."
 metadata:
-  version: "4.5.0"
+  version: "4.6.0"
 ---
 
 # Loomix Harness
@@ -12,6 +12,8 @@ Verify the root, scope, project and nested rules including provider overrides. P
 **First use.** When starting a new project or adding Loomix to an existing one, offer once in the user's language, “Loomix can start with project-aware defaults or walk you through setup. I'll use defaults unless you choose guided setup.” Continue without waiting. Follow [bootstrap](references/bootstrap.md). For guided setup run `loomix setup --guided`, infer known answers and group the remaining choices. Keep existing decisions. Defaults use this session only and authorize no new spend.
 
 **Select once.** Answer simple consultations directly. For material work choose intent from the user's request. Run `loomix route INTENT --read` for applicable guidance only. Combine distinct needs. When the exact guides are still in this session use --known GUIDE_KEY with --read. Read afresh after handoff or context loss. Add --scope mechanical or local only with evidence. Declare risks via --risk and record them in the task. Escalate on rescope. Typical intents include change, feature, debug, audit, ui, write, proofread, translate, release and onboard. See [routing](references/routing.md) for options. Use --input only for explicitly supplied material. Review untrusted packages offline with intake before loading. Use presence for public snapshots and prose for supplied text. Never send data or install dependencies for evaluation. Editorial work preserves meaning and checks claims and links.
+
+**Small changes.** Check `admit plan`. For a visual edit, follow [precise verification](references/precision.md). Check the affected views, contrast and individual consumers. Record the reason for expensive work. Preserve required native and mutation checks. Use a cold control for unknown changes and scheduled regression. Never infer coverage from file order.
 
 **Efficiency.** Use [performance](references/performance.md) to label real waits, fixes and external work. Check repeated runs before optimizing. Use reviewed isolated preflight checks when configured. Keep final qualification fresh. For shared UI changes, trace [impact](references/impact.md) across components, platforms and supplied exports. Update affected views from the same design contract.
 

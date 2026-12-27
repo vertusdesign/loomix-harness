@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.6.0 · Test the affected cases
+
+- Select individual cases in a reviewed isolated unit by Python binding, default parameter or flat JSON token. Carry original proof identities across safe edits. Keep uncertain workers in scope.
+- Require exact discovery and outcome IDs. Verify every declared view against an independent pixel reference and check foreground contrast. Refuse ambiguous inputs, custom unittest suites and stale evidence.
+- Explain expensive adapters and mutation checks in the plan. Defer precision suites during early diagnostics. Set full regression limits by age and count, or use `qualify --reason regression` with the reviewed candidate.
+- Preserve existing native, release, model and review obligations. Existing maps remain compatible. See [case-level verification](references/precision.md) for activation, native integration and limitations.
+
 ## 4.5.0 · Spend test time where the change matters
 
 - Review the actual candidate before the expensive run. [Admission](references/admission.md) enforces independent pre-reviews, holds rejected work and preserves a verified result when polish can wait. Existing managed and high-risk projects need this new step on upgrade.

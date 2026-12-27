@@ -1,0 +1,93 @@
+{
+  "goal": "Render a title glyph using the approved palette.",
+  "floor": "standard",
+  "profiles": [],
+  "checks": [
+    {
+      "id": "glyph",
+      "argv": [
+        "{python}",
+        "-I",
+        "-B",
+        "-S",
+        "{loom}/scripts/adapter.py",
+        "cases"
+      ],
+      "covers": [
+        "python",
+        "regression"
+      ]
+    },
+    {
+      "id": "pixel",
+      "argv": [
+        "{python}",
+        "-I",
+        "-B",
+        "-S",
+        "render.py"
+      ],
+      "covers": []
+    }
+  ],
+  "models": [],
+  "artifacts": [],
+  "admission": {
+    "environment": "stdlib-rgb-v1",
+    "areas": {
+      "title": {
+        "tier": "visual",
+        "files": [
+          "card.py"
+        ],
+        "depends": []
+      }
+    },
+    "units": {
+      "glyph": {
+        "areas": [
+          "title"
+        ],
+        "inputs": [
+          "tests/test_card.py"
+        ]
+      }
+    },
+    "precision": {
+      "targets": {
+        "ink": {
+          "file": "card.py",
+          "kind": "color",
+          "source": "binding",
+          "function": "glyph",
+          "binding": "ink",
+          "guard": "pixel",
+          "against": "#ffffff",
+          "role": "text"
+        }
+      },
+      "views": {
+        "pixel": [
+          "title"
+        ]
+      },
+      "suites": {
+        "glyph": {
+          "test_card.Card.test_empty_title": [],
+          "test_card.Card.test_foreground": [
+            "ink"
+          ],
+          "test_card.Card.test_title": []
+        }
+      },
+      "costs": {
+        "pixel": {
+          "seconds": 1,
+          "why": "Compare each rendered pixel and both dimensions against the approved glyph."
+        }
+      },
+      "full_after": 10,
+      "max_hours": 24
+    }
+  }
+}

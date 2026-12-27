@@ -1,6 +1,6 @@
 # Share local test capacity
 
-Loomix 4.5 schedules adapters in managed tasks and projects using admission controls. Other projects can opt in by adding `resources` to `.loom/project.json`. Omitting it in a legacy project preserves its existing scheduling. A native scheduler that already controls the same checks should own this step once. Keep the [integration queue](delivery.md) and the project's stronger isolation rules.
+Loomix schedules adapters in managed tasks and projects using admission controls. Other projects can opt in by adding `resources` to `.loom/project.json`. Omitting it in a legacy project preserves its existing scheduling. A native scheduler that already controls the same checks should own this step once. Keep the [integration queue](delivery.md) and the project's stronger isolation rules.
 
 ## Set the limits
 

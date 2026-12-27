@@ -81,6 +81,49 @@ def _required(start, pattern):
     return required
 
 
+def _case_list(suite):
+    if type(suite) is not unittest.TestSuite:
+        raise ValueError("Custom suites need their own case adapter")
+    for test in suite:
+        if isinstance(test, unittest.TestSuite):
+            yield from _case_list(test)
+        else:
+            yield test
+
+
+def selected_tests(packet):
+    """Discover the full isolated inventory. Execute exactly the requested unittest methods."""
+    import contextlib
+
+    selected = packet["cases"]
+    if not selected or selected != sorted(set(selected)):
+        raise ValueError("Expected ordered unique tests")
+    sys.path.insert(0, str(Path.cwd()))
+    with open(os.devnull, "w", encoding="utf8") as sink, contextlib.redirect_stdout(sink):
+        required = _required("tests", "test*.py")
+        suite = unittest.defaultTestLoader.discover("tests", pattern="test*.py")
+        found, declarations = {}, {}
+        for test in _case_list(suite):
+            cls = type(test)
+            entry = (Path(inspect.getfile(cls)).resolve(), cls.__qualname__, test._testMethodName)
+            if test.id() in found or entry not in required or entry in declarations:
+                raise ValueError("Ambiguous discovery or unsupported declaration")
+            found[test.id()] = test
+            declarations[entry] = test.id()
+        if required != declarations.keys() or suite.countTestCases() != len(found):
+            raise ValueError("Incomplete discovery")
+        # Preserve the runner's discovery order and class/module fixtures.
+        wanted = set(selected)
+        chosen = unittest.TestSuite(t for key, t in found.items() if key in wanted)
+        result = _Result()
+        chosen.run(result)
+        if (not result.wasSuccessful() or result.expectedFailures or result.skipped or result.shouldStop
+                or result.passed != len(selected) or result.testsRun != result.passed
+                or {declarations[entry] for entry in result.covered} != wanted):
+            raise ValueError("Incomplete selected tests")
+    return dict(inventory=sorted(found), results=[dict(id=k, status="pass") for k in selected])
+
+
 def _discover(start, pattern, destination):
     # This process has no console and cannot accidentally print the protocol.
     sys.path.insert(0, str(Path.cwd()))
@@ -179,6 +222,9 @@ def _run(argv):
 
 def main(argv):
     try:
+        if argv == ["cases"]:
+            print(json.dumps(selected_tests(json.load(sys.stdin))))
+            return 0
         passed = _run(argv)
         if passed > 0:
             print(json.dumps({"passed": passed, "failed": 0, "skipped": 0}))

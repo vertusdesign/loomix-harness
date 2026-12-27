@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from workspace import CACHE, digest, read, safe, replace
 
 LOG = CACHE + "timings.json"
-REASONS = ("auto", "first", "fix", "review", "integration", "environment", "retry", "scope")
+REASONS = ("auto", "first", "fix", "review", "integration", "environment", "retry", "scope", "regression")
 
 
 def utc():

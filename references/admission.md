@@ -2,6 +2,8 @@
 
 A floor such as `critical` defines obligations. A reviewed dependency map tells Loomix which checks must run again. For example, a font token edit still requires a real render, the affected consumer checks and the mandatory native checks. An isolated parser with identical evidence can keep its result. A recovery change needs a full run. Always inspect behavior before trusting a map.
 
+For repeated presentation work, use [case-level selection](precision.md) to separate individual test methods, verify color contrast, compare rendered pixels and set full regression limits. Existing unit maps retain their original behavior until you opt in. Declare the measured cost and purpose of each expensive check.
+
 ## Finish one change
 
 1. Follow [workflow](workflow.md). Inspect `loomix plan`, run targeted [preflight](preflight.md) and check `loomix admit plan`. Compare the change with the original task and its downstream consumers. If the estimate looks broad, inspect the reason. Correct the dependency model separately if it is incomplete. Never shrink the map to force a quick result.
@@ -59,7 +61,7 @@ Start with the slowest independent groups from measured runs. Split a monolithic
 }
 ~~~
 
-Each unit ID names an existing ordinary check. Its exact argv must be like `["{python}", "-I", "-B", "-S", "tests/read.py"]`. A unit receives its ID on stdin as JSON and returns positive integer `passed` with zero `failed` and `skipped`. Use deterministic, reviewed scripts with no clock, network, external packages, ambient data, shared state, account or display dependency. During preflight, test and qualification each runs in its own temporary copy with a private home and a reduced environment. This is file staging, not an OS security sandbox. Use a secure offline host. Never put a native suite that needs real project state in a unit.
+Without case selection, each unit ID names an existing ordinary check. Its exact argv must be like `["{python}", "-I", "-B", "-S", "tests/read.py"]`. A unit receives its ID on stdin as JSON and returns positive integer `passed` with zero `failed` and `skipped`. Use deterministic, reviewed scripts with no clock, network, external packages, ambient data, shared state, account or display dependency. During preflight, test and qualification each runs in its own temporary copy with a private home and a reduced environment. This is file staging, not an OS security sandbox. Use a secure offline host. Never put a native suite that needs real project state in a unit.
 
 - List exact relative paths, including test data and scripts. Each unit sees its explicit inputs and the files of all its areas and transitive dependencies. Changing store also refreshes reader. Every other final check, all models, current requirement checks, native reports, GUI adapters, always checks and protected coverage stay fresh. Recovery, boundaries, isolation, mutation, faults, security and package checks cannot opt in.
 - Use [time targets](delivery.md) for editorial, visual, module and integration work. They guide diagnosis. They never permit omitting a required check. For the visual shortcut use flat JSON typography, palette, color, spacing, radius or size tokens with stable keys and types. Editorial files use plain prose. Flag code examples and contract changes as critical. Prefer a module tier for mixed renderer code. All changed units run, even when the tier is narrow.

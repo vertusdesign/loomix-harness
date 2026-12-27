@@ -2,6 +2,8 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import time
+import precision
 import platform
 import re
 import sys
@@ -29,7 +31,7 @@ def names(items, choices):
 
 def validate(cfg, files):
     spec = cfg["admission"]
-    need(type(spec) is dict and set(spec) <= {"environment", "areas", "units", "tools", "probes", "required", "heavy"},
+    need(type(spec) is dict and set(spec) <= {"environment", "areas", "units", "tools", "probes", "required", "heavy", "precision"},
          "Invalid admission policy")
     inputs = {n for n in files if not n.startswith(".loom/")}
     early = cfg.get("preflight", {})
@@ -43,6 +45,9 @@ def validate(cfg, files):
     need(names(spec.get("heavy", []), [c["id"] for c in cfg["checks"]])
          and not set(spec.get("heavy", [])) & set(early.get("always", [])),
          "Heavy final adapters must be distinct from early always checks")
+    if "precision" in spec:
+        need("areas" in spec and "units" in spec, "Precision requires isolated checks")
+        precision.validate(cfg, inputs)
     if not set(spec) & {"areas", "units", "environment"}:
         return
     areas, units = spec.get("areas"), spec.get("units")
@@ -57,15 +62,27 @@ def validate(cfg, files):
     checks = {c["id"]: c for c in cfg["checks"]}
     blocked = set(early.get("always", [])) | set(cfg.get("resources", {}).get("gui", []))
     blocked.add(cfg.get("reports", {}).get("check"))
+    discovered = set()
+    builtin = False
     for name, unit in units.items():
         need(name in checks and name not in blocked and type(unit) is dict
              and not FRESH.intersection(checks[name]["covers"])
              and set(unit) == {"areas", "inputs"} and names(unit["areas"], areas) and unit["areas"]
              and names(unit["inputs"], inputs), "Keep protected checks fresh. Declare exact unit dependencies")
         argv = checks[name]["argv"]
+        if argv == ["{python}", "-I", "-B", "-S", "{loom}/scripts/adapter.py", "cases"]:
+            need(name in spec.get("precision", {}).get("suites", {}), "Declare the unittest inventory")
+            builtin = True
+            discovered.update(unit["inputs"])
+            continue
         need(argv == ["{python}", "-I", "-B", "-S", argv[-1]] and argv[-1] in unit["inputs"]
              and argv[-1].endswith(".py") and not argv[-1].startswith("-") and "{loom}" not in argv[-1],
              "Use a reviewed, isolated Python check with its own declared script")
+
+    if builtin:
+        expected = {p for p in inputs if p.startswith("tests/") and
+                    (Path(p).match("test*.py") or Path(p).name == "__init__.py")}
+        need(expected <= discovered, "Map every discovered unittest file before qualification")
 
 
 def closure(areas, keys):
@@ -158,6 +175,11 @@ def shape(root, path, tier):
 
 class Plan:
     def __init__(self, root, p, cfg, files, stamp, reason="auto", *, diagnostic=False):
+        self.detail = cfg.get("admission", {}).get("precision")
+        self.suites = self.detail["suites"] if self.detail else {}
+        self.selected = {n: sorted(cases) for n, cases in self.suites.items()}
+        self.retained = {n: {} for n in self.suites}
+        self.fields, self.edits, self.boundaries = {}, set(), set()
         self.diagnostic = diagnostic
         self.root, self.p, self.cfg, self.files = root, p, cfg, files
         spec = cfg.get("admission", {})
@@ -197,6 +219,12 @@ class Plan:
             inputs = set(unit["inputs"]) | {path for key in deps[name] for path in self.areas[key]["files"]}
             self.inputs[name] = sorted(inputs)
             self.keys[name] = digest([self.policy, name, {k: files[k] for k in inputs}])
+        if self.detail:
+            self.fields = precision.observe(root, self.scope, self.detail["targets"])
+            for suite, cases in self.suites.items():
+                for case, refs in cases.items():
+                    need(all(self.detail["targets"][r]["file"] in self.inputs[suite]
+                             for r in refs if r != "*"), "Case reads an input outside its isolated unit")
         if diagnostic:
             return
         previous = old.get("files", {})
@@ -204,13 +232,15 @@ class Plan:
         self.body = dict(candidate=p["candidate"], freeze=digest(stamp), policy=self.policy,
                          checkout=ws.checkout(root), contract=sorted(contract),
                          files=self.scope, shapes=self.shapes, proofs=self.proofs)
+        if self.detail:
+            self.body.update(fields=self.fields, cycle={"at": int(time.time()), "count": 0})
         exact = old.get("candidate") == p["candidate"] and old.get("freeze") == digest(stamp)
         from escalation import assess
         risk = assess(task=task, changed=changed)["risk"]
         affected = {key for path in changed for key in owners.get(path, [])}
         tiers = [self.areas[k]["tier"] for k in affected]
         self.reason = "fresh"
-        if p["level"] == "release" or task.get("two_pass"):
+        if p["level"] == "release" or task.get("two_pass") or reason == "regression":
             self.reason = "mandatory-full"
             return
         if reason == "environment" or (not exact and stamp.get("cause") in ("environment", "evidence")):
@@ -219,6 +249,25 @@ class Plan:
         if old.get("policy") != self.policy or self.scope.keys() != previous.keys():
             self.reason = "baseline-or-policy"
             return
+        if self.detail:
+            boundary = self.detail.get("boundaries", {})
+            self.boundaries = {boundary[n] for n in changed if n in boundary}
+            if self.boundaries:
+                self.reason = "declared-boundary"
+                return
+            if precision.due(old.get("cycle"), self.detail):
+                self.reason = "periodic-regression"
+                return
+            if changed & self.fields.keys():
+                if not changed <= self.fields.keys():
+                    self.reason = "mixed-change"
+                    return
+                for path in changed:
+                    edits = precision.changed(old.get("fields", {}).get(path), self.fields[path])
+                    if not edits:
+                        self.reason = "unproven-presentation"
+                        return
+                    self.edits.update(edits)
         if exact and not old.get("seal"):
             self.reason = "resume"
         elif (risk == "critical" or "critical" in tiers or changed & protected
@@ -229,7 +278,7 @@ class Plan:
             return
         elif any(self.areas[k]["tier"] in ("visual", "editorial") and
                  (not self.shapes[n] or self.shapes[n] != old["shapes"].get(n))
-                 for n in changed for k in owners[n]):
+                 for n in changed if n not in self.fields for k in owners[n]):
             self.reason = "unproven-presentation"
             return
         else:
@@ -237,21 +286,69 @@ class Plan:
             if len(affected) > 1 or risk != "routine":
                 self.tier = "integration"
             self.reason = "mapped" if changed else "same-inputs"
+        if self.detail:
+            self.body["cycle"] = dict(old["cycle"])
         forced = set(p.get("task", {}).get("requirements", {}).values())
         for name, key in self.keys.items():
             proof = old["proofs"].get(name)
+            if name in self.suites:
+                if name not in forced and type(proof) is dict:
+                    self.select(name, proof, exact)
+                continue
             if (name not in forced and type(proof) is dict and proof.get("key") == key
                     and type(proof.get("passed")) is int and proof["passed"] > 0
                     and re.fullmatch("[a-f0-9]{32}", str(proof.get("run", "")))):
                 self.proofs[name] = proof
                 self.sources[name] = "resumed" if exact else "inherited"
 
+    def case_key(self, name, case):
+        reads = self.suites[name][case]
+        values = {}
+        for path in self.inputs[name]:
+            state = self.fields.get(path)
+            if not state or "*" in reads:
+                values[path] = self.scope[path]
+            else:
+                values[path] = [self.scope[path][1], state["shape"],
+                                {k: v for k, v in state["fields"].items() if k in reads}]
+        return digest([self.policy, name, case, values])
+
+    def select(self, name, proof, exact):
+        cases = self.suites[name]
+        items = proof.get("cases")
+        if type(items) is not dict or set(items) != set(cases) or proof.get("passed") != len(cases):
+            return
+        # All other edits require a full pass of each affected suite.
+        if not self.edits and proof.get("key") != self.keys[name]:
+            return
+        force = set() if exact else set(precision.affected(cases, self.edits))
+        for case, row in items.items():
+            if (case not in force and type(row) is dict and set(row) == {"key", "run"}
+                    and row["key"] == self.case_key(name, case)
+                    and re.fullmatch("[0-9a-f]{32}", str(row["run"]))):
+                self.retained[name][case] = row
+        self.selected[name] = sorted(cases.keys() - self.retained[name].keys())
+        if not self.selected[name]:
+            self.proofs[name] = dict(proof, key=self.keys[name])
+            self.sources[name] = "resumed" if exact else "inherited"
+
     def describe(self):
         early = set(self.cfg.get("preflight", {}).get("always", []))
         final = set(self.p["checks"]) | set(self.p["models"])
         probes = set(self.cfg.get("admission", {}).get("probes", []))
-        return dict(prerequisites=sorted((early - final) | probes), candidate=self.p["candidate"], tier=self.tier, reason=self.reason,
-                    target_seconds=BUDGETS[self.tier],
+        extra = {}
+        if self.detail:
+            kinds = {k: self.detail["targets"][k]["kind"] for k in sorted(self.edits)}
+            fresh = final - self.sources.keys()
+            costs = {k: v for k, v in self.detail["costs"].items() if k in fresh}
+            change_types = set(kinds.values()) | self.boundaries
+            if self.reason == "unproven-presentation":
+                change_types.add("unknown-behavior")
+            extra = dict(targets=kinds, change_types=sorted(change_types), cases=self.selected,
+                         kept={n: len(rows) for n, rows in self.retained.items()},
+                         costs=costs, estimated_heavy_seconds=sum(v["seconds"] for v in costs.values()))
+        return dict(**extra, prerequisites=sorted((early - final) | probes), candidate=self.p["candidate"], tier=self.tier, reason=self.reason,
+                    target_seconds=120 if self.edits and self.tier == "visual" else BUDGETS[self.tier],
                     fresh=sorted(final - self.sources.keys()),
                     inherited=sorted(n for n in self.sources if self.sources[n] == "inherited"),
                     resumed=sorted(n for n in self.sources if self.sources[n] == "resumed"),
@@ -279,14 +376,23 @@ class Plan:
                 stages = {n: {} for n in group}
                 with ThreadPoolExecutor(max_workers=len(group)) as pool:
                     pending = {n: pool.submit(isolated_check, self.root, checks[n],
-                               self.inputs[n], self.files, stages[n]) for n in group}
+                               self.inputs[n], self.files, stages[n],
+                               *([(self.suites[n], self.selected[n])] if n in self.suites else []))
+                               for n in group}
                 attempt.row["stages"].extend(stages.values())
                 attempt.flush()
                 for n, job in pending.items():
                     if not job.exception():
                         result = record["checks"][n] = job.result()
                         if not self.diagnostic:
-                            self.proofs[n] = dict(key=self.keys[n], passed=result["passed"], run=record["run"])
+                            proof = self.proofs[n] = dict(key=self.keys[n], passed=result["passed"], run=record["run"])
+                            if n in self.suites:
+                                rows = dict(self.retained[n])
+                                for case in self.selected[n]:
+                                    rows[case] = dict(key=self.case_key(n, case), run=record["run"])
+                                need(set(rows) == set(self.suites[n]), "Incomplete case inventory")
+                                proof.update(cases=rows, passed=len(rows))
+                                result["passed"] = len(rows)
                 if not self.diagnostic:
                     save(self.root, LOCAL, self.body)
                 for job in pending.values():
@@ -304,7 +410,15 @@ class Plan:
 
     def complete(self, record):
         need(set(self.proofs) == set(self.units), "Missing isolated checks")
-        record["execution"]["digest"] = digest([record["run"], record["freeze"], self.proofs])
+        if self.detail:
+            self.body["cycle"]["count"] += 1
+            save(self.root, LOCAL, self.body)
+        record["execution"]["digest"] = execution_digest(record)
+
+
+def execution_digest(record):
+    data = record["execution"]
+    return digest([record["run"], record["freeze"], {k: v for k, v in data.items() if k != "digest"}])
 
 
 def verify(root, p, cfg, record):
@@ -313,10 +427,24 @@ def verify(root, p, cfg, record):
     data = record["execution"]
     proofs = data["proofs"]
     need(set(proofs) == set(cfg["admission"]["units"])
-         and data["digest"] == digest([record["run"], record["freeze"], proofs])
+         and data["digest"] == execution_digest(record)
          and all(proof["passed"] == record["checks"][n]["passed"] for n, proof in proofs.items()),
          "Check unit receipts")
     files = {}
     need(ws.plan(root, p["level"], snapshot=files)[0] == p, "Project drift")
     plan = Plan(root, p, cfg, files, {})
     need(all(plan.keys[n] == proof["key"] for n, proof in proofs.items()), "Unit environment drift")
+    if plan.detail:
+        views = plan.detail["views"]
+        need(set(data["renders"]) == set(views), "Missing visual checks")
+        for guard, ids in views.items():
+            precision.verify_views(ids, data["renders"][guard])
+        need(set(data["cases"]) == set(plan.suites) == set(data["kept"]), "Unbound case selection")
+        for name, cases in plan.suites.items():
+            selected = data["cases"][name]
+            rows = proofs[name]["cases"]
+            need(set(rows) == set(cases) and len(cases) == proofs[name]["passed"]
+                 and selected == sorted(k for k, v in rows.items() if v["run"] == record["run"])
+                 and data["kept"][name] == len(rows) - len(selected)
+                 and all(r["key"] == plan.case_key(name, k) and re.fullmatch("[a-f0-9]{32}", r["run"])
+                         for k, r in rows.items()), "Invalid case evidence")

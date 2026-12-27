@@ -1,4 +1,4 @@
-# Loomix Harness 4.5
+# Loomix Harness 4.6
 
 **Keep everyday work simple. Bring in a second opinion when the decision warrants it.**
 
@@ -8,7 +8,21 @@ Loomix Harness, formerly Loom Lite, gives coding agents a repeatable way to unde
 
 **First visit?** Open [GUIDE.html](GUIDE.html) from the download in any modern browser. It works offline. Then tell your agent “Connect Loomix to this project, keep our current checks and show me what is missing.” Choose defaults to keep working or guided setup to decide how much the agent may do.
 
-## What changed in 4.5?
+## What changed in 4.6?
+
+**A new text color can be a small change.** A project can now tell Loomix exactly which test methods depend on a function's foreground color, a default size or a design token. A test that starts an unknown worker stays in the selection. Neighbors in the same test file can keep valid results.
+
+- **See the plan.** `admit plan` lists case IDs, retained counts, affected values, estimated heavy work and the reason for each expensive check.
+- **Check the image.** A fresh adapter compares every required view with an independent reference. The planner checks text contrast and binds results to the reviewed source.
+- **Keep a cold control.** Set a full regression interval by time and count. Unknown edits, protected changes and releases still need broad checks.
+
+[Set up case selection](references/precision.md) · [Read the example policy](examples/precision/policy.json) · [Run the local benchmark](tests/benchmark46.py)
+
+**Upgrading from the last public release, 4.2?** This distribution also includes the engineering reviews from 4.3, early diagnostics and queue controls from 4.4, and the review freeze, worker limits and combined delivery from 4.5. Follow the [upgrade procedure](#upgrade-an-adapted-project). Preserve the project's existing checks. Precision is opt-in and requires a reviewed map and a comparison against the complete suite.
+
+In a [measured report-rendering example](references/precision.md#what-a-measurement-means), a color edit went from 182 tests in one batch to 22 consumer tests plus 14 image comparisons. The median for that batch fell from 55.61 to 13.54 seconds. End-to-end time also depends on the project's other checks.
+
+### Also included from 4.5
 
 - **Keep small changes small.** [See which checks will run](references/admission.md). A changed font token refreshes its render and dependencies. An unchanged isolated parser can keep its result. A migration or release still requires fresh coverage.
 - **Catch blockers before the long run.** Check prerequisites and gather all required reviews before freezing. [Share worker capacity](references/resources.md) and give focus-sensitive checks exclusive access among participating sessions.
@@ -26,7 +40,7 @@ Loomix Harness, formerly Loom Lite, gives coding agents a repeatable way to unde
 ### More workflow tools
 
 - **Find out where time went.** [Task measurements](references/performance.md) separate declared waits, repeated checks and work between milestones. Compare matched trials with quality and cost data. An incomplete pair stays visible and blocks the speed comparison.
-- **Shorten the editing loop.** [Isolated diagnostics](references/preflight.md#optional-isolated-diagnostics) can run concurrently and reuse unchanged inputs when explicitly configured. The final qualification always runs fresh.
+- **Shorten the editing loop.** [Isolated diagnostics](references/preflight.md#optional-isolated-diagnostics) can run concurrently and reuse unchanged inputs when explicitly configured. Final qualification checks every obligation using fresh or eligible content-bound evidence.
 - **See who else is editing.** [Shared plans](references/teams.md#shared-task-registry) flag competing claims on files, components and contracts. A session can end while its isolated test keeps running.
 - **Trace a library change.** Follow a [token or component](references/impact.md) to affected screens and platforms, compare four local exports and generate an [offline site for four audiences](references/design-system.md#publish-guides-for-different-roles).
 
@@ -162,6 +176,7 @@ Review every command, executable and input before trusting a candidate. Adapters
 | `test --trust HASH` | Run configured checks. Required for a two-pass checkpoint. |
 | `admit plan` and `admit status` | Preview final work and see which pre-reviews are outstanding. |
 | `admit review` and `admit ready` | Freeze after independent checks and validate prerequisites for an external runner. |
+| `qualify --trust HASH --reason regression` | Force a cold comparison on an approved candidate. |
 | `qualify --trust HASH` | Require every obligation. Run all fresh checks and models, validating any eligible isolated unit proofs. |
 | `review` | Record actual independent findings for that exact run. Managed tasks and strict or higher levels require independent review. |
 | `seal` and `verify` | Bind and recheck results, required reviews and the candidate. |

@@ -162,7 +162,10 @@ def command(root, p, cfg, a, files):
             deferred.add(final)
             selected = (selected - deferred) | {m["id"] for m in cfg["models"]}
     # Never let a broad diagnostic fallback start an explicitly final-only native suite.
-    deferred.update(selected.intersection(cfg.get("admission", {}).get("heavy", [])))
+    admission = cfg.get("admission", {})
+    deferred.update(selected.intersection(admission.get("heavy", [])))
+    # A wide diagnostic pass cannot spend or revoke final per-case evidence.
+    deferred.update(selected.intersection(admission.get("precision", {}).get("suites", {})))
     selected -= deferred
     need(selected and selected <= all_ids, "No eligible diagnostics. Configure a cheap readiness adapter")
     import time
@@ -191,7 +194,7 @@ def previous(root, run):
     return {}
 
 
-def isolated_check(root, check, inputs, files, stage):
+def isolated_check(root, check, inputs, files, stage, selection=None):
     import shutil
     import tempfile
     import time
@@ -213,7 +216,13 @@ def isolated_check(root, check, inputs, files, stage):
                     shutil.copyfileobj(original, copy)
                 need(ws.checksum(target) == files[path][0], "Changed preflight input")
                 target.chmod(0o600 | files[path][1])
-            result = invoke(check, folder, {"id": name}, isolated=True)
+            packet = {"id": name}
+            if selection:
+                packet["cases"] = selection[1]
+            result = invoke(check, folder, packet, isolated=True)
+            if selection:
+                import precision
+                result = precision.check_results(*selection, result)
             counts(result, name)
         stage["status"] = "passed"
         return result

@@ -104,7 +104,9 @@ def run(root, p, cfg, trust, qualify, *, selected=None, reason="auto", source=No
             stamp = precheck.frozen(root, p, cfg, starting=True)
     if qualify:
         need(not p["missing"], "Complete missing obligations in plan")
-    if reason == "environment" and cfg.get("admission", {}).get("units"):
+    if reason == "regression":
+        need(qualify, "Use qualify for a periodic regression")
+    if reason in ("environment", "regression") and cfg.get("admission", {}).get("units"):
         # Fence old evidence before any queue, probe or readiness failure. Also mask shared baselines.
         import partitions
         save(root, partitions.LOCAL, {"reset": True})
@@ -193,7 +195,18 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket,
                     need(actual == m["expected"], "State trace mismatch: " + name)
                     record["models"][name] = metrics(m)
                 else:
-                    result = invoke(checks.get(name) or early[name], root, {"id": name})
+                    packet = {"id": name}
+                    views = cfg.get("admission", {}).get("precision", {}).get("views", {}).get(name)
+                    if views:
+                        packet["views"] = views
+                    result = invoke(checks.get(name) or early[name], root, packet)
+                    if views:
+                        import precision
+                        need(type(result) is dict, "Expected render evidence")
+                        renders = result.pop("renders", None)
+                        precision.verify_views(views, renders)
+                        if qualify:
+                            record["execution"].setdefault("renders", {})[name] = renders
                     counts(result, name)
                     if name in checks or selected is not None:
                         record["checks"][name] = result

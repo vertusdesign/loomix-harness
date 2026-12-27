@@ -1,5 +1,7 @@
 # Reduce full reruns without weakening admission
 
+[Precision suites](precision.md) are final-only. Configure a cheap diagnostic for early feedback so a broad selection cannot consume or invalidate the per-case results.
+
 See [delivery](delivery.md) for feedback budgets, branch queues and retry rules.
 
 Separate iteration from acceptance. Optimize the point at which the first complete run happens. Never treat diagnostic success as a final proof.
