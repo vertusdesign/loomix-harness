@@ -33,8 +33,9 @@ CORE = (
     "verify release report checkpoint handoff design preflight timings"
 ).split() + ACTIONS
 ATTENTION = ("bulk", "watch", "intake", "presence", "prose", "localization", "study", "impact", "capacity", "architecture", "assurance", "model-trials")
-LOCAL = (*ATTENTION, "route", "system", "parallel", "coordinate", "performance")
+LOCAL = (*ATTENTION, "bills", "route", "system", "parallel", "coordinate", "performance")
 MODULES = {
+    "bills": "bills",
     "finish": "completion",
     "bulk": "bulk",
     "watch": "watch",

@@ -8,6 +8,14 @@ Loomix Harness, formerly Loom Lite, gives coding agents a repeatable way to unde
 
 **First visit?** Open [GUIDE.html](GUIDE.html) from the download in any modern browser. It works offline. Then tell your agent “Connect Loomix to this project, keep our current checks and show me what is missing.” Choose defaults to keep working or guided setup to decide how much the agent may do.
 
+## Focused methods in 4.8.2
+
+Tell your agent what you want in ordinary language. “Compare our plans for a seasonal team”, “Check whether this answer cites the right page” and “Show where the demo actually confirms the upload” need different evidence. The agent selects the relevant [routes](references/routing.md). These methods work from the installed guides and approved inputs. They do not install outside skills or publish anything.
+
+- Compare [pricing, search and content](references/market.md). From this folder try `python -I -B -X utf8 scripts/loomix.py bills --input examples/bills.json`. Compare a one-month trial that ends just over the limit with a full year.
+- Choose an [art direction](references/direction.md), critique a website or prepare a poster. Use [browser checks](references/browser.md) for rendered interactions.
+- Review [recordings and edit decisions](references/video.md), [challenge a plan](references/decisions.md) or [edit a draft](references/writing.md). See [what was adapted](SOURCES.md#focused-methods-in-482).
+
 ## Finishing a change in 4.8.1
 
 A verified feature branch can still be waiting for integration. Follow [delivery](references/delivery.md#finish-the-requested-work) through the requested destination. The optional document map requires review of the affected guides before qualification. `loomix finish` compares a verified local target with a supplied live GitHub observation. No remote write is implicit.

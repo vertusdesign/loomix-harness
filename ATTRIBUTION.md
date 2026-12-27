@@ -92,3 +92,7 @@ implementation adapts their methodology and selected data interfaces. See
 modifications and limits. Original workflow, validation, report and fixture
 implementations are distributed under the accompanying license. No upstream
 endorsement is implied.
+
+## Focused methods
+
+The [4.8.2 source record](SOURCES.md#focused-methods-in-482) credits Vasyl Khmarenko, Corey Haines, Matt Pocock, juliusbrussee, Vercel Labs, UIZZE, Anthropic, kar2phi, Browser Use, Himanshu Bhardwaj and contributors alongside the earlier writing references. Loomix supplies its own guides, examples and implementation. These projects do not endorse this adaptation.

@@ -4,7 +4,7 @@ Begin with one decision. In the [workshop](../examples/workshop/ui/index.html), 
 
 ## Visual references
 
-Use authorized examples to isolate one useful property and its boundary. Compare it to an existing component first. For example, keep the unchanged draft and place the failure explanation beside it. Use a theme duration if the message animates, interrupt safely and expose it immediately with reduced motion. Verify a single announcement, stable focus, keyboard access, a long translation and the actual retry count. Record provenance and rights with the decision. Avoid copying layouts, illustrations, prompts or code. For public discoverability add [snapshot review](presence.md).
+Use authorized examples to isolate one useful property and its boundary. Compare it to an existing component first. For example, keep the unchanged draft and place the failure explanation beside it. Use a theme duration if the message animates, interrupt safely and expose it immediately with reduced motion. Verify a single announcement, stable focus, keyboard access, a long translation and the actual retry count. Record provenance and rights with the decision. Avoid copying layouts, illustrations, prompts or code. For public discoverability add [snapshot review](presence.md). When the brief calls for a new visual language, route `art-direction`. For a website critique use `web-review` and tie each finding to an observable task.
 
 ## Limits
 

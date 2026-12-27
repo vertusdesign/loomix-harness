@@ -14,9 +14,13 @@ Use only explicitly supplied, authorized samples of the relevant genre, language
 
 Write a fresh passage. Compare it with the held-out piece on those choices. Drop weak generalizations, preserve useful variation and check the result against the brief. Describe observable preferences without impersonating the author, copying catchphrases or claiming identity. Keep examples and observations local to this task.
 
+Group samples by language, audience and channel first. A support reply and an essay can legitimately have different rhythms. For a reusable preference, give the context, recurring choice, exception and confidence. Keep an uncertain pattern tentative. Never send samples to validators or turn them into a persistent identity across tasks.
+
 ## Edit for the reader, then verify meaning
 
 Read the draft aloud. Replace a vague endorsement with its source, a general benefit with the actual effect and an empty preface with the point. Keep intentional rhythm, quotations and appropriate technical terms. Apply conventions of the target language. Punctuation and formal phrasing alone do not establish a defect.
+
+Reread as a stranger. Could the last sentence be pasted into any article? Replace it with an evidenced consequence or cut it. In Ukrainian, prefer a direct verb and natural word order over translated sales language. Remove stray chatbot closings and template scaffolding. Keep necessary qualifications, deliberate repetition, source links and the author's own voice.
 
 Compare each meaning unit with the original. Check who does what to whom, negation, permission, obligation, conditions, quantities and units, names, quotes, citations, URLs, code, placeholders and markup. Check that a moved number still qualifies the same item. Preserve tone and uncertainty. Flag material ambiguities or unsupported corrections separately when needed. Deliver clean copy when requested.
 
@@ -32,7 +36,7 @@ loomix --root /work/text prose draft.md --sample a.md --sample b.md --holdout c.
 
 Options combine. Give each of 1–12 samples its own flag. The optional holdout requires samples. The draft, samples and holdout must be distinct after ignoring whitespace differences and case. The command reads only the named documents. It prints no passages and stores no profile. Use neutral filenames if shell history is sensitive.
 
-- `cues` counts selected English and Ukrainian prefaces, promotional language and vague attributions, with the first line to inspect. Keep wording that serves the reader.
+- `cues` counts selected English and Ukrainian prefaces, promotional language, vague attributions, stock replies and generic conclusions, with the first line to inspect. A quoted example may match. Keep wording that serves the reader.
 - `changes` is null without an original. With one, it counts added and removed matches per category, preserving repetitions. Categories overlap. It checks common numeric forms and units, placeholders, code spans, links, qualifiers and citation patterns. Formatting and translation may trigger changes. Swapped labels, unrecognized units and changed meaning can escape these checks.
 - `profile` gives the minimum, median and maximum across sample documents only. Compare draft and holdout separately. Counts of words, sentences, questions and paragraphs and median sentence length are rough clues. Abbreviations, URLs and markup can distort them. They provide no authorship or AI detection score.
 

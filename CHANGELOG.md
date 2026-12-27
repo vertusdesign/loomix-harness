@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.8.2 · Choose a method for the request
+
+- Add 17 on-demand intents across five guides. Read the relevant sections for decisions, product marketing, design direction, browser tasks and video.
+- Compare prepaid plans from a local schedule with `bills`. Show exact fees, overage and committed months for each scenario.
+- Add Ukrainian and English editorial cues, preserve the author's context and screen explicit risks even in review-only requests.
+- Include [source revisions and limits](SOURCES.md#focused-methods-in-482). The installer needs no external skill downloads.
+
 ## 4.8.1 · Follow through to the destination
 
 - Distinguish a verified candidate, promotion and remote observation. Require an explicit review for mapped documentation in managed tasks.

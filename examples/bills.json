@@ -1,0 +1,64 @@
+{
+  "currency": "USD",
+  "plans": [
+    {
+      "id": "monthly",
+      "term_months": 1,
+      "fee": 1200,
+      "included": 100,
+      "extra": 5
+    },
+    {
+      "id": "annual",
+      "term_months": 12,
+      "fee": 12000,
+      "included": 100,
+      "extra": 5
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "low",
+      "usage": [
+        99
+      ]
+    },
+    {
+      "id": "limit",
+      "usage": [
+        100
+      ]
+    },
+    {
+      "id": "first-extra",
+      "usage": [
+        101
+      ]
+    },
+    {
+      "id": "early-exit",
+      "usage": [
+        80,
+        120,
+        100
+      ]
+    },
+    {
+      "id": "year",
+      "usage": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ]
+    }
+  ]
+}

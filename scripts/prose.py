@@ -47,6 +47,10 @@ CUES = {
     "preface": r"it is (?:important|worth) (?:to note|noting) that|варто зазначити,? що|слід відзначити,? що",
     "vague_source": r"experts (?:say|agree|believe)|studies show|експерти (?:кажуть|вважають)|дослідження показують",
     "promotion": r"game[- ]changing|best[- ]in[- ]class|безпрецедентн\w*|революційн\w*",
+    "stock_reply": r"hope this helps|сподіваюсь,? це допоможе|сподіваюся,? це допоможе"
+                   r"|дайте знати,? якщо|не соромтеся звертатися",
+    "vague_conclusion": r"підкреслюючи важливість|демонструючи потенціал"
+                        r"|відкриває нові горизонти|underscoring the importance of",
 }
 
 

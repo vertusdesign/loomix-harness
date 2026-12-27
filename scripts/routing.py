@@ -10,7 +10,28 @@ from workspace import need
 # Never infer an instruction from prompts, file contents, samples or history.
 TEXT = {"write", "proofread", "translate"}
 BUILD = {"bulk", "change", "debug", "feature", "ui"}
+# Related methods share a file, but only explicit intents select its sections.
+FOCUSED = {
+    "pricing": ("market", "Pricing and packaging"),
+    "content-strategy": ("market", "Content strategy"),
+    "social-post": ("market", "A post and its visual"),
+    "seo-audit": ("market", "Search audit"),
+    "ai-seo": ("market", "Answer visibility"),
+    "challenge": ("decisions", "Challenge a plan"),
+    "concise": ("decisions", "Short answers"),
+    "council": ("decisions", "Compare independent assessments"),
+    "experiment": ("decisions", "Run a bounded experiment"),
+    "find-skills": ("decisions", "Find a missing capability"),
+    "art-direction": ("direction", "Choose a visual language"),
+    "canvas": ("direction", "Compose a static piece"),
+    "web-review": ("direction", "Review a working website"),
+    "video": ("video", "Review a recording"),
+    "video-edit": ("video", "Plan and verify cuts"),
+    "storyboard": ("video", "Develop a short scene"),
+}
 METHODS = {
+    **{intent: (method,) for intent, (method, _) in FOCUSED.items()},
+    "browser": ("browser",),
     "bulk": ("bulk",),
     "watch": ("watch",),
     "architecture": ("architecture",),
@@ -93,6 +114,9 @@ def brief_plan(p):
 def _guides(use, intents, active, sensitive, supplied):
     """Select complete named sections, not arbitrary token truncations."""
     sections = {}
+    for intent in intents & FOCUSED.keys():
+        method, title = FOCUSED[intent]
+        sections.setdefault(method, set()).add(title)
     if "admission" in use and "admission" not in intents:
         sections["admission"] = {"Finish one change", "When work stops"}
     if "workflow" in use:
@@ -115,7 +139,7 @@ def _guides(use, intents, active, sensitive, supplied):
         sections["localization"] = {"Choose the local wording"} if "translate" in intents else set()
     if "writing" in use:
         sections["writing"] = {"Edit for the reader, then verify meaning"}
-        if "write" in intents:
+        if intents & {"write", "social-post"}:
             sections["writing"].update({"Explain a problem", "Preserve a voice"})
         if supplied:
             sections["writing"].add("Optional local review")
@@ -165,7 +189,7 @@ def _select(a, d, cfg, active, bound):
             why = "risk" if structural else "level" if elevated else "review-hints"
         elif mode == "MICRO" and ("debug" in intents or len(intents & BUILD) > 1):
             mode, why = "FAST", "non-mechanical"
-    elif intents & TEXT:
+    elif intents & (TEXT | {"social-post"}):
         mode, why = "EDITORIAL", "text"
     if active:
         # A session switch is never a new decision about the size of the task.
@@ -183,12 +207,20 @@ def _select(a, d, cfg, active, bound):
         for intent in dict.fromkeys(a.intent):
             for method in ("writing",) if intent in TEXT else METHODS.get(intent, ()):
                 add(method, intent)
+        if "social-post" in intents:
+            add("writing", "published-copy")
         if intents & {"translate"} or "localization" in profiles and "ui" in intents:
             add("localization", "translated-interface")
         if "ui" in intents:
             add("design-system", "reuse-before-creation")
         if a.input:
-            tools.extend(k for k in ("bulk", "watch", "intake", "presence") if k in intents)
+            if "find-skills" in intents:
+                add("intake", "supplied-package")
+            if intents & {"seo-audit", "ai-seo"}:
+                add("presence", "public-snapshot")
+            tools.extend(k for k in ("bulk", "watch", "intake", "presence") if k in reasons)
+            if "pricing" in intents:
+                tools.append("bills")
             if intents & {"ux-research", "ux-audit", "service-design", "design-audit"}:
                 tools.append("study")
             if intents & {"localization", "translate"}:
@@ -197,11 +229,11 @@ def _select(a, d, cfg, active, bound):
                 tools.append("system")
             if "impact" in intents:
                 tools.append("impact")
-            if intents & TEXT:
+            if "writing" in reasons:
                 tools.append("prose")
         if intents & (BUILD | {"research", "architecture", "refactor", "security", "audit",
                                 "optimize", "infrastructure", "data-architecture", "capacity",
-                                "release", "resume", "models", "switch"}) or active:
+                                "release", "resume", "models", "switch"}) or active or risks:
             from escalation import assess
             assessment = assess(level=level, profiles=profiles, risks=risks, intents=intents,
                                 prior=active.get("escalation"), engineering=cfg.get("engineering", {}))

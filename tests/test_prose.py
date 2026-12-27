@@ -30,6 +30,15 @@ class ProseTests(unittest.TestCase):
         args = self.parser.parse_args(["prose", "draft", *options])
         return prose.command(self.root, args)
 
+    def test_generic_closings_remain_advisory_and_private(self):
+        draft = "Пропозиція для Марка.\nДемонструючи потенціал.\nСподіваюся, це допоможе."
+        data = self.review(draft)
+        self.assertEqual(data["cues"]["stock_reply"], {"first_line": 3, "count": 1})
+        self.assertEqual(data["cues"]["vague_conclusion"]["first_line"], 2)
+        self.assertNotIn("Марка", json.dumps(data, ensure_ascii=False))
+        self.assertEqual((self.root / "draft").read_bytes(), draft.encode())
+        self.assertFalse(self.review("Збережено. Час відновлення становить 2 хвилини.")["attention"])
+
     def test_ua_en_cues_are_prompts_and_private(self):
         with (
             patch("subprocess.run", side_effect=AssertionError),

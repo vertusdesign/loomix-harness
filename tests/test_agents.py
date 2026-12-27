@@ -217,6 +217,11 @@ class Agents(unittest.TestCase):
             selected = cli(installed, "route", "proofread", "--read")
             self.assertEqual(selected["use"], ["writing"])
             self.assertIn("verify meaning", selected["guides"]["writing"])
+            selected = cli(installed, "route", "pricing", "art-direction", "video", "challenge",
+                           "browser", "--read")
+            self.assertEqual(set(selected["guides"]), {"market", "direction", "video", "decisions", "browser"})
+            (self.root / "schedule.json").write_bytes((installed / "examples/bills.json").read_bytes())
+            self.assertEqual(cli(installed, "bills", "--input", "schedule.json")["rows"][4]["total"], "1205")
             self.assertFalse(
                 cli(installed, "presence", "--html", "page.html", "--url", "https://example.org")[
                     "attention"
