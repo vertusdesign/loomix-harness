@@ -64,6 +64,7 @@ def lock(folder, key, wait=5):
     path = folder / (key + ".lock")
     plain(path)
     start = time.monotonic()
+    delay = 0.01
     with path.open("a+b") as stream:
         while True:
             stream.seek(0)
@@ -76,8 +77,11 @@ def lock(folder, key, wait=5):
                     fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except OSError:
+                remaining = wait - (time.monotonic() - start)
+                require(remaining > 0, "Check busy. Resume after the active run")
+                time.sleep(min(delay, remaining))
                 require(time.monotonic() - start < wait, "Check busy. Resume after the active run")
-                time.sleep(0.1)
+                delay = min(0.1, delay * 2)
         yield round(time.monotonic() - start, 3)
 
 

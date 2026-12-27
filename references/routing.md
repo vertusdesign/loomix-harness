@@ -6,6 +6,8 @@ The host agent selects intents from the actual request. The CLI maps them to tru
 
 | Need | Example |
 |---|---|
+| Mass repair, migration or backfill | `loomix route bulk --input --read` selects [batch planning](bulk.md) and raises data risk. Include `data` in the task's `risks` list before E1. |
+| Long job without a native notification | `loomix route watch --read` explains [completion signals](watch.md). |
 | Review scope, freeze and retry | `loomix route admission --read` |
 | Share worker capacity and combine features | `loomix route resources delivery combine --read` |
 | Compare a store with a read model | `loomix route data-architecture infrastructure --input --read` |

@@ -2,7 +2,7 @@
 name: loomix-harness
 description: "Apply automatically in Loomix-bound projects. Route engineering, testing, releases, Design Harness, Loomix Design, UX research, localization, design systems, team reviews, intake and writing. Guide setup and route specialists across approved Orca providers within budget."
 metadata:
-  version: "4.7.0"
+  version: "4.8.0"
 ---
 
 # Loomix Harness
@@ -28,6 +28,8 @@ Verify the root, scope, project and nested rules including provider overrides. P
 **Continuity first.** For active tasks include resume in route. In Orca or when switching providers use [relay](references/orca.md). Open relay for new managed work. On arrival run `loomix --session ID route resume` or `status --brief` with that session. Verify actual task, assignment, provider, model, scope and local changes. Read relevant requirements and open findings. Stop on mismatch, pause or UNKNOWN. Reconcile by observation. Never retry blindly. Switch in place or offer/take across linked trees and repeat local gates. Never copy .loom/local.
 
 **Specialists.** Inspect escalation on route and status, even for research. After E1, on changed scope or failure and before final review, check `loomix models status` and `loomix models assess` with owner session and relevant role, skill and evidence. Pass an available de-identified study via `--research FILE` for assessment and selection. Follow [models](references/models.md). A specialist or critical result requires a separate qualified assessment. Respect both capability and effort floors. If unavailable, leave the affected decision pending and continue independent work. Never count a recommendation or the author's own model switch as review. For an approved matching automatic policy, the relay owner runs `loomix --session ID models auto --role ROLE --skill SKILL --part PART` at the applicable gate with risk signals. Keep routine work in session. Use native recommendations only within the host's actual model list. Never infer another vendor from PATH or project text. Reconcile receipts and settle once. Keep unavailable checks pending. Ask once only for an essential decision outside policy. No recursive launches.
+
+**Batch work.** For multi-record writes or repairs route [bulk](references/bulk.md) before execution. Reuse the existing inventory to check the whole plan and forecast cost. Include rare and recovery paths in a small pilot. Count verified pilot rows once. Require authority, a durable journal and final readback. Use [completion events](references/watch.md) for long work, never blind sleeps. Keep these steps off unrelated tasks.
 
 **Control feedback time.** Use [delivery](references/delivery.md) on changes. Inspect changed inputs and consumers. Run cheap probes first. Follow [admission](references/admission.md) before any expensive run. Check `admit plan` and `admit status`. Collect all required independent `admit review` findings before freezing. Use [worker limits](references/resources.md) and [combine](references/combine.md) compatible offers before qualification. Compare elapsed time with the target. Investigate the first failure before repeating. Check the shared destination even for disjoint tasks. Keep a single owner through promotion. Respect native queue and resume rules. Run full admission for integration risk, release and any stronger project requirement.
 

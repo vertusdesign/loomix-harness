@@ -26,13 +26,19 @@ SENSITIVE = re.compile(
     r"deployment|packag(e|ing)|workflows?|dependencies|permissions?|fixtures?)([._/\\-]|$)", re.I)
 
 
+PROTECTED_TEST = re.compile(
+    r"(^|_)(helpers?|runners?|shared|common|discovery|conftest|mutation[s]?|faults?|"
+    r"isolation|boundaries|boundary|native|setup|teardown|payments?|delivery|destructive|"
+    r"release|integration|infrastructure|migrations?|permissions?|schemas?|contracts?)(_|$)")
+
+
 def names(items, choices):
     return strings(items) and len(set(items)) == len(items) and set(items) <= set(choices)
 
 
 def validate(cfg, files):
     spec = cfg["admission"]
-    need(type(spec) is dict and set(spec) <= {"environment", "areas", "units", "tools", "probes", "required", "heavy", "precision"},
+    need(type(spec) is dict and set(spec) <= {"environment", "areas", "units", "tools", "probes", "required", "heavy", "precision", "isolated_tests"},
          "Invalid admission policy")
     inputs = {n for n in files if not n.startswith(".loom/")}
     early = cfg.get("preflight", {})
@@ -49,6 +55,8 @@ def validate(cfg, files):
     if "precision" in spec:
         need("areas" in spec and "units" in spec, "Precision requires isolated checks")
         precision.validate(cfg, inputs)
+    if "isolated_tests" in spec:
+        need("units" in spec and "areas" in spec, "Map each isolated test to a unit")
     if not set(spec) & {"areas", "units", "environment"}:
         return
     areas, units = spec.get("areas"), spec.get("units")
@@ -81,6 +89,26 @@ def validate(cfg, files):
              and argv[-1].endswith(".py") and not argv[-1].startswith("-") and "{loom}" not in argv[-1],
              "Use a reviewed, isolated Python check with its own declared script")
 
+    # Only reviewed test leaves may vary. Test helpers, adapters and discovery stay protected.
+    leaves = spec.get("isolated_tests", [])
+    need(names(leaves, inputs), "Declare unique isolated test paths")
+    if leaves:
+        wanted = set(leaves)
+        owner_map = {}
+        direct = {a for unit in units.values() for a in unit["areas"]}
+        runners = {check["argv"][-1] for check in cfg["checks"]}
+        for name, area in areas.items():
+            for path in area["files"]:
+                if path in wanted:
+                    owner_map.setdefault(path, set()).add(name)
+    for path in leaves:
+        leaf = re.fullmatch(r"tests/test_([a-z][a-z0-9_]{0,95})\.py", path)
+        owners = owner_map.get(path, set())
+        need(leaf and not SENSITIVE.search(leaf[1]) and not PROTECTED_TEST.search(leaf[1])
+             and len(owners) == 1
+             and all(areas[n]["tier"] == "module" for n in owners)
+             and owners & direct and path not in runners,
+             "Keep shared tests, helpers and runners protected")
     if builtin:
         expected = {p for p in inputs if p.startswith("tests/") and
                     (Path(p).match("test*.py") or Path(p).name == "__init__.py")}
@@ -192,6 +220,7 @@ class Plan:
         self.inputs, self.keys, self.proofs = {}, {}, {}
         self.sources = {}
         self.tier, self.reason = "critical", "no-units"
+        self.test_edits = set()
         if not self.units:
             return
         old = baseline(root, cfg)
@@ -243,6 +272,7 @@ class Plan:
         exact = old.get("candidate") == p["candidate"] and old.get("freeze") == digest(stamp)
         from escalation import assess
         risk = assess(task=task, changed=changed)["risk"]
+        self.test_edits = changed.intersection(spec.get("isolated_tests", ()))
         affected = {key for path in changed for key in owners.get(path, [])}
         tiers = [self.areas[k]["tier"] for k in affected]
         self.reason = "fresh"
@@ -283,7 +313,7 @@ class Plan:
         if exact and not old.get("seal"):
             self.reason = "resume"
         elif (risk == "critical" or "critical" in tiers or changed & protected
-              or not changed <= owners.keys() or any(SENSITIVE.search(n) or n.startswith(".loom/")
+              or not changed <= owners.keys() or any((SENSITIVE.search(n) and n not in self.test_edits) or n.startswith(".loom/")
               or self.scope[n][1] != previous[n][1] for n in changed)
               or any(not any(k in d for d in deps.values()) for k in affected)):
             self.reason = "protected-or-unknown"
@@ -302,6 +332,8 @@ class Plan:
             self.body["cycle"] = dict(old["cycle"])
         forced = set(p.get("task", {}).get("requirements", {}).values())
         for name, key in self.keys.items():
+            if self.test_edits.intersection(self.inputs[name]):
+                continue
             proof = old["proofs"].get(name)
             if name in self.suites:
                 if name not in forced and type(proof) is dict:
@@ -349,6 +381,9 @@ class Plan:
         final = set(self.p["checks"]) | set(self.p["models"])
         probes = set(self.cfg.get("admission", {}).get("probes", []))
         extra = {}
+        if self.test_edits:
+            extra["changed_test_consumers"] = sorted(n for n, files in self.inputs.items()
+                                                      if self.test_edits.intersection(files))
         if self.detail:
             kinds = {k: self.detail["targets"][k]["kind"] for k in sorted(self.edits)}
             fresh = final - self.sources.keys()
@@ -356,7 +391,7 @@ class Plan:
             change_types = set(kinds.values()) | self.boundaries
             if self.reason == "unproven-presentation":
                 change_types.add("unknown-behavior")
-            extra = dict(control_epoch=self.control["epoch"], targets=kinds, change_types=sorted(change_types), cases=self.selected,
+            extra.update(control_epoch=self.control["epoch"], targets=kinds, change_types=sorted(change_types), cases=self.selected,
                          kept={n: len(rows) for n, rows in self.retained.items()},
                          costs=costs, estimated_heavy_seconds=sum(v["seconds"] for v in costs.values()))
         return dict(**extra, prerequisites=sorted((early - final) | probes), candidate=self.p["candidate"], tier=self.tier, reason=self.reason,

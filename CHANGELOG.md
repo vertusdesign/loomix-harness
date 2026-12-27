@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.8.0 · Check a batch before it grows
+
+- Forecast requests, elapsed time and cost from a redacted inventory. Check the full parent graph, select representative pilot rows and account for confirmed work. Stop on unknown outcomes or budget drift.
+- Prefer completion events. Provide a bounded, read-only observer for existing local reporters. Make initial lock and worker contention checks responsive.
+- Allow reviewed test leaves inside existing isolated units. Recheck every consumer. Keep sensitive, native and release gates fresh. Identify repeated successful diagnostics for inspection.
+- Route these tools only for relevant tasks. Preserve earlier project settings. See [batch planning](references/bulk.md), [waiting](references/watch.md) and [admission](references/admission.md).
+
 ## 4.7.0 · From request to verified result
 
 - Combine an up-to-date plan with routing. Reuse matching guides across related requests and compact large case and proof lists for display.

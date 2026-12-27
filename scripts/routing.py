@@ -9,8 +9,10 @@ from workspace import need
 
 # Never infer an instruction from prompts, file contents, samples or history.
 TEXT = {"write", "proofread", "translate"}
-BUILD = {"change", "debug", "feature", "ui"}
+BUILD = {"bulk", "change", "debug", "feature", "ui"}
 METHODS = {
+    "bulk": ("bulk",),
+    "watch": ("watch",),
     "architecture": ("architecture",),
     "security": ("security", "assurance"),
     "refactor": ("refactor", "assurance"),
@@ -140,6 +142,8 @@ def _select(a, d, cfg, active, bound):
     requested = "release" if "release" in intents else a.level
     profiles, level, checks = ws.policy(d, cfg, requested)
     risks = set(a.risk) | set(active.get("risks", []))
+    if "bulk" in intents:
+        risks.add("data")
     building = bool(intents & BUILD)
     elevated = LEVELS.index(level) >= LEVELS.index("strict")
     structural = bool(risks or "feature" in intents or "release" in intents)
@@ -182,7 +186,7 @@ def _select(a, d, cfg, active, bound):
         if "ui" in intents:
             add("design-system", "reuse-before-creation")
         if a.input:
-            tools.extend(k for k in ("intake", "presence") if k in intents)
+            tools.extend(k for k in ("bulk", "watch", "intake", "presence") if k in intents)
             if intents & {"ux-research", "ux-audit", "service-design", "design-audit"}:
                 tools.append("study")
             if intents & {"localization", "translate"}:

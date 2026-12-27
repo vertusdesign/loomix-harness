@@ -2,6 +2,12 @@
 
 Measure elapsed time, repeat work, context and quality together. A successful diagnostic gives feedback. Only the project’s normal qualification, independent review, seal and verification can grant acceptance. Keep all mandatory native tests, models, accessibility checks, mutations and release controls.
 
+## Keep checks off the critical path
+
+For multi-record writes use [batch planning](bulk.md) inside the existing dry run and [completion events](watch.md) for background work. Never add a full acceptance cycle for these diagnostics. Compare equal work from start to verified result. Overlapping durations count once. Show the time to first useful feedback separately. Report a slower control or a missing measurement. Keep the faster safe method.
+
+`calibrate report` includes `inspect_repeats`. It flags retried successful preflight adapters with matching candidate, policy, task scope and selection. A failure, interruption, environment reset or cold control breaks the sequence. Values are summed adapter time and may overlap. Check for new external state, distinct invariants and required independent confirmations before eliminating a duplicate. The report never skips tests. For reviewed independent test files see [admission](admission.md).
+
 ## Choose the cheapest next step
 
 1. At intake start [measurement](performance.md) before planning. Managed `start` adopts an open measurement. For an adapted project, `loomix route change --read --reuse new --with-plan` returns the relevant guides and the current compact plan in one process. Inspect gaps, the risk floor and the real diff before choosing scope.

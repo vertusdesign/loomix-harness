@@ -1,4 +1,4 @@
-# Loomix Harness 4.7
+# Loomix Harness 4.8
 
 **Keep everyday work simple. Bring in a second opinion when the decision warrants it.**
 
@@ -8,7 +8,17 @@ Loomix Harness, formerly Loom Lite, gives coding agents a repeatable way to unde
 
 **First visit?** Open [GUIDE.html](GUIDE.html) from the download in any modern browser. It works offline. Then tell your agent “Connect Loomix to this project, keep our current checks and show me what is missing.” Choose defaults to keep working or guided setup to decide how much the agent may do.
 
-## What changed in 4.7?
+## What changed in 4.8?
+
+**Find expensive mistakes before a batch starts.** A single successful update may miss the only new category, an interrupted record or an edge case on the last page. Reuse your existing inventory. Ask for an estimate, an explanation of the pilot selection and the conditions that would stop the job.
+
+- [Plan a batch](references/bulk.md) with `loomix bulk --input examples/bulk.json`. Check ancestor assignments on every planned row. Track confirmed pilot rows once, account for read retries and hold expansion on drift.
+- [Wake on completion](references/watch.md) with a native job event or a bounded local status observer. Learn about failures promptly without resending a request.
+- [Inspect repeated diagnostics](references/efficiency.md) and [declare isolated tests](references/admission.md). Keep the original evidence for independent groups while testing the changed code and its own tests together.
+
+Ordinary tasks do not run the batch planner or start another worker. The CLI has no live batch executor. A project keeps its own credentials, authorization, journal and final checks.
+
+## Measurement and calibration from 4.7
 
 **How long did a request take to reach a verified result?** Measure the whole task, see time waiting for shared workers and find checks worth splitting. The same review, evidence and release rules apply.
 

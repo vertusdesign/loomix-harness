@@ -4,6 +4,12 @@ A floor such as `critical` defines obligations. A reviewed dependency map tells 
 
 For repeated presentation work, use [case-level selection](precision.md) to separate individual test methods, verify color contrast, compare rendered pixels and set full regression limits. Existing unit maps retain their original behavior until you opt in. Declare the measured cost and purpose of each expensive check.
 
+## When code and its own test change together
+
+A reviewed isolated unit can opt in to `"isolated_tests": ["tests/test_panel.py"]` inside `admission`. Use this only for a local test leaf. Declare the exact file in one module area directly named by its unit. Its test runner must exercise that file in the staged copy. Confirm that the test does not affect global discovery, setup or shared behavior. Review filenames and contents. The CLI excludes protected names as an additional safeguard. Never list fixtures, dynamic helpers, native tests or a runner.
+
+After the first full run, a change to that file forces all its direct and transitive consumers to run. Inspect `changed_test_consumers` in `admit plan`. Independent units can retain matching proofs, including when a mapped module and its test change together. New files, unknown inputs, changed policy, critical scope, environment resets and mandatory controls keep the cold path. The absence of this setting preserves the previous rules. A project-specific native gate must prove its own dependencies independently.
+
 ## Finish one change
 
 1. Follow [workflow](workflow.md). Inspect `loomix plan`, run targeted [preflight](preflight.md) and check `loomix admit plan`. Compare the change with the original task and its downstream consumers. If the estimate looks broad, inspect the reason. Correct the dependency model separately if it is incomplete. Never shrink the map to force a quick result.

@@ -40,7 +40,7 @@ print(" ".join(sorted(sys.modules)), file=sys.stderr)
                     loaded = set(run.stderr.decode().split())
                     self.assertIn("workspace", loaded)
                     unrelated = (
-                        "agents benchmark flow gate relay orca intake presence prose routing"
+                        "agents benchmark bulk watch flow gate relay orca intake presence prose routing"
                     )
                     self.assertFalse(loaded.intersection(unrelated.split()))
 

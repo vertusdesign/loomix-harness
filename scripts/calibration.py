@@ -125,12 +125,27 @@ def report(root, cfg):
     from collections import defaultdict
     groups = defaultdict(list)
     attempts = timing.history(root)
+    prior, repeated = set(), defaultdict(list)
     for row in attempts:
+        if row["status"] != "preflight-passed" or row["reason"] in ("environment", "regression"):
+            prior.clear()
         for stage in row["stages"]:
             if stage.get("ms") is not None:
                 key = (row["policy"], row["action"], row["status"], stage["stage"],
                        stage.get("selection"), stage["status"])
                 groups[key].append(stage["ms"])
+                if not stage["stage"].startswith("adapter/"):
+                    continue
+                identity = (row["policy"], row["scope"], row["candidate"], row["action"],
+                            stage["stage"], stage.get("selection"))
+                # Never call a recovery, fresh acceptance, or comparison control redundant.
+                if row["action"] != "preflight" or row["status"] != "preflight-passed" or (
+                        stage["status"] != "passed" or row["reason"] in ("environment", "regression")):
+                    prior.discard(identity)
+                elif identity in prior and row["reason"] == "retry":
+                    repeated[stage["stage"]].append(stage["ms"])
+                else:
+                    prior.add(identity)
     measurements = [dict(policy=k[0], action=k[1], outcome=k[2], stage=k[3], selection=k[4],
                          result=k[5], ms=stats(x)) for k, x in groups.items()]
     policy = cfg.get("admission", {}).get("precision")
@@ -147,6 +162,8 @@ def report(root, cfg):
         info["pending_forecasts"] = len(info.pop("forecasts"))
     return dict(admission=False, control=info, suites=suites,
                 attempts=len(attempts), samples=measurements,
+                inspect_repeats=[dict(stage=name, repeats=len(times), measured_ms=sum(times))
+                                 for name, times in sorted(repeated.items(), key=lambda x: -sum(x[1]))],
                 inspect_slow=[m["stage"] for m in measurements
                               if m["ms"]["n"] >= 2 and m["ms"]["p95"] >= 30000])
 

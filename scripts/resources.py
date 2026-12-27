@@ -284,6 +284,7 @@ def slots(root, cfg, names):
     start = time.monotonic()
     wait = spec.get("wait_seconds", DEFAULT["wait_seconds"])
     deadline = start + wait
+    delay = 0.015
     busy = "Worker capacity busy. Resume after the active run"
     with ExitStack() as ticket:
         index = None
@@ -305,4 +306,5 @@ def slots(root, cfg, names):
                     return
             remaining = deadline - time.monotonic()
             lanes.require(remaining > 0, busy)
-            time.sleep(min(0.05 if short else 0.1, remaining))
+            time.sleep(min(delay, remaining))
+            delay = min(0.05 if short else 0.1, 2 * delay)

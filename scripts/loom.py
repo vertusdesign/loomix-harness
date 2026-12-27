@@ -32,9 +32,11 @@ CORE = (
     "inspect init plan audit doctor adapt upgrade rollback test qualify review seal "
     "verify release report checkpoint handoff design preflight timings"
 ).split() + ACTIONS
-ATTENTION = ("intake", "presence", "prose", "localization", "study", "impact", "capacity", "architecture", "assurance", "model-trials")
+ATTENTION = ("bulk", "watch", "intake", "presence", "prose", "localization", "study", "impact", "capacity", "architecture", "assurance", "model-trials")
 LOCAL = (*ATTENTION, "route", "system", "parallel", "coordinate", "performance")
 MODULES = {
+    "bulk": "bulk",
+    "watch": "watch",
     "capacity": "capacity",
     "architecture": "architecture",
     "assurance": "assurance",
@@ -359,7 +361,7 @@ def main():
         if (a.command in ("plan", "status") or
                 (a.command == "route" and getattr(a, "with_plan", False)) or
                 (a.command == "route" and set(getattr(a, "intent", ())) &
-                 {"change", "feature", "debug", "ui", "team", "release", "resume", "switch", "onboard"})):
+                 {"change", "bulk", "feature", "debug", "ui", "team", "release", "resume", "switch", "onboard"})):
             from parallel import annotate
 
             result = annotate(a.root.resolve(strict=True), a, result)

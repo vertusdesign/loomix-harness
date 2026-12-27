@@ -1,0 +1,22 @@
+{
+  "schema": "loomix-bulk-v1",
+  "run": 73,
+  "snapshot": 16,
+  "total": 12,
+  "unchanged": 7,
+  "setup": {"reads": 2, "ms": 100},
+  "pricing": {"read_micros": 2, "write_micros": 10},
+  "limits": {"requests": 60, "ms": 8000, "pilot": 3, "cost_micros": 200},
+  "parents": [[10, 0], [11, 10], [12, 10], [13, 10]],
+  "classes": [
+    {"id": 1, "reads": 5, "writes": 1, "retries": 1, "typical_ms": 500, "upper_ms": 900, "repeated_reads": 2},
+    {"id": 2, "reads": 8, "writes": 2, "retries": 2, "typical_ms": 800, "upper_ms": 1400, "repeated_reads": 1}
+  ],
+  "items": [
+    {"id": 1, "class": 1, "size": 1, "risks": [], "required": [11], "members": [10, 11]},
+    {"id": 2, "class": 1, "size": 3, "risks": [], "required": [12], "members": [10, 12]},
+    {"id": 3, "class": 1, "size": 5, "risks": [], "required": [12], "members": [10, 12]},
+    {"id": 4, "class": 1, "size": 4, "risks": [], "required": [11], "members": [10, 11]},
+    {"id": 5, "class": 2, "size": 2, "risks": ["new-parent", "page-edge"], "required": [13], "members": [10, 13]}
+  ]
+}
