@@ -52,7 +52,7 @@ FILES = set(
 FILES.update(
     f"scripts/{stem}.py"
     for stem in (
-        "bulk watch architecture capacity assurance escalation trials delivery lanes admission precision calibration observation partitions resources combine "
+        "completion bulk watch architecture capacity assurance escalation trials delivery lanes admission precision calibration observation partitions resources combine "
         "adapter agents benchmark bridges dashboard design flow gate journal loom models orca profiles "
         "relay tokens workspace yamleer intake presence prose routing preflight timing receipts "
         "design_system localization study loomix model_policy spend harness escort parallel coordination performance impact"

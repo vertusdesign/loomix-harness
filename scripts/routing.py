@@ -80,6 +80,8 @@ def register(sub):
 def brief_plan(p):
     """Only trim display, never the underlying plan, its gaps, or its binding."""
     result = {k: p[k] for k in ("candidate", "level", "profiles", "missing", "review")}
+    if "documentation" in p:
+        result["documentation_pending"] = len(p["documentation"]["pending"])
     if "engineering" in p:
         result["engineering"] = p["engineering"]
     result["counts"] = {k: len(p[k]) for k in ("checks", "models", "obligations", "artifacts")}
@@ -328,11 +330,17 @@ def command(root, a):
         )
         return _select(a, d, ws.DEFAULT, {}, False)
 
+    route_view = []
+
     def project(now):
         if (getattr(a, "with_plan", False)
                 and now.get("state") not in ("STALE", "BLOCKED") and not now.get("paused")):
             lock = ws.read(root, ws.LOCK)
-            p, cfg = ws.plan(root, "release" if "release" in a.intent else a.level)
+            if route_view:
+                p, cfg, original = route_view[0]
+                need(lock == original and cfg == ws.config(root), "Binding changed during routing")
+            else:
+                p, cfg = ws.plan(root, "release" if "release" in a.intent else a.level)
             need(ws.read(root, ws.LOCK) == lock, "Binding changed during routing")
             result = _select(a, lock["discovery"], cfg, now, True)
             result["plan"] = brief_plan(p)
@@ -352,6 +360,7 @@ def command(root, a):
 
     request = Namespace(
         command="status",
+        route_view=route_view,
         session=a.session,
         brief=True,
         level="release" if "release" in a.intent else a.level,

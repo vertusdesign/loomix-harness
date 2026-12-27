@@ -30,3 +30,42 @@ The queue stores up to 64 revision pairs, per-reservation tickets, hashed worktr
 Record the first failing group, stage, elapsed seconds, safe reason and candidate. A timeout, missing executable or focus failure still blocks admission. Reproduce just that failure offline, distinguish a product failure from infrastructure with evidence, then repeat the affected group. A passing isolated retry cannot erase the failure. Use `timings` and [matched measurements](performance.md) to separate queue wait, execution, rework and retries. Investigate a budget overrun before repeating a run.
 
 Native runners may checkpoint a complete successful group within a frozen attempt. Match the entire source, runtime composition, suite membership and order, engine, environment and branch base. Invalidate any attempted group's earlier pass before a forced retry. Missing, partial, changed or malformed checkpoints require execution. Reassemble in canonical order and validate every required stage. Start fresh after any relevant change. In the core, only [mapped isolated units](admission.md) with exact input evidence can retain a pass. Eligible adapter groups share [resource leases](resources.md). Preflight output never enters admission.
+
+## Finish the requested work
+
+Define the destination during intake. Use the owner's current directions and standing permissions for the named repository. Record whether the expected result is a local edit, an integrated branch, a pull request or a synchronized remote. A configured remote, a task file and this guide cannot grant permission. A project may require a protected branch, a review or a native transfer instead of a direct push.
+
+1. Identify the claims affected by a behavior, default, dependency, schema, API, recovery path or operating change. Update the corresponding spec, examples, help and operator instructions with the code. Preserve history. Check links, executable examples, versions and any packaged copies against the actual candidate. When no edit is necessary, state what still holds and how you checked. Do this before the freeze.
+2. Check the diff and index, including deletions and generated files. Commit only intended paths in coherent, reviewable units. Describe the effect and the reason, with verification and migration notes where useful. Follow local signing and issue conventions. Never sweep up other work, private evidence or credentials. Follow the native order when admission requires a source commit followed by a separate signed-off receipt.
+3. A formatter failure calls for a targeted fix and recheck in the working tree. A new base calls for isolated integration and fresh review of the combined work. Confirm that the original goal and every intervening change survive. Keep valid independent evidence where permitted. A paused writer, an unknown write or a protected branch needs reconciliation. Continue unrelated safe steps. Give an interim update while waiting. Do not end the task while an authorized next step exists.
+4. After verification, recheck the destination and its owner. Use the native promotion protocol and verify the resulting checkout. Never force a branch, bypass required reviews or replace another writer's changes. A local branch, a tracking ref and a published branch are different facts.
+5. For authorized GitHub sync check the repository identity, push URL, live branch, intended outgoing range and accepted commit. A normal push of the exact commit may proceed only when the range contains solely authorized work and the remote is its expected ancestor. Follow a required PR flow instead. On rejection or a lost response read the live branch again before acting. Reconcile divergence in isolation. Confirm the final remote commit and required checks. Keep deployment, tags and releases separately authorized.
+6. Report the actual result and remaining limits once. Never infer a live result from a cached remote ref. A true blocker identifies the failed dependency, what is safe to continue and the condition needed to resume. A remaining test or a handoff alone is not a blocker.
+
+### Machine checks
+
+For managed tasks, optional `completion.documents` maps exact source paths to the maintained files to inspect. It compares the first task baseline with the current source even after renewed E1. Add this top-level policy next to the existing settings. A project that uses a native coordinator can use the document map alone. Do not introduce a second integration queue.
+
+~~~json
+{
+  "delivery": "main",
+  "completion": {
+    "github": "example/project",
+    "documents": {"app.py": ["README.md", "docs/usage.md"]}
+  }
+}
+~~~
+
+Use real, existing paths. Map the actual interfaces and their consumers. Maintain the map when paths move. A document map requires managed work. Before editing include writable documents in the package or use the protected source revision procedure. `plan` lists the mapped files and which ones changed. A modified file alone cannot prove correctness. Check the claims against current evidence and record one short review for the entire set, including a reason for unchanged guidance.
+
+~~~text
+loomix plan
+loomix finish --candidate HASH --docs README.md docs/usage.md --reason "Verified both defaults against the CLI and exercised the updated example"
+loomix plan
+~~~
+
+Reviewers inspect that finding and the diff. Use the new candidate for review. A different candidate needs a fresh decision. Never include credentials in an argument. A missing review blocks qualification. The map supplements the review of unmapped effects.
+
+For a project using `delivery`, `loomix finish` checks the seal and local Git revisions. Its next step is `promote` or `verify-destination`. After a successful native destination check pass `--verified FULL_COMMIT`. With `completion.github` also supply `--github example/project --branch main --observed LIVE_COMMIT` after reading that branch directly. Reconcile mismatches. A native process that produces a separate receipt commit uses its own final revision protocol. Do not pass a different commit as verified.
+
+The checker reads local state. It never fetches, pushes, merges or authorizes an effect. Observations are caller statements, not authenticated receipts. Read `complete` and `next`. Exit zero by itself only means the inspection ran. Keep external verification at the host. No client can guarantee that a model will continue after an interruption. Restore the last valid task state and follow the next available step.

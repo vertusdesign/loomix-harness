@@ -106,6 +106,31 @@ def progress(root, p, cfg):
     return "IMPLEMENTING", "qualify"
 
 
+def recovery(root, p, cfg, state, step):
+    """Suggest the next action. A suggestion never changes eligibility or evidence."""
+    if state == "REOPEN":
+        data = read(root, p)
+        if "delivery" in cfg and data.get("git") and revisions(root, cfg)[1] != data["git"][1]:
+            return "integrate the new base in isolation, reopen for integration and repeat affected checks"
+        return "inspect candidate drift, reopen for the actual cause and repeat reviews"
+    if step != "qualify" or current(root, p).get("status") in DONE:
+        return
+    from timing import history
+    rows = history(root)
+    if not rows or rows[-1]["candidate"] != p["candidate"]:
+        return
+    run = rows[-1]
+    if run["status"] == "running":
+        return "check the original process and receipts before resuming"
+    if run["status"] == "failed":
+        failed = next((s["stage"] for s in run["stages"] if s["status"] == "failed"), "")
+        if failed.startswith("queue/"):
+            return "observe the active owner, continue independent work and resume when available"
+        if failed.startswith("adapter/"):
+            return "diagnose " + failed + ", fix the cause and recheck before qualification"
+        return "inspect the failed attempt and resume from the last valid stage"
+
+
 def note(text):
     need(flow.string(text) and 12 <= len(text) <= 1000, "Record a specific finding or reason")
     return text
@@ -239,10 +264,15 @@ def command(root, a):
         if state == "sealed":
             import gate
             gate.evidence(root, p, cfg, "verify")
-            state, step = "verified", "stop"
+            from completion import after_verify
+            state = "verified"
+            step = after_verify(root, cfg) if "delivery" in cfg or "reports" in cfg else "stop"
     reviewed = data.get("reviews", {})
     if data.get("candidate") != p["candidate"] or (reviewed and state != "verified"
                                                   and data.get("git") != revisions(root, cfg)):
         reviewed = {}
-    return dict(state=state, next=step, candidate=p["candidate"], missing=p["missing"],
+    advice = recovery(root, p, cfg, state, step)
+    if advice and step == "qualify":
+        step = "inspect-attempt"
+    return dict(state=state, next=step, recovery=advice, candidate=p["candidate"], missing=p["missing"],
                 pending=sorted(set(roles(p, cfg)) - set(reviewed)), admission=False)

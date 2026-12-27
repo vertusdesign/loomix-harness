@@ -51,3 +51,22 @@ jobs:
           persist-credentials: false
       - name: Verify the pinned Orca CLI and local worktree RPC
         run: bash tests/orca-runtime.sh
+  claude:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check the pinned Claude Code client with a local test server
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 90 \
+            https://downloads.claude.ai/claude-code-releases/2.1.352/linux-x64/claude -o claude
+          echo "8bc94a846d365351c589c3e249b3c15de0f4fa7b17e32b903ad137d9cfdfa2fa  claude" | sha256sum --check
+          chmod 700 claude
+          python -I -B -X utf8 "$GITHUB_WORKSPACE/tests/claude-runtime.py" "$PWD/claude"

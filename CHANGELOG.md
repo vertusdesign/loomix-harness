@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.8.1 · Follow through to the destination
+
+- Distinguish a verified candidate, promotion and remote observation. Require an explicit review for mapped documentation in managed tasks.
+- Surface recovery after a failed adapter or stale integration. Share the current inventory within an active status and plan request.
+- Support measured resource requests by adapter without lowering project floors. Exercise real Claude Code skill loading on a temporary profile with a loopback endpoint.
+
 ## 4.8.0 · Check a batch before it grows
 
 - Forecast requests, elapsed time and cost from a redacted inventory. Check the full parent graph, select representative pilot rows and account for confirmed work. Stop on unknown outcomes or budget drift.

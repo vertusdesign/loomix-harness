@@ -8,6 +8,12 @@ Loomix Harness, formerly Loom Lite, gives coding agents a repeatable way to unde
 
 **First visit?** Open [GUIDE.html](GUIDE.html) from the download in any modern browser. It works offline. Then tell your agent “Connect Loomix to this project, keep our current checks and show me what is missing.” Choose defaults to keep working or guided setup to decide how much the agent may do.
 
+## Finishing a change in 4.8.1
+
+A verified feature branch can still be waiting for integration. Follow [delivery](references/delivery.md#finish-the-requested-work) through the requested destination. The optional document map requires review of the affected guides before qualification. `loomix finish` compares a verified local target with a supplied live GitHub observation. No remote write is implicit.
+
+A resumed task shares one inventory within its combined status and plan request. [Resource estimates](references/resources.md#right-size-different-checks) can distinguish lightweight probes from expensive adapters. The [Claude Code client check](references/agents.md#check-claude-code-without-purchasing-inference) exercises skill discovery against a local server.
+
 ## What changed in 4.8?
 
 **Find expensive mistakes before a batch starts.** A single successful update may miss the only new category, an interrupted record or an edge case on the last page. Reuse your existing inventory. Ask for an estimate, an explanation of the pilot selection and the conditions that would stop the job.

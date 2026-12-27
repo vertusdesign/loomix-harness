@@ -22,11 +22,12 @@ MIB = 1024**2
 
 def validate(cfg, ids):
     spec = cfg.get("resources", {})
-    lanes.require(type(spec) is dict and spec.keys() <= DEFAULT.keys(), "Invalid resource policy")
+    lanes.require(type(spec) is dict and spec.keys() <= DEFAULT.keys() | {"estimates"}, "Invalid resource policy")
     for key, (low, high) in BOUNDS.items():
         if key in spec:
             lanes.require(type(spec[key]) is int and low <= spec[key] <= high,
                           "Invalid resource limit for " + key)
+    _validate_estimates(spec, ids)
     for key in ("browser", "io", "short"):
         names = spec.get(key, [])
         lanes.require(type(names) is list and all(type(n) is str and n in ids for n in names)
@@ -35,6 +36,28 @@ def validate(cfg, ids):
     lanes.require(type(gui) is list and all(type(n) is str and re.fullmatch("[a-z0-9_-]{1,64}", n)
                   and n in ids for n in gui) and len(set(gui)) == len(gui),
                   "Use distinct configured adapter IDs for GUI checks")
+
+
+def _for_adapter(spec, name):
+    limits = spec.get("estimates", {}).get(name)
+    return {**spec, **limits} if limits else spec
+
+
+def _request(spec, name):
+    estimate = spec.get("estimates", {}).get(name, {})
+    return (_shape(spec, name), estimate)
+
+
+def _validate_estimates(spec, ids):
+    estimates = spec.get("estimates", {})
+    lanes.require(type(estimates) is dict and estimates.keys() <= ids, "Check resource estimate IDs")
+    for entry in estimates.values():
+        lanes.require(type(entry) is dict and entry
+                      and entry.keys() <= {"ram_mib_per_worker", "disk_mib_per_worker"},
+                      "Specify worker memory or disk in MiB")
+        for key, amount in entry.items():
+            lanes.require(type(amount) is int and spec.get(key, 1) <= amount <= BOUNDS[key][1],
+                          "Keep explicit project minima and use a positive integer in MiB")
 
 
 def _processors():
@@ -278,8 +301,11 @@ def slots(root, cfg, names):
     lanes.require(names, "Empty adapter batch")
     spec = cfg.get("resources", {})
     mask, short = _shape(spec, names[0])
+    request = _request(spec, names[0])
+    if spec.get("estimates"):
+        cfg = dict(cfg, resources=_for_adapter(spec, names[0]))
     wanted = 1 if mask else next((i for i, n in enumerate(names)
-                                 if _shape(spec, n) != (mask, short)), len(names))
+                                 if _request(spec, n) != request), len(names))
     folder = Path.home().resolve() / ".loomix-runners-v1"
     start = time.monotonic()
     wait = spec.get("wait_seconds", DEFAULT["wait_seconds"])

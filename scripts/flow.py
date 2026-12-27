@@ -437,6 +437,9 @@ def attach(root, p, files, cfg):
     p["task"] = info
     p["review"] = True
     p["candidate"] = digest([p["candidate"], info])
+    if "completion" in cfg:
+        import completion
+        completion.documentation(root, p, files, cfg, b["baseline"])
 
 
 def brief(t, b, result, a, shared=None, unknown=()):
@@ -509,7 +512,7 @@ def brief(t, b, result, a, shared=None, unknown=()):
         )
         if state != "current" and not unknown:
             return dict(out, state="BLOCKED", next="relay show, confirm --session")
-    return dict(out, **{k: result[k] for k in ("candidate", "pending", "W2", "escalation", "engineering") if k in result})
+    return dict(out, **{k: result[k] for k in ("candidate", "pending", "W2", "escalation", "engineering", "recovery") if k in result})
 
 
 def command(root, a):
@@ -666,7 +669,7 @@ def command(root, a):
 
 def status(root, t, b, files, cfg, a):
     from gate import evidence
-    from workspace import plan
+    from workspace import _plan
 
     state, step = "INTAKE", "e1"
     changed = []
@@ -703,7 +706,12 @@ def status(root, t, b, files, cfg, a):
                 step = "w1"
                 revision(root, t, b, files, cfg)
                 state, step = "PLAN_APPROVED", "design --record" if t["design"] else "plan"
-                p, _ = plan(root, a.level)
+                routing = hasattr(a, "route_view")
+                if routing:
+                    route_lock = read(root, LOCK)
+                p, _ = _plan(root, a.level, files, cfg)
+                if routing:
+                    a.route_view.append((p, cfg, route_lock))
                 key = p["candidate"]
                 changed = p["task"]["changed"]
                 result.update(candidate=key, missing=p["missing"])
@@ -711,6 +719,8 @@ def status(root, t, b, files, cfg, a):
                     result["engineering"] = p["engineering"]
                 if p["missing"]:
                     step = "implement"
+                    if p["missing"] == ["documentation review"]:
+                        step = "plan and finish --docs"
                     if "FULL scope review" in p["missing"]:
                         step = "rescope to FULL and repeat e1 and w1"
                     if all(gap.startswith("engineering/") for gap in p["missing"]):
@@ -722,8 +732,13 @@ def status(root, t, b, files, cfg, a):
                     if t["two_pass"] and not b.get("behavior"):
                         step = "test then checkpoint"
                 else:
-                    from admission import progress
+                    from admission import progress, recovery
                     state, step = progress(root, p, cfg)
+                    advice = recovery(root, p, cfg, state, step)
+                    if advice:
+                        result["recovery"] = advice
+                        if step == "qualify":
+                            step = "inspect-attempt"
                     path = CACHE + key + ".json"
                     if step == "qualify" and safe(root, path).exists():
                         obj = read(root, path)
@@ -736,7 +751,8 @@ def status(root, t, b, files, cfg, a):
                                 state, step = "REVIEWED", "seal"
                             if obj["status"] == "sealed":
                                 evidence(root, p, cfg, "verify")
-                                state, step = "READY", "handoff"
+                                from completion import after_verify
+                                state, step = "READY", after_verify(root, cfg)
                                 result["W2"] = "PASS"
     except (ValueError, OSError, KeyError, TypeError, AttributeError) as exc:
         state = "STALE" if state == "STALE" else "BLOCKED"

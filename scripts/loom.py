@@ -35,6 +35,7 @@ CORE = (
 ATTENTION = ("bulk", "watch", "intake", "presence", "prose", "localization", "study", "impact", "capacity", "architecture", "assurance", "model-trials")
 LOCAL = (*ATTENTION, "route", "system", "parallel", "coordinate", "performance")
 MODULES = {
+    "finish": "completion",
     "bulk": "bulk",
     "watch": "watch",
     "capacity": "capacity",

@@ -11,7 +11,7 @@ from pathlib import Path
 
 from profiles import CATALOG, LEVELS, discover, obligations
 
-VERSION = "4.8.0"
+VERSION = "4.8.1"
 HOME = Path(__file__).resolve().parents[1]
 IGNORE = {
     ".git",
@@ -298,7 +298,7 @@ def config(root):
     cfg = read(root, CONFIG)
     need(
         type(cfg) is dict
-        and set(DEFAULT) <= set(cfg) <= set(DEFAULT) | {"preflight", "reports", "engineering", "delivery", "admission", "resources"}
+        and set(DEFAULT) <= set(cfg) <= set(DEFAULT) | {"preflight", "reports", "engineering", "delivery", "admission", "resources", "completion"}
         and type(cfg["goal"]) is str
         and cfg["floor"] in LEVELS
         and all(type(cfg[k]) is list for k in ("profiles", "checks", "models", "artifacts"))
@@ -326,7 +326,11 @@ def plan(root, requested=None, *, snapshot=None):
     files = inventory(root)
     if snapshot is not None:
         snapshot.update(files)
-    cfg = config(root)
+    return _plan(root, requested, files, config(root))
+
+
+def _plan(root, requested, files, cfg):
+    """One in-memory view. Do not retain inputs between commands."""
     lock = read(root, LOCK)
     expected = view(project_names(files))
     need(lock == expected, "Inventory or tool drift. Inspect adapt or upgrade")
@@ -351,6 +355,9 @@ def plan(root, requested=None, *, snapshot=None):
             "Invalid adapter",
         )
         ids.add(c["id"])
+    if "completion" in cfg:
+        import completion
+        completion.validate(cfg, files)
     if "delivery" in cfg:
         import lanes
         lanes.validate(cfg["delivery"])
@@ -409,4 +416,6 @@ def plan(root, requested=None, *, snapshot=None):
         from assurance import gates
         gates(root, files, cfg["engineering"], result)
     attach(root, result, files, cfg)
+    if cfg.get("completion", {}).get("documents") and "task" not in result:
+        result["missing"].append("managed task for documentation review")
     return result, cfg
