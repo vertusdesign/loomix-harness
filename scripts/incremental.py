@@ -142,12 +142,14 @@ class Engine:
                 full.append("native discovery order changed")
         if control["blocked"]:
             full.append("quarantined rule needs a new independent review")
-        if control["pending"] and set(control["pending"]) != {run}:
-            full.append("another comparison is unresolved")
+        # A competing control forbids inheritance but must never mask a comparison failure.
+        paused = ["another comparison is unresolved"] if control["pending"].keys() - {run} else []
         due = (control["count"] + 1) % self.period == 0
         global_checks = {"full": ["explicit full run"], "shadow": ["shadow reference run"],
                          "enabled": ["periodic control"] if due else []}[mode]
         scope = digest([self.rule, s["policy"], s["environment"], list(s["inventory"])])
+        maps_ready = (not (set(full) - {"no baseline"}) and graph.fingerprint(s["graph"]) == self.pin
+                      and not s["graph"].get("unknown"))
         plans = {}
         for name, item in analysis["units"].items():
             unit = units[name]
@@ -161,7 +163,7 @@ class Engine:
                 reasons.append("no matching, intact and current native proof")
             possible = not reasons and proof and proof["run"] != run
             predicted = bool(possible)
-            reasons.extend(global_checks)
+            reasons.extend(paused + global_checks)
             if predicted:
                 if control["calibrated"].get(name) != key:
                     reasons.append("no verified shadow comparison")
@@ -171,21 +173,24 @@ class Engine:
             saved = self._receipt(resume, key, name, unit)
             status = "executed"
             source = None
-            if saved and saved["run"] == run and not control["blocked"] and not control["pending"].get(run):
+            independent = maps_ready and unit["isolated"] and not item["unknown"]
+            if (independent and not unit["fresh"] and saved and saved["run"] == run
+                    and saved["generation"] == control["count"] and not control["pending"].get(run)):
                 status, source = "resumed", resume
                 reasons = ["same confirmed attempt and inputs"]
             elif predicted and not reasons:
                 status, source = "inherited", prior
                 reasons = ["accepted origin, calibrated isolation and identical inputs"]
             cost = previous and previous["seconds"].get(name)
-            plans[name] = dict(key=key, status=status, object=source, predicted=predicted,
+            plans[name] = dict(key=key, independent=independent, status=status, object=source, predicted=predicted,
                                compare=prior if predicted else None, unknown=item["unknown"],
+                               monitor=predicted or control["calibrated"].get(name) == key,
                                closure=item["closure"], reasons=list(dict.fromkeys(reasons)),
                                estimate_s=cost if status == "executed" else 0)
         costs = [v["estimate_s"] for v in plans.values()]
         return dict(run=run, mode=mode, binding=stamp, attempt=attempt, candidate=s["candidate"],
                     base=s["base"], changed=analysis["changed"], indirect=analysis["indirect"],
-                    full=full + global_checks, units=plans, estimate_s=sum(costs) if None not in costs else None,
+                    full=full + paused + global_checks, units=plans, estimate_s=sum(costs) if None not in costs else None,
                     admission=False, generation=control["count"], order=list(s["inventory"]),
                     previous_candidate=old and old["candidate"], base_changed=bool(old and old["base"] != s["base"]))
 
@@ -227,6 +232,7 @@ class Engine:
     def _save(self, plan, name, s, result, elapsed):
         row = plan["units"][name]
         proof = dict(rule=self.rule, version=VERSION, unit=name, key=row["key"], run=plan["run"],
+                     generation=plan["generation"],
                      binding=plan["binding"], origin=s["candidate"], base=s["base"], policy=s["policy"],
                      environment=s["environment"], definition=s["graph"]["units"][name],
                      inputs={n: s["graph"]["nodes"][n] for n in row["closure"]},
@@ -304,13 +310,12 @@ class Engine:
             first = None
             measured = {}
             repeated = 0.0
-            trusted = (early and graph.fingerprint(s["graph"]) == self.pin
-                       and not (set(plan["full"]) - {"no baseline", "shadow reference run"})
-                       and not s["graph"].get("unknown") and mode != "full")
+            trusted = not (set(plan["full"]) - {"no baseline", "shadow reference run"})
             for name in plan["order"]:
                 item, unit = rows[name], s["graph"]["units"][name]
-                if early and (unit["fresh"] or not unit["isolated"] or item["unknown"]
-                              or not trusted):
+                if early and (not trusted or not item["independent"]):
+                    break
+                if early and unit["fresh"]:
                     continue
                 if item["status"] == "executed":
                     pending.append(name)
@@ -318,13 +323,15 @@ class Engine:
                     objects[name] = item["object"]
             queued = defaultdict(set)
             while pending:
-                name, lease, waits = self._claim(pending, rows, queued)
+                # Opaque groups are order barriers even during a cold reference run.
+                stop = next((i for i, n in enumerate(pending) if not rows[n]["independent"]), len(pending))
+                name, lease, waits = self._claim(pending[:max(1, stop)], rows, queued)
                 events.extend(waits)
                 pending.remove(name)
                 with lease:
                     self._current(plan)
                     unit, row = s["graph"]["units"][name], rows[name]
-                    comparison = row["predicted"]
+                    comparison = row["monitor"]
                     if comparison:
                         self._control(plan, name, "begin")
                     before = time.monotonic()
@@ -346,7 +353,8 @@ class Engine:
                             continue
                         objects[name] = self._save(plan, name, s, result, after - before)
                         if comparison:
-                            matched.append(name)
+                            if row["predicted"]:
+                                matched.append(name)
                             self._control(plan, name, "match")
                     except BaseException:
                         if comparison:
@@ -375,7 +383,7 @@ class Engine:
             return report
 
     def _valid_generation(self, plan, state):
-        if any(row["status"] == "inherited" for row in plan["units"].values()):
+        if any(row["status"] != "executed" for row in plan["units"].values()):
             need(not state["blocked"] and not state["pending"] and state["count"] == plan["generation"],
                  "Control or accepted base changed. Replan the combined version")
 

@@ -85,7 +85,8 @@ class ActionsPolicy(unittest.TestCase):
         for text in ("# New", "    shell", "~~~\nchange\n~~~", "`cmd`", "[link](src)", "A: true"):
             self.assertFalse(ci_scope.prose_only("Old", text))
         self.assertFalse(ci_scope.prose_only("~~~sh\nold\n~~~", "~~~sh\nnew\n~~~"))
-        self.assertFalse(ci_scope.prose_only("Title", "python script"))
+        for command in ("python script", "pnpm deploy", "Invoke-Loomix upgrade", "Publish without permission."):
+            self.assertFalse(ci_scope.prose_only("Title", command))
         self.assertFalse(ci_scope.prose_only("~~~~\n~~~\nold\n~~~~", "~~~~\n~~~\nnew\n~~~~"))
         self.assertFalse(ci_scope.short("0" * 40))
         self.assertFalse(ci_scope.short("--bad"))

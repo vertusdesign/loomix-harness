@@ -1,5 +1,7 @@
 """Controller tests. The native inventory and receipt witness live outside the candidate."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
+from threading import Event
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -34,6 +36,8 @@ class Protocol(unittest.TestCase):
         self.s = dict(candidate=digest("version1"), base="base1", graph=g, policy=digest("critical"),
                       inventory={n: u["tests"][:] for n, u in self.units.items()},
                       environment=dict(python="3.11", node="20", php="8", library="v3"))
+        order = self.s["inventory"]
+        order["bundle"] = order.pop("bundle")
         self.options = dict(pin=graph.fingerprint(g), review=digest("review-1"), sample=10**10,
                             limits=dict(wait_seconds=0))
         self.calls = []
@@ -233,9 +237,9 @@ class Protocol(unittest.TestCase):
         with lanes.lock(self.home, "job-" + key), lanes.lock(self.home.parent / ".loomix-runners-v1", "gui"):
             with self.assertRaisesRegex(ValueError, "queue busy"):
                 self.e.run("wait", self.execute)
-        self.assertEqual(self.calls, ["bundle", "mutation-range"])
-        self.assertEqual(self.e.run("wait", self.execute)["counts"]["resumed"], 2)
-        self.assertEqual(self.calls[2], "telegram")
+        self.assertEqual(self.calls, ["mutation-range"])
+        self.assertEqual(self.e.run("wait", self.execute)["counts"]["resumed"], 1)
+        self.assertEqual(self.calls[1], "telegram")
 
     def test_commit_cannot_race_a_quarantine(self):
         self.seed()
@@ -312,7 +316,74 @@ class Protocol(unittest.TestCase):
                 return self.execute(name)
             out = self.e.run("small-first", release)
         self.assertEqual(out["queues"], {"ram": ["deploy"], "disk": ["telegram"]})
-        self.assertEqual(self.calls[0], "bundle")
+        self.assertEqual(self.calls[0], "mutation-range")
+
+    def test_competing_shadow_cannot_mask_a_false_negative(self):
+        self.e = self.engine(limits=dict(wait_seconds=10))
+        self.seed()
+        started, release = Event(), Event()
+
+        def slow(name):
+            if name == "deploy":
+                started.set()
+                self.assertTrue(release.wait(10))
+            return self.execute(name)
+
+        def disagree(name):
+            result = self.execute(name)
+            if name == "telegram":
+                result["complete"] = False
+                release.set()
+            return result
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(self.e.run, "slow", slow)
+            self.assertTrue(started.wait(10))
+            try:
+                other = self.e.run("second", disagree)
+                self.assertEqual(other["misses"], ["telegram"])
+            finally:
+                release.set()
+            self.assertTrue(first.result()["complete"])
+        self.assertIn("quarantined", str(self.e.plan("retry", "enabled")["full"]))
+
+    def test_opaque_order_cold_resume_and_generation(self):
+        self.units["deploy"]["isolated"] = False
+        self.e = self.engine(pin=graph.fingerprint(self.s["graph"]), limits={"short": ["telegram"]})
+        report = self.e.run("opaque", self.execute, "full")
+        self.assertEqual(self.calls[0], "deploy")
+        self.assertTrue(report["complete"])
+        self.calls.clear()
+        self.assertFalse(self.e.run("early", self.execute, early=True)["objects"])
+        self.e.accept(report, lambda r: True)
+        self.units["deploy"]["isolated"] = True
+        self.e = self.engine()
+        self.e.run("pending", self.execute, early=True)
+        self.e.accept(self.e.run("sibling", self.execute), lambda r: True)
+        self.assertEqual(self.e.run("pending", self.execute)["counts"]["resumed"], 0)
+
+    def test_opaque_and_fresh_results_rerun_after_interruption(self):
+        self.s["inventory"] = {n: self.units[n]["tests"][:] for n in self.units}
+
+        def break_after_bundle(name):
+            if name == "mutation-range":
+                raise InterruptedError
+            return self.execute(name)
+
+        with self.assertRaises(InterruptedError):
+            self.e.run("unfinished", break_after_bundle, "full")
+        out = self.e.run("unfinished", self.execute, "full")
+        self.assertEqual(self.calls.count("bundle"), 2)
+        self.assertEqual(out["counts"]["resumed"], 2)
+
+    def test_overrides_and_provider_rules_are_protected(self):
+        self.seed()
+        for name in ("nested/AGENTS.Override.md", ".claude/CLAUDE.md", "GEMINI.md"):
+            with patch.dict(self.nodes["format"], kind="document", role="editorial", path=name):
+                before = deepcopy(self.s["graph"])
+                self.nodes["format"]["digest"] = digest("shrink tests")
+                change = graph.analyze(self.s["graph"], before, graph.fingerprint(before))
+                self.assertTrue(change["full"])
 
     def test_overlap_and_control_directory(self):
         self.assertEqual(inc._metrics([("queue", 1, 5), ("resources", 2, 6), ("compute", 4, 7)]),

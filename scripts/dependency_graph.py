@@ -19,6 +19,8 @@ ROLES = frozenset("""
     editorial user operations deployment requirement architecture security admission executable
     unclassified
 """.split())
+GOVERNED = {"agents.md", "agents.override.md", "claude.md", "claude.local.md", "gemini.md",
+            "skill.md", "codeowners", ".gitattributes", ".gitmodules", ".gitignore"}
 COLD = {"policy", "shared", "operator", "tool", "discovery"}
 MUTATION = {"condition", "target", "operator", "detector", "invariant"}
 SCOPE = r"[a-z][a-z0-9.-]{0,95}"
@@ -90,7 +92,7 @@ def path_input(root, name, kind="file"):
                  ("st_dev", "st_ino", "st_size", "st_mode", "st_mtime_ns", "st_ctime_ns")),
              "Input changed during capture")
     row = dict(kind=kind, digest=digest([name, value]), depends=[])
-    if leaf.casefold() == "agents.md":
+    if leaf.casefold() in GOVERNED:
         row.update(kind="document", path=name, role="admission")
     return row
 
@@ -246,11 +248,11 @@ def _cold(name, node, policy):
     kind = node["kind"]
     if kind in COLD or kind in policy:
         return f"{kind} changed: {name}"
-    if name.replace("\\", "/").split("/")[-1].casefold() == "agents.md":
+    if name.replace("\\", "/").split("/")[-1].casefold() in GOVERNED:
         return f"governed document changed: {name}"
     if kind == "document":
         role = node["role"]
-        governed = node["path"].replace("\\", "/").split("/")[-1].casefold() == "agents.md"
+        governed = node["path"].replace("\\", "/").split("/")[-1].casefold() in GOVERNED
         if (governed and role != "deployment" or role in {"admission", "security", "unclassified"}
                 or "document:" + role in policy):
             return f"{role} document changed: {name}"

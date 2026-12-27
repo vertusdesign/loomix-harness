@@ -34,7 +34,8 @@ def prose_only(before, after):
         for fenced, line in old[i:j] + new[a:b]:
             if fenced or not re.fullmatch(r"""[A-Za-z][\w .,!?'"’()-]{0,499}""", line):
                 return False
-            if re.match(r"(?i)^(git|python[0-9.]*|loomix|gh|node|bash|pip|pwsh|npm)\s", line):
+            if re.search(r"(?i)\b(git|python[0-9.]*|loomix|gh|node|bash|pip|pwsh|npm|pnpm|npx|yarn|"
+                         r"deploy|publish|install|push|approve|run|permissions?|authorization|must|never)\b", line):
                 return False
     return True
 
