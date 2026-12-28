@@ -26,17 +26,18 @@ def validate(branch):
             and not branch.endswith("/") and "//" not in branch, "Invalid integration branch")
 
 
-def git(root, *args):
+def git(root, *args, raw=False):
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
     env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0",
                GIT_OPTIONAL_LOCKS="0", GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1",
                GIT_GRAFT_FILE=os.devnull, GIT_ALLOW_PROTOCOL="")
     try:
-        return subprocess.check_output(
+        output = subprocess.check_output(
             ["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull,
              "-c", "submodule.recurse=false", *args],
             cwd=root, env=env, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30
-        ).decode("utf8").strip()
+        )
+        return output if raw else output.decode("utf8").strip()
     except (OSError, subprocess.SubprocessError, UnicodeError):
         raise ValueError("Check Git root, branch and integration ancestry") from None
 

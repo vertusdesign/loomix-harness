@@ -64,7 +64,7 @@ def snapshot(root, oid, get=None):
             mode, kind, blob = meta.split()
             need(mode in ("100644", "100755") and kind == "blob" and OID.fullmatch(blob)
                  and int(git(root, "cat-file", "-s", blob)) <= 262144, "Inspect unusual workflow")
-            files[path] = dict(execution.describe(git(root, "cat-file", "blob", blob).encode()), blob=blob)
+            files[path] = dict(execution.describe(git(root, "cat-file", "blob", blob, raw=True)), blob=blob)
     return files
 
 
@@ -171,8 +171,9 @@ def observe(root, cfg, name, branch, free_digest, out):
             blocks.append("disable-repository-actions")
         if info["protected"] and old != head:
             blocks.append("use-protected-branch-process")
-        if "workflows" in rules or "required_workflows" in rules:
-            blocks.append("verify-required-workflow-externally")
+        if set(rules) - {"pull_request", "merge_queue", "required_status_checks", "non_fast_forward",
+                         "required_linear_history", "creation", "deletion", "update", "required_signatures"}:
+            blocks.append("verify-additional-rules-externally")
         if old != head:
             try:
                 if git(root, "merge-base", head, old) != old:
@@ -220,7 +221,8 @@ def observe(root, cfg, name, branch, free_digest, out):
             blocks.append("remote-drift")
     except (ValueError, KeyError, TypeError, IndexError):
         blocks.append("verify-repository-controls")
-    if git(root, "rev-parse", "HEAD") != head or git(root, "status", "--porcelain=v1", "--untracked-files=normal"):
+    if (git(root, "rev-parse", "HEAD") != head or not execution.committed(root, head)
+            or git(root, "status", "--porcelain=v1", "--untracked-files=normal")):
         blocks.append("local-drift")
     out["ready"] = not blocks
     out["confirmed"] = out["ready"] and out["remote"] == head

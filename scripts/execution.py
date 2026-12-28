@@ -90,16 +90,23 @@ def describe(data):
         return result
     lines = [line.rstrip() for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
     labels = re.findall(r"(?m)^ +-? *os: +([\w.-]+) *$", text)
+    parsed = 0
     standard = re.compile(r"(?:ubuntu-(?:latest|22\.04|24\.04)|windows-(?:latest|2022|2025)|macos-(?:latest|14|15|26))")
     for line in lines:
         match = re.match(r"""^\s*["']?runs-on["']?\s*:\s*(.*)""", line)
         if match:
+            parsed += 1
             name = match[1].split("#")[0].strip().strip("'\"")
             choices = labels if name == "${{ matrix.os }}" and labels else [name]
             for value in choices:
                 label = value if standard.fullmatch(value) else "review"
                 if label not in result["runners"]:
                     result["runners"].append(label)
+    if (parsed != text.count("runs-on") or re.search(r"(?i)\.ya?ml(?:@|['\"\s,}]|$)", text)
+            or re.search(r"(?m)^ +uses: +[^\n]*\.github/workflows/", text)
+            or ("matrix.os" in text and len(labels) != len(re.findall(r"\bos['\"]?\s*:", text)))):
+        if "review" not in result["runners"]:
+            result["runners"].append("review")
     keys = [i for i, line in enumerate(lines) if re.match(r"""^["']?on["']?\s*:""", line)]
     if len(keys) != 1:
         return result
@@ -169,11 +176,26 @@ def setup(root, cfg, github=None, branch=None):
     return out
 
 
+def committed(root, head):
+    """Refuse index shortcuts that can hide drift even from a clean Git status."""
+    from lanes import git
+    if any(not row.startswith("H ") for row in git(root, "ls-files", "-v", "-z").split("\0") if row):
+        return False
+    current = ws.safe(root, ws.CONFIG)
+    tracked = git(root, "ls-tree", head, "--", ws.CONFIG)
+    if not tracked:
+        return not current.exists()
+    return (tracked.startswith(("100644 blob ", "100755 blob ")) and current.is_file()
+            and ws.digest(ws.read(root, ws.CONFIG)) == ws.digest(ws.parse(
+                git(root, "cat-file", "blob", head + ":" + ws.CONFIG, raw=True))))
+
+
 def qualify(root, cfg):
     if not cfg.get("execution", {}).get("clean"):
         return
     from lanes import git
     need(not git(root, "rev-parse", "--show-prefix")
+         and committed(root, git(root, "rev-parse", "HEAD"))
          and not git(root, "status", "--porcelain=v1", "--untracked-files=all", "--ignored",
                      "--", ".", ":(exclude).loom/local"),
          "Use a clean isolated checkout of the committed candidate")

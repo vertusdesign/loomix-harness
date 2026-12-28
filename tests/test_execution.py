@@ -27,6 +27,9 @@ class Profiles(unittest.TestCase):
             self.assertNotEqual(execution.describe(data.encode())["trigger"], "manual")
         for data in ("self-hosted", "windows-8core", "custom", "${{ inputs.platform }}"):
             self.assertIn("review", execution.describe(("on: push\n  runs-on: " + data).encode())["runners"])
+        good = b"on: push\njobs:\n  first:\n    runs-on: ubuntu-latest\n"
+        for extra in (b"  next: {runs-on: windows-8core}", b"  next:\n    uses: x/y/.github/workflows/ci.yml@main"):
+            self.assertIn("review", execution.describe(good + extra)["runners"])
 
     def test_route_and_reviewed_equivalence_never_remove_native_or_required(self):
         cfg = {"checks": [dict(id="unit")]}
@@ -136,8 +139,11 @@ class Sync(unittest.TestCase):
     def test_private_settings_and_old_ref(self):
         self.workflow(b"on: push\njobs:\n  test:\n    runs-on: ubuntu-24.04")
         self.branches["old"] = self.head
-        self.workflow(b"on: workflow_dispatch")
-        self.assertTrue(self.inspect()["ready"])
+        self.workflow(b"on: workflow_dispatch\n")
+        status = self.inspect()
+        self.assertTrue(status["ready"])
+        path = ".github/workflows/test.yml"
+        self.assertEqual(status["outgoing"][path]["sha256"], status["workflows"][path]["sha256"])
         self.assertFalse(any(p.startswith("/actions/workflows") for p in self.calls))
         self.enabled = True
         self.assertIn("disable-repository-actions", self.inspect()["blockers"])
@@ -159,6 +165,21 @@ class Sync(unittest.TestCase):
         self.workflow(b"on: push\njobs:\n  check:\n    runs-on: self-hosted")
         self.assertFalse(self.inspect(info["cost_scope"])["ready"])
         self.assertFalse(self.inspect(self.inspect()["cost_scope"])["ready"])
+
+    def test_hidden_policy_changes_are_not_a_clean_checkout(self):
+        self.f.git("update-index", "--assume-unchanged", ws.CONFIG)
+        self.f.cfg["execution"] = self.policy
+        self.f.store()
+        self.assertFalse(self.f.git("status", "--porcelain"))
+        self.assertIn("local-drift", self.inspect()["blockers"])
+        with self.assertRaises(ValueError):
+            execution.qualify(self.f.root, {"execution": {"clean": True}})
+
+    def test_unrecognized_required_rules_remain_open(self):
+        self.protected = True
+        self.old = self.head
+        with patch.object(live, "protection", return_value=(set(), ["future_policy"])):
+            self.assertFalse(self.inspect()["confirmed"])
 
     def test_clean_checkout_and_platform(self):
         self.f.cfg["execution"] = dict(profile="local-only", clean=True, host="windows")
