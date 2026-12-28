@@ -232,6 +232,25 @@ class Protocol(unittest.TestCase):
             self.e.accept(before, race)
         self.assertIn("no baseline", self.e.plan("again")["full"])
 
+    def test_fence_survives_loss_of_failure_write(self):
+        before = self.e.run("cold", self.execute, "full")
+        write = self.e.store.set
+
+        def outage(db, key, value):
+            if key[0] == "failure" and value > 0:
+                raise OSError("Journal unavailable")
+            write(db, key, value)
+
+        with patch.object(self.e.store, "set", side_effect=outage):
+            with self.assertRaises(OSError):
+                self.e.run("broken", lambda n: dict(self.execute(n), complete=False), "full")
+        with self.assertRaises(ValueError):
+            self.engine().verify(before)
+        recovered = self.engine().run("recovery", self.execute, "full")
+        self.assertTrue(self.engine().verify(recovered))
+        with self.assertRaises(ValueError):
+            self.engine().verify(before)
+
     def test_expiry_and_no_implicit_enable(self):
         out = self.e.run("base", self.execute)
         self.e.accept(out, lambda _: True)

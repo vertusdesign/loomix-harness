@@ -287,6 +287,8 @@ def command(root, a):
         if p["missing"] == ["documentation review"]:
             step = "plan and finish --docs"
     if step == "qualify" and obj.get("status") in DONE:
+        import gate
+        gate.original(obj, "qualified")
         state, step = obj["status"], "review" if p["review"] and obj["status"] != "reviewed" else "seal"
         if "task" in p:
             final_pending = sorted(set(p["task"]["reviewers"]) - set(obj.get("reviews", {})))
@@ -295,7 +297,6 @@ def command(root, a):
         else:
             final_pending = ["independent"] if p["review"] and "review" not in obj else []
         if state == "sealed":
-            import gate
             gate.evidence(root, p, cfg, "verify")
             from completion import after_verify
             state = "verified"

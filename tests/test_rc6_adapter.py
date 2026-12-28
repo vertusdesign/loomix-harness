@@ -66,6 +66,21 @@ class AdapterProof(unittest.TestCase):
             with self.subTest(code=code):
                 self.check(code)
 
+    def test_reassigned_hooks_and_lost_shared_cleanup(self):
+        for code in (
+            SAMPLE.replace("pass", "self.fail()") + "    test_one = staticmethod(lambda: None)",
+            SAMPLE + "    def setUp(self): self.fail()\n    setUp: object = staticmethod(lambda: None)",
+            SAMPLE + "    @classmethod\n    def setUpClass(cls): cls.addClassCleanup(lambda: 1/0)\n"
+                     "    @classmethod\n    def doClassCleanups(cls):\n"
+                     "        cls._class_cleanups.clear()\n        super().doClassCleanups()",
+            SAMPLE + "def setUpModule():\n    unittest.addModuleCleanup(lambda: 1/0)\n"
+                     "    unittest.case._module_cleanups.clear()",
+        ):
+            with self.subTest(code=code):
+                self.check(code)
+        self.check(SAMPLE + "    @classmethod\n    def setUpClass(cls): cls.addClassCleanup(lambda: None)\n"
+                   "def setUpModule(): unittest.addModuleCleanup(lambda: None)", passed=True)
+
     def test_discarded_coroutine_in_test_and_unmarked_wrapper(self):
         self.check(SAMPLE.replace("pass", "self.required()") + "    async def required(self): self.fail()")
         self.check("""import unittest

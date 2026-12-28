@@ -266,7 +266,7 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket,
 def original(obj, purpose):
     """Detect damage before review or sealing, including a relabelled diagnostic."""
     need(obj.get("proof") == digest([purpose, obj["record"]]),
-         "Original check evidence changed. Repeat the run")
+         "Original check evidence changed. For protected work use admit reopen --cause evidence before rerunning")
 
 
 def verify_reports(root, cfg, record):

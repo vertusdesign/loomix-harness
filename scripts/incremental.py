@@ -110,14 +110,16 @@ class Engine:
         return self.store.get(db, self.policy_key) or dict(count=0, blocked=False, calibrated={}, pending={})
 
     def _epoch(self, db, key):
+        # A negative generation is an unfinished replacement. Only the holder of
+        # the identical-input lease can finish it or recover after interruption.
         return self.store.get(db, ["failure", self.rule, key]) or 0
 
     def _current_epochs(self, db, report):
         # Recheck under the transaction that issues, consumes or publishes the report.
         for name in report["objects"]:
             row = report["plan"]["units"][name]
-            need(row["epoch"] == self._epoch(db, row["key"]),
-                 "A later native check failed for " + name + ". Repeat affected work")
+            need(row["epoch"] >= 0 and row["epoch"] == self._epoch(db, row["key"]),
+                 "A later native check is unresolved or failed for " + name + ". Recheck affected work")
 
     def _receipt(self, address, key, name, unit, epoch):
         if not address:
@@ -218,6 +220,9 @@ class Engine:
 
     def _checkpoint(self, plan, name, address):
         with self.store.write() as db:
+            row = plan["units"][name]
+            need(self._epoch(db, row["key"]) == -row["epoch"] - 1, "Lost native execution marker")
+            self.store.set(db, ["failure", self.rule, row["key"]], row["epoch"])
             key = ["resume", plan["run"]]
             record = self.store.get(db, key) or {}
             if address:
@@ -228,11 +233,17 @@ class Engine:
 
     def _control(self, plan, name, action):
         with self.store.write() as db:
-            if action in ("miss", "failed"):
-                key = plan["units"][name]["key"]
-                self.store.set(db, ["failure", self.rule, key], self._epoch(db, key) + 1)
-                if action == "failed":
-                    return
+            row = plan["units"][name]
+            key = row["key"]
+            if action == "begin":
+                # Persist the fence before the worker can fail, even on cold runs.
+                # An interrupted predecessor permanently retires its old generation.
+                row["epoch"] = abs(self._epoch(db, key))
+                self.store.set(db, ["failure", self.rule, key], -row["epoch"] - 1)
+            elif action in ("miss", "failed"):
+                self.store.set(db, ["failure", self.rule, key], row["epoch"] + 1)
+            if not row["monitor"]:
+                return
             data = self._state(db)
             pending = set(data["pending"].get(plan["run"], []))
             if action == "begin":
@@ -249,10 +260,6 @@ class Engine:
 
     def _save(self, plan, name, s, result, elapsed):
         row = plan["units"][name]
-        # The identical-input lease is still held. A fresh run after a queued failure
-        # can recover this unit, but cannot restore older receipts.
-        with self.store.write() as db:
-            row["epoch"] = self._epoch(db, row["key"])
         proof = dict(rule=self.rule, version=VERSION, unit=name, key=row["key"], epoch=row["epoch"], run=plan["run"],
                      generation=plan["generation"],
                      binding=plan["binding"], origin=s["candidate"], base=s["base"], policy=s["policy"],
@@ -354,8 +361,7 @@ class Engine:
                     self._current(plan)
                     unit, row = s["graph"]["units"][name], rows[name]
                     comparison = row["monitor"]
-                    if comparison:
-                        self._control(plan, name, "begin")
+                    self._control(plan, name, "begin")
                     before = time.monotonic()
                     try:
                         result = execute(name)

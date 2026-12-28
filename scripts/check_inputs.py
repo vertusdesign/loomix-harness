@@ -73,7 +73,11 @@ def _check_omission(path, pattern):
         for child in path.iterdir():
             _check_omission(child, pattern)
     else:
-        ws.need(not fnmatch(path.name, pattern) and path.suffix.lower() != ".py", error)
+        # -B suppresses writes, but a standalone .pyc can still supply the module.
+        suffix = path.suffix.casefold()
+        executable = suffix in {".py", ".pyd", ".so"} or (
+            suffix == ".pyc" and path.parent.name.casefold() != "__pycache__")
+        ws.need(not fnmatch(path.name, pattern) and not executable, error)
 
 
 def commands(cfg):

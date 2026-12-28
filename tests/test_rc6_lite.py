@@ -58,6 +58,7 @@ class LocalScope(unittest.TestCase):
     def test_file_transfer_and_clipboard_calls_require_review(self):
         t = self.t
         for statement in (b"Files.delete(path)", b"try text.write(toFile: path, atomically: true)",
+                          b"UIPasteboard.general.string = value", b"try handle.truncate(atOffset: 0)",
                           b"handle.write(bytes)", b"NSPasteboard.general.setData(value, forType: type)",
                           b"try await URLSession.shared.upload(for: request, from: data)"):
             with self.subTest(statement=statement):
@@ -69,6 +70,7 @@ class LocalScope(unittest.TestCase):
     def test_recursive_resource_area_does_not_cover_programs_or_locks(self):
         t = self.t
         for path in ("docs/user/go.mod", "docs/user/package-lock.json", "docs/user/build.py",
+                     "docs/user/build.cjs", "docs/user/script.vue", "Resources/l10n/compile.kts",
                      "Resources/l10n/compile.swift", "Sources/App/UI/gradle.properties"):
             with self.subTest(path=path):
                 item = t.file(path, "placeholder")

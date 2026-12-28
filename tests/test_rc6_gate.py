@@ -31,6 +31,7 @@ class Gate(unittest.TestCase):
         obj = ws.read(self.root, path)
         obj["status"] = "qualified"
         ws.save(self.root, path, obj)
+        self.cli("admit", "status", fail=True)
         self.cli("seal", fail=True)
         self.cli("verify", fail=True)
 
@@ -98,7 +99,8 @@ class Gate(unittest.TestCase):
 
     def test_ignored_test_cannot_silently_change_default_discovery(self):
         self.git("init", "-q")
-        (self.root / ".gitignore").write_bytes(b"tests/test_hidden.py\ndist/\ntests/log/\n")
+        (self.root / ".gitignore").write_bytes(
+            b"tests/test_hidden.py\ndist/\ntests/log/\ntests/helper.*\n")
         start = self.root / "tests"
         start.mkdir()
         body = b"import unittest\nclass Case(unittest.TestCase):\n def test_save(self): pass\n"
@@ -120,6 +122,15 @@ class Gate(unittest.TestCase):
         self.cli("verify", fail=True)
         self.cli("qualify", "--trust", key, fail=True)
         hidden.unlink()
+        cache = start / "__pycache__"
+        cache.mkdir(exist_ok=True)
+        (cache / "helper.cpython-39.pyc").touch()
+        self.cli("verify")
+        for suffix in (".pyc", ".so", ".pyd"):
+            omitted = start / ("helper" + suffix)
+            omitted.touch()
+            self.cli("verify", fail=True)
+            omitted.unlink()
         self.cli("verify")
 
     def test_reviewed_inventory_for_local_checks_and_junit(self):

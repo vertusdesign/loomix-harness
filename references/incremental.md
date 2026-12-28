@@ -41,6 +41,8 @@ No mandatory unit may disappear. Malformed inventories, inconsistent maps or mis
 
 The controller records failures by reviewed rule and exact unit input key, including failures on the first full run with no calibrated baseline. A failed, incomplete or unstable result or an exception from a running check advances that key's failure counter. A receipt from before that failure no longer validates. The controller compares counters when resuming and again inside the transactions that issue, stage, verify and accept results. A later success supplies new evidence and cannot restore an older report.
 
+Each worker records a pending replacement before execution. A crash or a failed journal write leaves the old proof unusable. A new successful run after an interruption writes its checkpoint and clears the marker together. Keep the journal protected. Restore its integrity before any retry.
+
 For example, a failed fresh bundle check prevents acceptance of a previous four-group report. If a deployment check failed after three groups were prepared, resume the same attempt to recompute deployment and the always-fresh bundle. The two unaffected isolated groups can still resume. A missed control comparison also quarantines the optimization rule. Keep the independent full run and review procedure for recovery.
 
 ## Roll out in stages

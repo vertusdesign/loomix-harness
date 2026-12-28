@@ -121,6 +121,12 @@ def _check_cleanups():
     cleanup = case.addCleanup
     class_cleanup = vars(case)["addClassCleanup"]
     module_cleanup = unittest.addModuleCleanup
+    shared = set()
+
+    def tracked(function):
+        token = object()
+        shared.add(token)
+        return _checked(function, mark=lambda: shared.remove(token))
 
     def add(test, function, /, *args, **kwargs):
         isolated = isinstance(test, isolated_case)
@@ -133,16 +139,18 @@ def _check_cleanups():
         return cleanup(test, checked, *args, **kwargs)
 
     def add_class(cls, function, /, *args, **kwargs):
-        return class_cleanup.__func__(cls, _checked(function), *args, **kwargs)
+        return class_cleanup.__func__(cls, tracked(function), *args, **kwargs)
 
     def add_module(function, /, *args, **kwargs):
-        return module_cleanup(_checked(function), *args, **kwargs)
+        return module_cleanup(tracked(function), *args, **kwargs)
 
     try:
         case.addCleanup = add
         case.addClassCleanup = classmethod(add_class)
         unittest.addModuleCleanup = unittest.case.addModuleCleanup = add_module
         yield
+        if shared:
+            raise ValueError("Shared cleanup did not complete")
     finally:
         case.addCleanup = cleanup
         case.addClassCleanup = class_cleanup
@@ -164,11 +172,12 @@ class _Declarations(ast.NodeVisitor):
                 if item.name in seen and item.name in hooks:
                     raise ValueError("Shadowed fixture")
                 seen.add(item.name)
-            elif isinstance(item, ast.Assign) and isinstance(item.value, (ast.Lambda, ast.Name)):
-                for target in item.targets:
-                    if (isinstance(target, ast.Name) and target.id in seen
-                            and (target.id in hooks or target.id.startswith("test"))):
-                        raise ValueError("Replaced test or fixture")
+            elif isinstance(item, (ast.Assign, ast.AnnAssign, ast.AugAssign)) and item.value is not None:
+                for target in item.targets if isinstance(item, ast.Assign) else [item.target]:
+                    for name in ast.walk(target):
+                        if (isinstance(name, ast.Name) and isinstance(name.ctx, ast.Store)
+                                and name.id in seen and (name.id in hooks or name.id.startswith("test"))):
+                            raise ValueError("Replaced test or fixture")
 
     def visit_Module(self, node):
         self._direct_hooks(node, ("setUpModule", "tearDownModule"))

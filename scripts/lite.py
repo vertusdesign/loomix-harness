@@ -15,7 +15,7 @@ import check_inputs
 import flow
 import gate
 from lanes import git, OID
-from profiles import LANG, MARKERS, RULES, discover
+from profiles import MARKERS, RULES, discover
 import worker
 import workspace as ws
 from workspace import need
@@ -33,6 +33,7 @@ EDITOR_STATE = (".idea/workspace.xml", ".kotlin/sessions/*.salive",
                 ".swiftpm/xcode/package.xcworkspace/xcuserdata/*.xcuserdatad/UserInterfaceState.xcuserstate")
 EDITOR_FOLDERS = {str(folder) for pattern in EDITOR_STATE for folder in PurePosixPath(pattern).parents if folder.name}
 RESOURCES = {".strings", ".stringsdict", ".xcstrings", ".po", ".txt", ".md", ".rst"}
+CATALOGS = RESOURCES | {".json", ".xml", ".yaml", ".yml", ".arb", ".ftl", ".xlf", ".xliff", ".properties"}
 # Keep operation names visible even when a source file separates them from their arguments.
 OPERATIONS = (r"removeItem|trashItem|moveItem|copyItem|replaceItemAt|createFile|createDirectory|"
               r"setAttributes|rmtree|deleteRecursively|deleteIfExists|writeBytes|writeText|"
@@ -40,13 +41,13 @@ OPERATIONS = (r"removeItem|trashItem|moveItem|copyItem|replaceItemAt|createFile|
               r"CGDisplayCreateImage(?:ForRect)?|captureScreenshot|captureImage|startCapture|createScreenCaptureIntent|"
               r"openURL|startActivity|sendBroadcast|uploadTask|launchApplication")
 CALLS = (r"(?:unlink(?:at)?|Process|ProcessBuilder|FileOutputStream|"
-         r"\.\s*(?:delete|write|upload|uploadFile|uploadData|writeToFile|writeToURL)|"
+         r"\.\s*(?:delete|write|truncate|upload|uploadFile|uploadData|writeToFile|writeToURL)|"
          r"(?:NSWorkspace|UIApplication)\s*\.\s*shared\s*\.\s*open|"
          r"NSPasteboard\s*\.\s*general\s*\.\s*(?:clearContents|writeObjects|setString|setData|setPropertyList)|"
          r"os\s*\.\s*(?:remove|rename|replace))\s*\(")
 EXECUTABLE = re.compile(r"\b(?:rm\s+-[a-z]*[rf]|drop\s+table|codesign|uses-permission)\b|"
                         r"(?:" + OPERATIONS + r")\s*\(|" + CALLS, re.I)
-DANGER = re.compile(OPERATIONS + "|" + CALLS + r"|rm\s+-(?:rf|[a-z]*[rf]\b)|drop\s+table|"
+DANGER = re.compile(OPERATIONS + "|" + CALLS + r"|UIPasteboard|rm\s+-(?:rf|[a-z]*[rf]\b)|drop\s+table|"
                     r"SecItem|Keychain|codesign|entitlement|signingConfig|keystore|migrat|"
                     r"schemaVersion|CGRequest|AXIsProcessTrusted|uses-permission|Runtime\.getRuntime|"
                     r"NS\w+UsageDescription|ScreenCaptureKit|SCStream|SCShareableContent|SCScreenshotManager|"
@@ -213,7 +214,7 @@ def anchor(root, commit, *, sibling=None, advance=False):
 def _protected(path):
     p = PurePosixPath(path.lower())
     # A recursive prose or translation area must not turn a program into a label.
-    program = p.suffix in LANG and p.suffix not in {".html", ".css"}
+    program = p.suffix not in CATALOGS
     return (p.name in GUARDED | RULES | MARKERS or any(part.startswith(".") for part in p.parts)
             or program and set(p.parts[:-1]) & {"docs", "locales", "l10n", "i18n"}
             or p.name.endswith((".entitlements", ".plist", ".gradle", ".gradle.kts", ".lock",
