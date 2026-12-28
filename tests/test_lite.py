@@ -238,6 +238,58 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
             self.assertEqual(self.cli("lite", code=1)["tier"], "full")
             path.write_bytes(original)
 
+    def rebase(self):
+        self.git("add", ".")
+        self.cli("adapt", "--apply")
+        self.git("add", ".")
+        self.git("commit", "-qm", "Reviewed start")
+        (self.root / lite.BASE).unlink()  # A fresh checkout has no earlier baseline.
+        self.cli("lite", "--anchor", self.git("rev-parse", "HEAD"))
+
+    def test_docs_follow_the_edited_command(self):
+        text = "Needs the `codesign` tool.\nRun rm -rf .build to clean.\nIntro\n"
+        readme = self.file("README.md", text)
+        self.rebase()
+        readme.write_bytes(text.replace("Intro", "Introduction").encode())
+        self.assertEqual(self.cli("lite")["tier"], "lite")
+        for edit in (text.replace(".build", "docs"), text + "rm -rf dist\n", text.replace("`codesign`", "codesign -f"),
+                     text + "DROP TABLE users\n"):
+            with self.subTest(edit=edit):
+                readme.write_bytes(edit.encode())
+                self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+
+    def test_comment_punctuation_does_not_open_a_call(self):
+        text = "/// (y grows\n/// upwards). ScreenCaptureKit reports frames.\nlet a = 1\n"
+        self.ui.write_bytes(text.encode())
+        self.rebase()
+        self.ui.write_bytes(text.replace("a = 1", "a = 2").encode())
+        self.assertEqual(self.cli("lite")["tier"], "standard")
+        self.assertTrue(lite._sensitive_change(["removeItem(", "x)"], ["removeItem(", "y)"], False))
+        self.assertTrue(lite._sensitive_change(["a) removeItem(", "x"], ["a) removeItem(", "y"], False))
+
+    def test_reverted_edit_stays_local_but_is_inspected(self):
+        original = self.ui.read_bytes()
+        label = next(self.root.rglob("*.strings"))
+        for body, tier in ((b"harmless", "lite"), (b"URLSession.shared", "standard"), (b"removeItem(x)", "full")):
+            with self.subTest(body=body):
+                self.ui.write_bytes(body)
+                self.git("commit", "-qam", "Try")
+                self.git("revert", "--no-edit", "HEAD")
+                self.assertEqual(self.ui.read_bytes(), original)
+                label.write_bytes(b"translated")
+                self.assertEqual(self.cli("lite", code=int(tier == "full"))["tier"], tier)
+                self.git("reset", "-q", "--hard", self.base)
+
+    def test_editor_folders_are_local_state(self):
+        self.file(".gitignore", ".idea/\n.kotlin/\n.swiftpm/\n")
+        self.rebase()
+        for path in (".idea/workspace.xml", ".kotlin/sessions/a", ".swiftpm/xcode/package.xcworkspace/a"):
+            self.file(path, "state")
+        self.ui.write_bytes(b"new")
+        self.assertEqual(self.cli("lite")["tier"], "lite")
+        self.file(".swiftpm/configuration/mirrors.json", "{}")
+        self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+
     def test_debug_uses_the_local_diff(self):
         self.assertEqual(self.cli("route", "debug")["mode"], "PREVIEW")
         self.ui.write_bytes(b"fixed")
@@ -396,7 +448,9 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
         self.file("scripts/helper.py", "VALUE = 42\n")
         self.file("scripts/check_documentation.py", "import helper\nassert helper.VALUE == 42\n")
         watch = json.loads((HOME / "examples" / "lite-wff.json").read_text("utf8"))
-        self.assertEqual(lite._check(self.root, dict(lite=watch), "docs"), "exit-zero")
+        self.file("scripts/check_branch_parity.py", "import helper\nassert helper.VALUE == 42\n")
+        for key in ("docs", "parity"):
+            self.assertEqual(lite._check(self.root, dict(lite=watch), key), "exit-zero")
         self.assertFalse((self.root / "scripts/__pycache__").exists())
 
     def test_peers_do_not_hide_inputs_or_bypass_mapped_work(self):

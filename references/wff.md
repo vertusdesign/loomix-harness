@@ -13,4 +13,4 @@ Adapt the [example area map](../examples/lite-wff.json) to the actual variants a
 
 Inspect the trusted wrapper and pinned dependencies before using `./gradlew --offline :app:tasks --all`. Select the actual variant, for example `./gradlew --offline :app:assembleDebug`, in an isolated checkout with approved cached dependencies. Check the XML and resource variants inside the built package. Missing SDKs, dependencies, emulator or device coverage remain explicit gaps.
 
-The [local map](../examples/lite-wff.json) allows the documentation script to import sibling modules. It ignores Python environment overrides and the user site, and suppresses bytecode files. Review the entire script directory for import shadowing before using it. Keep isolated mode for self-contained scripts.
+The [local map](../examples/lite-wff.json) allows the documentation and parity scripts to import sibling modules. It ignores Python environment overrides and the user site, and suppresses bytecode files. Review the entire script directory for import shadowing before using it. Keep isolated mode for self-contained scripts.

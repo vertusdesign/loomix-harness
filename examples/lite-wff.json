@@ -1,7 +1,7 @@
 {
   "checks": {
     "l10n": ["{python}", "-I", "-B", "scripts/check_localizations.py"],
-    "parity": ["{python}", "-I", "-B", "scripts/check_branch_parity.py"],
+    "parity": ["{python}", "-E", "-s", "-B", "scripts/check_branch_parity.py"],
     "audit": ["{python}", "-I", "-B", "scripts/audit_wff.py", "--project", "."],
     "docs": ["{python}", "-E", "-s", "-B", "scripts/check_documentation.py"]
   },

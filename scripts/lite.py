@@ -25,7 +25,7 @@ TIERS = ("lite", "standard", "full")
 GUARDED = {"package.swift", "package.resolved", "makefile", "gnumakefile", "dockerfile", "androidmanifest.xml",
            "project.pbxproj", "gradlew", "podfile", "package.json", "pyproject.toml",
            "cargo.toml", "info.plist", "cmakelists.txt", "requirements.txt", "gemfile"}
-OUTPUTS = {".build", ".gradle", "build", "dist", "DerivedData"}
+OUTPUTS = {".build", ".gradle", ".idea", ".kotlin", "build", "dist", "DerivedData"}
 RESOURCES = {".strings", ".stringsdict", ".xcstrings", ".po", ".txt", ".md", ".rst"}
 DANGER = re.compile(r"removeItem|unlink\s*\(|rmtree|rm\s+-rf|drop\s+table|deleteRecursively|"
                     r"SecItem|Keychain|codesign|entitlement|signingConfig|keystore|migrat|"
@@ -257,26 +257,28 @@ def _sensitive_change(prior, current, resource):
     """Keep the complete sensitive operation on a stable line or require full review."""
     if prior == current:
         return False
-    # A resource containing executable commands needs its own scoped map or full review.
-    if resource or len(prior) + len(current) > 6000:
+    signal = EXECUTABLE if resource else DANGER
+    if len(prior) + len(current) > 6000:
         return True
     for side in (prior, current):
-        if any("\n" in hit.group() for hit in DANGER.finditer("\n".join(side))):
+        if any("\n" in hit.group() for hit in signal.finditer("\n".join(side))):
             return True
         for line in side:
-            match = DANGER.search(line)
-            if match is None:
+            calls = [line[hit.start():] for hit in signal.finditer(line)]
+            if not calls:
                 continue
             # An unchanged function name cannot establish that later arguments are unchanged.
-            if (line.rstrip().endswith("\\") or line.count("(") != line.count(")")
-                    or re.search(r"\bdrop\s+table\b|\brm\s+-rf\b", line, re.I)
+            # Parentheses before the operation, such as those in a comment, do not leave it open.
+            if (line.rstrip().endswith("\\") or any(rest.count("(") > rest.count(")") for rest in calls)
+                    or re.search(r"\bdrop\s+table\b", line, re.I)
+                    or (not resource and re.search(r"\brm\s+-rf\b", line, re.I))
                     or re.search(r"(?:removeItem|rmtree|deleteRecursively|requestAccess)\b(?![ \t]*\()", line, re.I)):
                 return True
     blocks = SequenceMatcher(None, prior, current).get_matching_blocks()
-    unchanged = sum(sum(1 for _ in DANGER.finditer("\n".join(prior[i:i + size])))
+    unchanged = sum(sum(1 for _ in signal.finditer("\n".join(prior[i:i + size])))
                     for i, _, size in blocks)
     # Also catch operations spanning the edges of the changed hunk.
-    return any(sum(1 for _ in DANGER.finditer("\n".join(side))) != unchanged for side in (prior, current))
+    return any(sum(1 for _ in signal.finditer("\n".join(side))) != unchanged for side in (prior, current))
 
 
 def _classify(root, cfg, base, files, changes, pending):
@@ -377,6 +379,10 @@ def _hidden(root, name, spec):
         from relay import git_dirs
         common, _ = git_dirs(root, observe=True)
         return not path.is_dir() or not ws._peer(path, common)
+    if name == ".swiftpm":
+        # Xcode keeps window state here. Registry and mirror settings change dependencies.
+        return not path.is_dir() or any(p.name != "xcode" or ws.link(p.lstat()) or not p.is_dir()
+                                        for p in path.iterdir() if p.name != ".DS_Store")
     if name in OUTPUTS:
         return not path.is_dir()
     for pattern in spec.get("ignored", []):
@@ -387,8 +393,8 @@ def _hidden(root, name, spec):
     return True
 
 
-def _history(root, anchor, head, changed, files):
-    """Collect off-disk versions in a short linear history, oldest first."""
+def _history(root, anchor, head, files):
+    """Collect off-disk versions in a short linear history, oldest first. Include restored files."""
     total, pending = 0, {}
     if head == anchor:
         return pending
@@ -408,7 +414,7 @@ def _history(root, anchor, head, changed, files):
             return None
         for desc, name in zip(fields[::2], fields[1::2]):
             old, mode, _, oid, status = desc.split()
-            if (name not in changed or name not in files or status not in ("A", "M")
+            if (name not in files or status not in ("A", "M")
                     or (status == "A" and mode != "100644")
                     or (status == "M" and old != ":" + mode) or mode not in ("100644", "100755")
                     or not OID.fullmatch(oid)):
@@ -472,7 +478,7 @@ def preview(root, cfg, risks=(), level=None, files=None, exclusions=None):
                                           "--no-renames", "--no-ext-diff", "--no-textconv",
                                           "--diff-filter=A", "-z", "--", raw=True):
         return full("intent-to-add index entry")
-    pending = _history(root, base["commit"], head, set(changed), files)
+    pending = _history(root, base["commit"], head, files)
     if pending is None:
         return full("hidden or deleted committed input, mode change or complex history")
     for name in index:
@@ -485,6 +491,10 @@ def preview(root, cfg, risks=(), level=None, files=None, exclusions=None):
             pending.setdefault(name, []).append(index[name][1])
         if name in tree and index[name][0] != tree[name][0]:
             return full("staged mode change")
+    # A reverted edit leaves the files as they were, but its committed version is still inspected.
+    changed = sorted(set(changed) | pending.keys())
+    if set(discover(changed)["hints"]) & {"browser", "sqlite", "telegram"}:
+        return full("change has stronger mandatory controls")
     if not changed:
         return dict(tier="clean", status="clean", checks=[], reasons=[], release_evidence=False,
                     next="Preview again after editing")
