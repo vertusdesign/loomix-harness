@@ -7,9 +7,17 @@ Start from a reviewed Git checkout with an approved [path map](routing.md#local-
 3. STANDARD needs a different reviewer. In their session inspect the exact changes and result, test a counterexample and record `loomix --session REVIEWER lite --approve RUN --trust DIFF --finding "Evidence and counterexample"`. A local name does not prove identity.
 4. Confirm `loomix lite --gate`. Report the local result and any open native or visual checks. Continue through the project's required admission, integration and publication steps when requested. Local evidence cannot seal, release, approve a push or authorize external access.
 
+## Check inputs and effects
+
+Declare material [check inputs](check-inputs.md) for each command. The fingerprint includes the selected runners and environment. Loomix rechecks the checkout, engine and inputs after each resource wait and before recording success. If [worker shutdown](workers.md) remains pending, resolve it before retrying or cleaning up.
+
+Review file writes, moving items to the trash, screen capture, uploads and opening external apps explicitly. Recognized changes such as `trashItem` calls require FULL even on a mapped view. Keep sensitive code in protected areas. Text matching cannot prove safety.
+
+For ignored IDE state, only unmapped `.idea/workspace.xml`, `.kotlin/sessions/*.salive` and `.swiftpm/xcode/package.xcworkspace/xcuserdata/*.xcuserdatad/UserInterfaceState.xcuserstate` are treated as disposable files. Unexpected siblings such as Gradle settings, schemes, mirrors or `Package.resolved` require FULL. Keep the shortcut off if any excluded file affects the build.
+
 ## Repeated edits and worktrees
 
-Use `loomix route debug --with-plan --read` for a bug fix. A commit alone keeps a matching local check. An edit, a different staged version or a new intermediate input can invalidate it. Check the version on disk before delivery. A successful local result for that version says nothing about the buildability of earlier commits.
+Use `loomix route debug --with-plan --read` for a bug fix. Committing the checked files unchanged keeps a matching result. A different staged version or intermediate input can invalidate it. Loomix checks every transition in up to 32 linear commits, including reverted edits. Merges, longer histories and intermediate deletions require FULL. Commands run on the current files only. Earlier commits may still fail to build.
 
 In a fresh linked worktree at the exact same reviewed commit, run `loomix lite --anchor-from ABSOLUTE_SIBLING_PATH`. The sibling must be clean, have the same engine and map, and already be anchored there. Both must share Git metadata. The new checkout gets a fresh private record with no check or reviewer decision.
 

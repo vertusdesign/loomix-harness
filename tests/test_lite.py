@@ -17,6 +17,7 @@ import lanes
 import lite
 import loom
 import model_policy
+import worker
 import workspace as ws
 
 
@@ -266,6 +267,24 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
         self.assertEqual(self.cli("lite")["tier"], "standard")
         self.assertTrue(lite._sensitive_change(["removeItem(", "x)"], ["removeItem(", "y)"], False))
         self.assertTrue(lite._sensitive_change(["a) removeItem(", "x"], ["a) removeItem(", "y"], False))
+        for line in ("removeItem( /* ) */", "trashItem( // )", 'trashItem(")",', "CGWindowListCreateImage"):
+            self.assertTrue(lite._sensitive_change([line, "(x)"], [line, "(y)"], False), line)
+
+    def test_file_capture_and_external_effects_require_full_review(self):
+        for body in ("FileManager.default.trashItem(at: docs, resultingItemURL: nil)",
+                     "try manager.moveItem(at: source, to: target)", "try data.write(to: file)",
+                     "CGWindowListCreateImage(rect, options, id, flags)", "SCScreenshotManager.captureImage()",
+                     "NSWorkspace.shared.open(url)", "URLSession.shared.uploadTask(with: request, from: data)",
+                     "NSPasteboard.general.writeObjects([url])", "os.remove(file)",
+                     "MediaProjectionManager.createScreenCaptureIntent()"):
+            with self.subTest(body=body):
+                self.ui.write_bytes(body.encode())
+                self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+        self.ui.write_bytes(b"new label")
+        readme = self.file("README.md", "The trashItem API needs careful review.")
+        self.assertEqual(self.cli("lite")["tier"], "lite")
+        readme.write_bytes(b"manager.trashItem(at: docs)")
+        self.assertEqual(self.cli("lite", code=1)["tier"], "full")
 
     def test_reverted_edit_stays_local_but_is_inspected(self):
         original = self.ui.read_bytes()
@@ -283,11 +302,22 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
     def test_editor_folders_are_local_state(self):
         self.file(".gitignore", ".idea/\n.kotlin/\n.swiftpm/\n")
         self.rebase()
-        for path in (".idea/workspace.xml", ".kotlin/sessions/a", ".swiftpm/xcode/package.xcworkspace/a"):
+        xcode = ".swiftpm/xcode/package.xcworkspace/"
+        for path in (".idea/workspace.xml", ".kotlin/sessions/test.salive",
+                     xcode + "xcuserdata/test.xcuserdatad/UserInterfaceState.xcuserstate"):
             self.file(path, "state")
         self.ui.write_bytes(b"new")
         self.assertEqual(self.cli("lite")["tier"], "lite")
-        self.file(".swiftpm/configuration/mirrors.json", "{}")
+        for name in (".idea/gradle.xml", ".kotlin/sessions/build.gradle", ".swiftpm/xcode/Package.resolved",
+                     xcode + "xcuserdata/test.xcuserdatad/Tool.swift"):
+            with self.subTest(name=name):
+                path = self.file(name, "unexpected input")
+                self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+                path.unlink()
+                self.assertEqual(self.cli("lite")["tier"], "lite")
+        for name in (".swiftpm/configuration/mirrors.json", xcode + "xcshareddata/swiftpm/Package.resolved"):
+            self.file(name, "{}")
+            self.assertTrue(lite._hidden(self.root, name, ws.config(self.root)["lite"]))
         self.assertEqual(self.cli("lite", code=1)["tier"], "full")
 
     def test_debug_uses_the_local_diff(self):
@@ -357,6 +387,54 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
                 self.assertEqual(self.cli("lite", code=1)["tier"], "full")
                 self.git("reset", "-q", "--hard", self.base)
 
+    def test_history_is_batched_and_bounded_even_with_empty_commits(self):
+        self.git("commit", "--allow-empty", "-qm", "No file changes")
+        for n in range(31):
+            self.ui.write_bytes(("Label %d" % n).encode())
+            self.git("commit", "-qam", "Change")
+        with (patch.object(lite, "git", wraps=lite.git) as calls,
+              patch.object(lite, "_blob_ids", wraps=lite._blob_ids) as reads,
+              patch.object(ws, "engine", wraps=ws.engine) as engine):
+            self.assertEqual(self.cli("lite")["tier"], "lite")
+            commands = [call.args[1] for call in calls.call_args_list]
+            self.assertEqual(commands.count("diff-tree"), 1)
+            self.assertEqual(commands.count("rev-list"), 1)
+            self.assertEqual(commands.count("ls-files"), 1)
+            self.assertNotIn("diff", commands)
+            self.assertEqual(reads.call_count, 1)
+            self.assertEqual(engine.call_count, 1)
+        self.git("commit", "--allow-empty", "-qm", "Commit 33")
+        self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+
+    def test_history_rejects_incomplete_batches(self):
+        self.ui.write_bytes(b"changed")
+        self.git("commit", "-qam", "One change")
+        original = lite.git
+
+        def incomplete(root, *args, **kwargs):
+            data = original(root, *args, **kwargs)
+            return damage(data) if args[0] == "diff-tree" else data
+
+        with patch.object(lite, "git", side_effect=incomplete):
+            for damage in (lambda b: b[:-1], lambda b: b.partition(b"\0")[2], lambda b: b.partition(b"\0")[0] + b"\0"):
+                self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+
+    def test_history_rejects_merges_hidden_flags_and_restored_modes(self):
+        path = self.ui.relative_to(self.root).as_posix()
+        self.git("update-index", "--skip-worktree", path)
+        self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+        self.git("update-index", "--no-skip-worktree", path)
+        for mode in ("+x", "-x"):
+            self.git("update-index", "--chmod=" + mode, path)
+            self.git("commit", "-qm", "Mode change")
+        self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+        self.git("reset", "-q", "--hard", self.base)
+        self.git("checkout", "-qb", "topic")
+        self.git("commit", "--allow-empty", "-qm", "Empty")
+        self.git("checkout", "-q", "-")
+        self.git("merge", "--no-ff", "-qm", "Merge", "topic")
+        self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+
     def test_repeated_commits_preserve_the_same_checked_input(self):
         self.ui.write_bytes(b"first")
         self.git("commit", "-qam", "First")
@@ -398,16 +476,18 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
             self.assertEqual(self.cli("lite", code=1)["tier"], "full")
 
     def test_new_tracked_path_removed_from_index(self):
-        path = "Sources/App/UI/New.swift"
+        path = "Sources/App/UI/New title.swift"
         self.file(path, "new")
         self.git("add", path)
         self.git("commit", "-qm", "Added")
+        self.assertEqual(self.cli("lite")["tier"], "lite")
         self.git("rm", "--cached", path)
         self.assertEqual(self.cli("lite", code=1)["tier"], "full")
 
     def test_ignored_scope_cannot_hide_inputs_or_a_mapped_tree(self):
         cfg = ws.config(self.root)
         for bad in ("a*/**", "app/**/build/**", "x:/temp", "./dist/**", ".env", "scripts/build/**",
+                    ".idea/**", ".kotlin/**", ".swiftpm/**",
                     "Sources/App/UI/**", "app/build", "app//build/**", "private.swift"):
             cfg["lite"]["ignored"] = [bad]
             with self.assertRaises(ValueError):
@@ -536,6 +616,21 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
         self.ui.write_bytes(b"change")
         self.cli("lite", "--gate", code=1)
 
+    def test_engine_is_fresh_after_resource_wait_and_pending_is_visible(self):
+        self.ui.write_bytes(b"change")
+        item = self.cli("lite")
+        with (patch.object(ws, "engine", side_effect=[ws.engine(), "changed"]) as engine,
+              patch.object(lite, "_check") as check):
+            self.assertIn("while waiting", self.run_local(item, 2))
+            self.assertEqual(engine.call_count, 2)
+            check.assert_not_called()
+        with patch.object(worker, "run", side_effect=worker.Pending("Inspect pending worker")):
+            self.assertIn("pending worker", self.run_local(item, 2))
+        self.assertEqual(lite._load(self.root, lite.LAST)["status"], "pending")
+        with patch.object(worker, "ensure_clear", side_effect=worker.Pending("Confirm shutdown")):
+            self.assertIn("Confirm shutdown", self.cli("lite", "--gate", code=2))
+        self.assertEqual(self.cli("lite", "--gate", code=1)["status"], "missing")
+
     def test_no_rule_substitution_or_stale_record(self):
         self.ui.write_bytes(b"change")
         item = self.cli("lite")
@@ -566,10 +661,10 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
     def test_timeout_requires_bounded_integer(self):
         cfg = ws.config(self.root)
         for n in (0, False, 3601, "7", 30):
-            cfg["checks"] = [dict(id="unit", argv=["tool"], covers=["regression"], timeout_seconds=n)]
+            cfg["checks"] = [dict(id="unit", argv=["{python}"], covers=["regression"], timeout_seconds=n)]
             ws.save(self.root, ws.CONFIG, cfg)
             self.cli("plan", code=0 if n == 30 else 2)
-        with patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("tool", 30)) as run:
+        with patch.object(worker, "run", side_effect=subprocess.TimeoutExpired("tool", 30)) as run:
             with self.assertRaisesRegex(ValueError, "timeout_seconds"):
                 gate.invoke(cfg["checks"][0], self.root, {})
             self.assertEqual(run.call_args.kwargs["timeout"], 30)

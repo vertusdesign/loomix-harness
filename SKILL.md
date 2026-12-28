@@ -2,7 +2,7 @@
 name: loomix-harness
 description: "Apply automatically in Loomix-bound projects. Route engineering, testing, releases, Design Harness, Loomix Design, UX research, localization, design systems, reviews, intake, writing, business decisions, market and competitor research, finance, KPIs, marketing, ad reconciliation, outreach, UI stress, rendered colors, browser, video, dubbing, motion design and interactive media. Guide setup and route specialists across approved Orca providers within budget."
 metadata:
-  version: "5.0.0-rc.4"
+  version: "5.0.0-rc.5"
 ---
 
 # Loomix Harness
@@ -21,7 +21,7 @@ Verify the root, scope, project and nested rules including provider overrides. P
 
 **Motion Design & Interactive Media.** Select motion-design for direction, figma-motion for editable animation or prototypes, interactive-presentation for demos, motion-graphics for programmed movement, narration-sync for speech and captions, video-render for export. Combine with ui or change for implementation. Check available tools and cost before committing to a format. Use [local motion tools](references/motion-toolkit.md) with approved material.
 
-**Native checks.** For repeat work inspect the [incremental protocol](references/incremental.md) when the project has a native adapter or is adopting one. Show the plan before costly runs. Require a trusted complete inventory and approved boundaries, run shadow controls first and keep unknown work cold. After base drift use delivery rebuild where eligible. Recheck combined inputs and obtain new reviews, freeze and admission. Never infer isolation from prose or past passes.
+**Native checks.** Check [test inventory](references/test-adapters.md) and [execution inputs](references/check-inputs.md) when binding or changing adapters. Confirm [worker shutdown](references/workers.md) before retry or cleanup. For repeat work inspect the [incremental protocol](references/incremental.md) when the project has a native adapter or is adopting one. Show the plan before costly runs. Require a trusted complete inventory and approved boundaries, run shadow controls first and keep unknown work cold. After base drift use delivery rebuild where eligible. Recheck combined inputs and obtain new reviews, freeze and admission. Never infer isolation from prose or past passes.
 
 **Efficiency.** Use [performance](references/performance.md) to label real waits, fixes and external work. Check repeated runs before optimizing. Use reviewed isolated preflight checks when configured. Keep final qualification fresh. For shared UI changes, trace [impact](references/impact.md) across components, platforms and supplied exports. Update affected views from the same design contract.
 

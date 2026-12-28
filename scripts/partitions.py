@@ -1,6 +1,6 @@
 """Content-bound final check units. A stored unit never grants admission."""
 
-from concurrent.futures import ThreadPoolExecutor
+import worker
 from pathlib import Path
 import time
 import precision
@@ -252,7 +252,7 @@ class Plan:
             deps[name] = closure(self.areas, keys)
             inputs = set(unit["inputs"]) | {path for key in deps[name] for path in self.areas[key]["files"]}
             self.inputs[name] = sorted(inputs)
-            self.keys[name] = digest([self.policy, name, {k: files[k] for k in inputs}])
+            self.keys[name] = digest([self.policy, name, self.p["inputs"][name], {k: files[k] for k in inputs}])
         if self.detail:
             self.fields = precision.observe(root, self.scope, self.detail["targets"])
             for suite, cases in self.suites.items():
@@ -355,7 +355,7 @@ class Plan:
             else:
                 values[path] = [self.scope[path][1], state["shape"],
                                 {k: v for k, v in state["fields"].items() if k in reads}]
-        return digest([self.policy, name, case, values])
+        return digest([self.policy, name, self.p["inputs"][name], case, values])
 
     def select(self, name, proof, exact):
         cases = self.suites[name]
@@ -417,7 +417,7 @@ class Plan:
         import resources
         while jobs:
             jobs = resources.order(self.cfg, jobs)
-            with admission.slots(self.root, self.p, self.cfg, jobs, attempt) as grant:
+            with admission.slots(self.root, self.p, self.cfg, jobs, attempt, isolated=True) as grant:
                 group = jobs[:grant["workers"]]
                 del jobs[:len(group)]
                 if self.diagnostic:
@@ -425,7 +425,7 @@ class Plan:
                 stages = {n: {} for n in group}
                 watches = {n: (self.detail["targets"], {}) for n in group if n in self.suites
                            and self.detail.get("monitor")}
-                with ThreadPoolExecutor(max_workers=len(group)) as pool:
+                with worker.pool(max_workers=len(group)) as pool:
                     pending = {n: pool.submit(isolated_check, self.root, checks[n],
                                self.inputs[n], self.files, stages[n],
                                (self.suites[n], self.selected[n]) if n in self.suites else None,

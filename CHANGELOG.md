@@ -1,5 +1,13 @@
 # Changelog
 
+## 5.0.0-rc.5 · Faster local feedback and stronger proof
+
+- Integrated [Claude Code's PR #1](https://github.com/vertusdesign/loomix-harness/pull/1) for local iteration, including Wear OS project structure, repeated edits, reverted changes and development tools. Narrowed editor exclusions to reviewed local state. Build settings, sensitive effects and uncertain histories still escalate.
+- Batch the Git comparison for up to 32 linear commits. Share an engine digest within one snapshot and measure again after waits and checks. UI edits can carry color and gesture review guides without losing their local plan.
+- Reject incomplete Python test lifecycles, duplicate JUnit cases and unsupported status data. Optionally match an independent case inventory. See [adapter compatibility](references/test-adapters.md).
+- Bind adapter evidence to [execution inputs](references/check-inputs.md), including the selected executable. Supervise descendants and retain uncertain jobs for [recovery](references/workers.md).
+- Allow a different expected result for each interrupted gesture. Request fresh rights review when a speaker or intended use changes. The [quick start](README.md#use-a-trusted-installation) covers installation, initial tasks, upgrades and rollback.
+
 ## 5.0.0-rc.4 · Five focused checks for real work
 
 - Compare measured component colors against expected tokens across states and themes. Try the offline UI lab. Check the worst supplied contrast and keep uncertain backgrounds open for inspection.

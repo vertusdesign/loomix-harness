@@ -4,7 +4,6 @@ from fnmatch import fnmatchcase
 from collections import Counter
 from difflib import SequenceMatcher
 from hashlib import new as hasher
-import os
 from pathlib import Path, PurePosixPath
 import re
 import secrets
@@ -12,10 +11,12 @@ import subprocess
 import sys
 import time
 
+import check_inputs
 import flow
 import gate
 from lanes import git, OID
 from profiles import RULES, discover
+import worker
 import workspace as ws
 from workspace import need
 
@@ -25,14 +26,29 @@ TIERS = ("lite", "standard", "full")
 GUARDED = {"package.swift", "package.resolved", "makefile", "gnumakefile", "dockerfile", "androidmanifest.xml",
            "project.pbxproj", "gradlew", "podfile", "package.json", "pyproject.toml",
            "cargo.toml", "info.plist", "cmakelists.txt", "requirements.txt", "gemfile"}
-OUTPUTS = {".build", ".gradle", ".idea", ".kotlin", "build", "dist", "DerivedData"}
+OUTPUTS = {".build", ".gradle", "build", "dist", "DerivedData"}
+EDITOR_STATE = (".idea/workspace.xml", ".kotlin/sessions/*.salive",
+                ".swiftpm/xcode/package.xcworkspace/xcuserdata/*.xcuserdatad/UserInterfaceState.xcuserstate")
+EDITOR_FOLDERS = {str(folder) for pattern in EDITOR_STATE for folder in PurePosixPath(pattern).parents if folder.name}
 RESOURCES = {".strings", ".stringsdict", ".xcstrings", ".po", ".txt", ".md", ".rst"}
-DANGER = re.compile(r"removeItem|unlink\s*\(|rmtree|rm\s+-rf|drop\s+table|deleteRecursively|"
-                    r"SecItem|Keychain|codesign|entitlement|signingConfig|keystore|migrat|"
-                    r"schemaVersion|requestAccess|CGRequest|AXIsProcessTrusted|uses-permission|"
-                    r"NS\w+UsageDescription|ScreenCaptureKit|SCStream|Process\s*\(|Runtime\.getRuntime", re.I)
+# Keep operation names visible even when a source file separates them from their arguments.
+OPERATIONS = (r"removeItem|trashItem|moveItem|copyItem|replaceItemAt|createFile|createDirectory|"
+              r"setAttributes|rmtree|deleteRecursively|deleteIfExists|writeBytes|writeText|"
+              r"requestAccess|CGRequestScreenCaptureAccess|CGWindowListCreateImage(?:FromArray)?|"
+              r"CGDisplayCreateImage(?:ForRect)?|captureScreenshot|captureImage|startCapture|createScreenCaptureIntent|"
+              r"openURL|startActivity|sendBroadcast|uploadTask|launchApplication")
+CALLS = (r"(?:unlink|Process|ProcessBuilder|FileOutputStream|"
+         r"(?:NSWorkspace|UIApplication)\s*\.\s*shared\s*\.\s*open|"
+         r"NSPasteboard\s*\.\s*general\s*\.\s*(?:clearContents|writeObjects|setString)|"
+         r"os\s*\.\s*(?:remove|rename|replace))\s*\(|\.write\s*\(\s*to\s*:")
 EXECUTABLE = re.compile(r"\b(?:rm\s+-[a-z]*[rf]|drop\s+table|codesign|uses-permission)\b|"
-                        r"(?:removeItem|unlink|rmtree|deleteRecursively|requestAccess|Process)\s*\(", re.I)
+                        r"(?:" + OPERATIONS + r")\s*\(|" + CALLS, re.I)
+DANGER = re.compile(OPERATIONS + "|" + CALLS + r"|rm\s+-(?:rf|[a-z]*[rf]\b)|drop\s+table|"
+                    r"SecItem|Keychain|codesign|entitlement|signingConfig|keystore|migrat|"
+                    r"schemaVersion|CGRequest|AXIsProcessTrusted|uses-permission|Runtime\.getRuntime|"
+                    r"NS\w+UsageDescription|ScreenCaptureKit|SCStream|SCShareableContent|SCScreenshotManager|"
+                    r"CGDisplayStream|CGPreflightScreenCaptureAccess|RPScreenRecorder|MediaProjection", re.I)
+SPLIT_CALL = re.compile(r"(?:%s)\b(?![ \t]*\()" % OPERATIONS, re.I)
 REVIEW = re.compile(r"URLSession|https?://|NWConnection|OkHttp|\bactor\b|DispatchQueue|"
                     r"@unchecked\s+Sendable|Task\.detached|NSLock|\bsynchronized\b", re.I)
 
@@ -92,13 +108,17 @@ def validate(cfg):
              and all(isinstance(k, str) and k in names | extra.keys() for k in area["checks"]), error)
 
 
-def _tree(root, index=False):
-    raw = git(root, *("ls-files", "--stage", "-z") if index else
-              ("ls-tree", "-rz", "HEAD"), raw=True)
+def _tree(root, index=False, commit="HEAD"):
+    raw = git(root, *("ls-files", "-v", "--stage", "-z") if index else
+              ("ls-tree", "-rz", commit), raw=True)
     entries = {}
     for record in raw.decode("utf8").split("\0"):
         if not record:
             continue
+        if index:
+            if not record.startswith("H "):  # Including skip-worktree and assume-unchanged.
+                return None
+            record = record[2:]
         desc, path = record.split("\t", 1)
         mode, kind, oid = desc.split()
         if index:
@@ -109,22 +129,20 @@ def _tree(root, index=False):
     return entries
 
 
-def _blob(root, path, info):
-    """Compare actual staged bytes, including partial staging and line ending conversion."""
-    mode, oid = info
-    if mode == "120000":
-        return False
+def _blob_ids(root, path, oid):
+    """Compare actual bytes, including partial staging and line ending conversion."""
     file = ws.safe(root, path)
     if not file.is_file() or file.stat().st_size > 16 * 1024**2:
-        return False
+        return set()
     raw = file.read_bytes()
-    for data in (raw, raw.replace(b"\r\n", b"\n")):
+    result = set()
+    variants = (raw, raw.replace(b"\r\n", b"\n")) if b"\r\n" in raw else (raw,)
+    for data in variants:
         digest = hasher("sha1" if len(oid) == 40 else "sha256")
         digest.update(b"blob %d\0" % len(data))
         digest.update(data)
-        if digest.hexdigest() == oid:
-            return True
-    return False
+        result.add(digest.hexdigest())
+    return result
 
 
 def _store(root, path, value):
@@ -142,20 +160,20 @@ def _load(root, path):
 
 
 def _identity(root):
-    need((root / ".git").exists() and not git(root, "rev-parse", "--show-prefix"),
-         "Run lite at a Git checkout root")
-    return git(root, "rev-parse", "--verify", "HEAD^{commit}")
+    need((root / ".git").exists(), "Run lite at a Git checkout root")
+    rows = git(root, "rev-parse", "--show-prefix", "--verify", "HEAD^{commit}", raw=True).decode("utf8").splitlines()
+    need(len(rows) == 2 and not rows[0] and OID.fullmatch(rows[1]), "Run lite at a Git checkout root")
+    return rows[1]
 
 
 def anchor(root, commit, *, sibling=None, advance=False):
     need(OID.fullmatch(commit) and _identity(root) == commit, "Use the full reviewed HEAD commit for --anchor")
     files = {}
     plan, cfg = ws.plan(root, snapshot=files)
-    tree = _tree(root)
+    tree = _tree(root, commit=commit)
     need("lite" in cfg and not flow.active(root) and not ws.safe(root, ws.CACHE + "relay.json").exists()
          and not git(root, "status", "--porcelain=v1", "--untracked-files=no")
          and tree == _tree(root, True) and set(tree) == set(files)
-         and all(line.startswith("H ") for line in git(root, "ls-files", "-v", "-z").split("\0") if line)
          and _identity(root) == commit, "Anchor a reviewed, clean and fully tracked checkout without a managed task")
     existing = _load(root, BASE)
     if sibling is not None:
@@ -170,7 +188,6 @@ def anchor(root, commit, *, sibling=None, advance=False):
              and source.get("checkout") == ws.checkout(peer) and source.get("engine") == ws.engine()
              and source.get("config") == ws.digest(cfg) and source.get("tree") == tree
              and source.get("files") == files and _tree(peer, True) == tree
-             and all(line.startswith("H ") for line in git(peer, "ls-files", "-v", "-z").split("\0") if line)
              and ws.inventory(peer) == files and not flow.active(peer)
              and not ws.safe(peer, ws.CACHE + "relay.json").exists(),
              "Use a clean sibling pinned to this exact baseline")
@@ -264,16 +281,20 @@ def _sensitive_change(prior, current, resource):
         if any("\n" in hit.group() for hit in signal.finditer("\n".join(side))):
             return True
         for line in side:
-            calls = [line[hit.start():] for hit in signal.finditer(line)]
-            if not calls:
+            if not signal.search(line):
                 continue
             # An unchanged function name cannot establish that later arguments are unchanged.
             # Parentheses before the operation, such as those in a comment, do not leave it open.
-            if (line.rstrip().endswith("\\") or any(rest.count("(") > rest.count(")") for rest in calls)
+            if (len(line) > 4096 or line.rstrip().endswith("\\")
                     or re.search(r"\bdrop\s+table\b", line, re.I)
-                    or (not resource and re.search(r"\brm\s+-rf\b", line, re.I))
-                    or re.search(r"(?:removeItem|rmtree|deleteRecursively|requestAccess)\b(?![ \t]*\()", line, re.I)):
+                    or (not resource and re.search(r"\brm\s+-[a-z]*[rf]\b", line, re.I))
+                    or SPLIT_CALL.search(line)):
                 return True
+            for hit in signal.finditer(line):
+                # Punctuation in a trailing comment or quoted string cannot close an open call.
+                code = re.sub(r'''"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|//.*|/\*.*''', "", line[hit.start():])
+                if code.count("(") > code.count(")"):
+                    return True
     blocks = SequenceMatcher(None, prior, current).get_matching_blocks()
     unchanged = sum(sum(1 for _ in signal.finditer("\n".join(prior[i:i + size])))
                     for i, _, size in blocks)
@@ -311,7 +332,7 @@ def _classify(root, cfg, base, files, changes, pending):
             checks.extend(area["checks"])
         path = ws.safe(root, name)
         suffix = path.suffix.lower()
-        if path.stat().st_size > 2 * 1024**2 or len(changes) > 512:
+        if path.stat().st_size > 2 * 1024**2:
             return "full", ["large or uncertain inputs"], []
         data = path.read_bytes()
         if b"\0" in data:
@@ -331,23 +352,25 @@ def _classify(root, cfg, base, files, changes, pending):
         if name not in before:
             versions.insert(0, "")
         prior = versions[0].splitlines()
+        signal = EXECUTABLE if resource else DANGER
+        sensitive = signal.search(versions[0])
+        review = not resource and (suffix in {".xml", ".json"} or REVIEW.search(versions[0]))
         for version in versions[1:] + [text]:
             current = version.splitlines()
-            delta = Counter(current)
-            delta.subtract(prior)
-            edits = [line for line, n in delta.items() if n]
-            signal = EXECUTABLE if resource else DANGER
-            if signal.search(version) or signal.search(versions[0]):
+            if sensitive or signal.search(version):
                 if _sensitive_change(prior, current, resource):
                     return "full", ["sensitive operation: " + name], []
                 if not resource:
                     raise_to("standard", "sensitive file: " + name)
             if resource:
                 continue
-            lines += sum(abs(n) for n in delta.values())
+            delta = Counter(current)
+            delta.subtract(prior)
+            edits = sum(abs(n) for n in delta.values())
+            lines += edits
             if lines > 400 or (not edits and prior != current):
                 raise_to("standard", "large or reordered edit")
-            if REVIEW.search(versions[0]) or REVIEW.search(version) or suffix in {".xml", ".json"}:
+            if review or REVIEW.search(version):
                 raise_to("standard", "review signal: " + name)
     signals = set(assess(changed=code)["reasons"])
     if signals - {"wide-change"} or len(code) > 20:
@@ -379,10 +402,13 @@ def _hidden(root, name, spec):
         from relay import git_dirs
         common, _ = git_dirs(root, observe=True)
         return not path.is_dir() or not ws._peer(path, common)
-    if name == ".swiftpm":
-        # Xcode keeps window state here. Registry and mirror settings change dependencies.
-        return not path.is_dir() or any(p.name != "xcode" or ws.link(p.lstat()) or not p.is_dir()
-                                        for p in path.iterdir() if p.name != ".DS_Store")
+    # IDE folders also hold build settings, executable schemes and dependency pins.
+    if name.split("/")[0] in (".idea", ".kotlin", ".swiftpm"):
+        if path.is_file():
+            return not any(_matches(name, pattern) for pattern in EDITOR_STATE)
+        if not path.is_dir() or not any(_matches(name, folder) for folder in EDITOR_FOLDERS):
+            return True
+        return any(_hidden(root, name + "/" + child.name, spec) for child in path.iterdir())
     if name in OUTPUTS:
         return not path.is_dir()
     for pattern in spec.get("ignored", []):
@@ -393,42 +419,56 @@ def _hidden(root, name, spec):
     return True
 
 
-def _history(root, anchor, head, files):
-    """Collect off-disk versions in a short linear history, oldest first. Include restored files."""
-    total, pending = 0, {}
+def _history(root, base, head, tree):
+    """Validate the parent chain, then replay all raw changes in a single batch."""
+    anchor = base["commit"]
     if head == anchor:
-        return pending
+        return {} if tree == base["tree"] else None
     rows = git(root, "rev-list", "--parents", "--max-count=33", anchor + ".." + head).splitlines()
-    previous = anchor
-    if len(rows) > 32:
+    if not rows or len(rows) > 32:
         return None
-    for row in reversed(rows):
+    rows.reverse()
+    commits, previous = [], anchor
+    for row in rows:
         parts = row.split()
         if len(parts) != 2 or parts[1] != previous or not OID.fullmatch(parts[0]):
             return None
-        current = parts[0]
-        raw = git(root, "diff", "--raw", "-z", "--no-abbrev", "--no-ext-diff", "--no-textconv",
-                  "--no-renames", previous, current, "--", raw=True)
-        fields = raw.decode("utf8").split("\0")
-        if fields.pop() or len(fields) % 2:
+        previous = parts[0]
+        commits.append(previous)
+    if previous != head:
+        return None
+    # One NUL-terminated header for every edge, including empty commits. A filename
+    # is always consumed with its descriptor, even if it looks like a commit ID.
+    raw = git(root, "diff-tree", "--stdin", "--always", "-r", "--raw", "-z", "--no-abbrev",
+              "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--ignore-submodules=none",
+              payload=("\n".join(rows) + "\n").encode("ascii"), raw=True)
+    fields = raw.decode("utf8").split("\0")
+    if fields.pop() or len(fields) > len(commits) + 2 * 512:
+        return None
+    expected, headers, pending, disk = base["tree"].copy(), [], {}, {}
+    stream = iter(fields)
+    for record in stream:
+        if OID.fullmatch(record):
+            headers.append(record)
+            continue
+        desc, name = record.split(), next(stream, None)
+        if not headers or len(desc) != 5 or name not in tree:
             return None
-        for desc, name in zip(fields[::2], fields[1::2]):
-            old, mode, _, oid, status = desc.split()
-            if (name not in files or status not in ("A", "M")
-                    or (status == "A" and mode != "100644")
-                    or (status == "M" and old != ":" + mode) or mode not in ("100644", "100755")
-                    or not OID.fullmatch(oid)):
-                return None
-            total += 1
-            if total > 512:
-                return None
-            if not _blob(root, name, [mode, oid]):
-                pending.setdefault(name, []).append(oid)
-        previous = current
-    return pending if previous == head else None
+        old, mode, before, oid, status = desc
+        if (mode not in ("100644", "100755") or not OID.fullmatch(oid) or status not in ("A", "M")
+                or (status == "A" and (name in expected or mode != "100644" or old != ":000000"
+                                       or before != "0" * len(oid)))
+                or (status == "M" and (old != ":" + mode or expected.get(name) != [mode, before]))):
+            return None
+        expected[name] = [mode, oid]
+        if name not in disk:
+            disk[name] = _blob_ids(root, name, oid)
+        if oid not in disk[name]:
+            pending.setdefault(name, []).append(oid)
+    return pending if headers == commits and expected == tree else None
 
 
-def preview(root, cfg, risks=(), level=None, files=None, exclusions=None):
+def preview(root, cfg, risks=(), level=None, files=None, exclusions=None, *, current=None):
     from execution import HOST
 
     def full(reason):
@@ -443,17 +483,18 @@ def preview(root, cfg, risks=(), level=None, files=None, exclusions=None):
     base = _load(root, BASE)
     if not base:
         return full("Pin a reviewed clean commit with lite --anchor COMMIT before editing")
-    if (base["checkout"] != ws.checkout(root) or base["engine"] != ws.engine()
-            or base["config"] != ws.digest(cfg)):
+    if base["checkout"] != ws.checkout(root) or base["config"] != ws.digest(cfg):
         return full("checkout, engine or project policy changed")
     head = _identity(root)
-    git(root, "merge-base", "--is-ancestor", base["commit"], head)
     if files is None:
         exclusions = set()
         files = ws.inventory(root, exclusions=exclusions)
     if exclusions is None or any(_hidden(root, n, cfg["lite"]) for n in exclusions):
         return full("ignored inputs overlap mapped areas or check infrastructure")
-    current = ws.view(ws.project_names(files))
+    if current is None:
+        current = ws.view(ws.project_names(files))
+    if base["engine"] != current["engine"]:
+        return full("checkout, engine or project policy changed")
     lock = ws.read(root, ws.LOCK)
     if not compatible(lock, current) or not ws.has_notice(ws.safe(root, ws.binding(root)).read_bytes()):
         return full("binding or discovery changed")
@@ -464,35 +505,36 @@ def preview(root, cfg, risks=(), level=None, files=None, exclusions=None):
         return full("project has stronger mandatory controls")
     prior = base["files"]
     changed = sorted(n for n in prior.keys() | files.keys() if prior.get(n) != files.get(n))
-    if (set(current["discovery"]["hints"]) & {"sqlite", "telegram"}
-            or changed and set(discover(changed)["hints"]) & {"browser", "sqlite", "telegram"}):
+    if set(current["discovery"]["hints"]) & {"sqlite", "telegram"}:
         return full("change has stronger mandatory controls")
-    tree, index = _tree(root), _tree(root, True)
+    tree, index = _tree(root, commit=head), _tree(root, True)
+    if len(changed) > 512 or index is None:
+        return full("large change or hidden index flags")
     if (set(tree) - files.keys() or set(index) - files.keys() or prior.keys() - index.keys()
             or prior.keys() - tree.keys() or tree.keys() - index.keys()):
         return full("deleted or hidden tracked input")
-    if len(changed) > 512 or any(not row.startswith("H ") for row in
-                                 git(root, "ls-files", "-v", "-z").split("\0") if row):
-        return full("large change or hidden index flags")
     if index.keys() - tree.keys() and git(root, "diff", "--ita-invisible-in-index", "--name-only",
                                           "--no-renames", "--no-ext-diff", "--no-textconv",
                                           "--diff-filter=A", "-z", "--", raw=True):
         return full("intent-to-add index entry")
-    pending = _history(root, base["commit"], head, files)
+    pending = _history(root, base, head, tree)
     if pending is None:
         return full("hidden or deleted committed input, mode change or complex history")
     for name in index:
         if ((name in prior and index[name][0] != base["tree"][name][0])
                 or (name not in prior and index[name][0] != "100644")):
             return full("file type or executable bit changed")
-        if index[name] != tree.get(name) and not _blob(root, name, index[name]):
+        mode, oid = index[name]
+        if index[name] != tree.get(name) and (mode == "120000" or oid not in _blob_ids(root, name, oid)):
             if name not in changed:
                 return full("partial staging or index mismatch")
-            pending.setdefault(name, []).append(index[name][1])
+            pending.setdefault(name, []).append(oid)
         if name in tree and index[name][0] != tree[name][0]:
             return full("staged mode change")
     # A reverted edit leaves the files as they were, but its committed version is still inspected.
     changed = sorted(set(changed) | pending.keys())
+    if len(changed) > 512:
+        return full("large or uncertain inputs")
     if set(discover(changed)["hints"]) & {"browser", "sqlite", "telegram"}:
         return full("change has stronger mandatory controls")
     if not changed:
@@ -502,7 +544,7 @@ def preview(root, cfg, risks=(), level=None, files=None, exclusions=None):
     if tier == "full":
         return full(reasons[0])
     # Bind the inspected bytes, not the commit. Committing the same files keeps their result.
-    token = ws.digest([base, pending, files, cfg, os.name, sys.version, sys.executable])
+    token = ws.digest([base, pending, files, cfg, check_inputs.fingerprint(root, cfg, checks)])
     return dict(status="preview", base=base["commit"], head=head, tier=tier, files=len(changed),
                 reasons=reasons, checks=checks, diff=token, release_evidence=False,
                 next="Review the diff and checks, then run lite --run --trust " + token)
@@ -527,9 +569,10 @@ def _check(root, cfg, key):
     if args[0] == "{python}":
         args[0] = sys.executable
     need(not args[0].rstrip(" .").lower().endswith((".cmd", ".bat")), "Use a reviewed executable")
-    subprocess.run(args, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                   stderr=subprocess.DEVNULL, check=True, shell=False,
-                   timeout=cfg["lite"].get("timeout_seconds", 300))
+    args[0] = check_inputs.launcher(root, args[0])
+    worker.run(args, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+               stderr=subprocess.DEVNULL, check=True, shell=False,
+               timeout=cfg["lite"].get("timeout_seconds", 300))
     return "exit-zero"
 
 
@@ -546,6 +589,10 @@ def _run(root, cfg, item, author):
                 start = time.monotonic()
                 try:
                     row["completed"][key] = _check(root, cfg, key)
+                except worker.Pending:
+                    row.update(status="pending", failed=key)
+                    _store(root, LAST, row)
+                    raise
                 except (subprocess.SubprocessError, OSError, ValueError) as error:
                     row["failed"] = key
                     row["status"] = "failed"
@@ -562,6 +609,7 @@ def _run(root, cfg, item, author):
 
 
 def command(root, a):
+    worker.ensure_clear(root)
     cfg = ws.config(root)
     need("lite" in cfg, "Review references/lite.md and configure lite in .loom/project.json first")
     need(not a.finding or a.approve, "Use --finding only with --approve RUN")

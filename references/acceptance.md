@@ -9,3 +9,7 @@ For stateful logic record all states, external triggers, terminal outcomes and i
 Follow the [admission sequence](admission.md) before qualification. Collect all required independent pre-reviews, resolve objections and check runtime readiness before starting expensive native work. Inspect the exact plan, commands and executable dependencies in an isolated copy without credentials or live access. Trust only the reviewed candidate. Keep project-native acceptance mandatory. Never substitute a generic green check for a platform/device test. After qualification obtain a separate reviewer for strict, critical and release. Give the reviewer the contract, scope and revision. Ask for a new counterexample. Only the reviewer records acceptance. If unavailable, leave the gate pending. Requalify after corrections. Seal and verify the exact candidate, then use release solely to validate named artifacts. Report evidence, remaining gaps, simulations, skipped work and live limits separately.
 
 Use [preflight](preflight.md) for early checks and review. Keep the complete native and final gates on the frozen candidate.
+
+## Check validity
+
+Before trusting a runner, review [test adapters](test-adapters.md), declare [execution inputs](check-inputs.md) and confirm how the project stops its workers. Require stable identities and a complete inventory for selective checks. Recheck after a toolchain change. A timeout or interruption requires confirmed [worker shutdown](workers.md) before cleanup or retry. Keep pending work and evidence private.

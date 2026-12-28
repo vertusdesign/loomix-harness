@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-OzkwkruCZ8fgyNOucWzgtMZDxTJCdl82LK4z7Z9Jk9I='; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Loomix Harness 5.0 RC4 · User guide</title>
+  <title>Loomix Harness 5.0 RC5 · User guide</title>
   <style>
 :root {
   color-scheme: light;
@@ -236,7 +236,7 @@ footer { border-top: 1px solid var(--ink); color: var(--muted); }
     <svg aria-hidden="true" focusable="false" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4.5">
       <path d="M7 4v18a11 11 0 0 0 11 11h18M16 4v15a5 5 0 0 0 5 5h15M25 4v9a2 2 0 0 0 2 2h9"/>
     </svg>
-    User guide <span class="version">5.0 RC4</span>
+    User guide <span class="version">5.0 RC5</span>
   </div>
   <nav class="shortcuts" aria-label="Shortcuts">
     <a href="#examples">Examples</a>
@@ -470,7 +470,7 @@ loomix ui-stress --input examples/ui-stress.json</code></pre>
         <p>Missing evidence leaves a required check open. Ask for a demonstration or a named follow-up. If the work changes, review the new version. Publishing, signing or sending anything requires separate permission.</p>
         <details>
           <summary>How does the team verify an exact version?</summary>
-          <p><strong>Just editing a label?</strong> In a project with an approved local map, ask the agent to check the change against the reviewed starting point. LITE can run translation checks and a debug build together. STANDARD adds a second reviewer for changes such as a watch face scene. A clean preview needs a second look after editing.</p>
+          <p><strong>Just editing a label?</strong> In a project with an approved local map, ask the agent to check the change against the reviewed starting point. LITE can run translation checks and a debug build together. STANDARD adds a second reviewer for changes such as a watch face scene. A clean preview needs a second look after editing. Ask for a contrast or gesture review alongside a small UI change. Changing the runner or SDK calls for a fresh check.</p>
           <p>Committing the same files keeps your local result. Editing again requires a new check. Loomix also inspects staged changes and earlier steps in a short chain of commits. A small bug fix can use this path too. Changing permissions, signing or a protected area takes the full route. Before delivery the agent must still meet the project’s acceptance requirements.</p>
           <p>The team records the requirements, checks and planned work. A single reversible mechanical edit may qualify for <strong>MICRO</strong>. A proven local change may fit <strong>FAST</strong>. Shared behavior, new state or uncertainty calls for <strong>FULL</strong>.</p>
           <p>For FAST and FULL, get two independent plans and a separate feasibility review before edits. Start with the affected behavior. Check the test environment before expensive runs. If a check times out, diagnose that group first.</p>
@@ -498,6 +498,10 @@ loomix ui-stress --input examples/ui-stress.json</code></pre>
           <li><strong>Confirm the owner.</strong> Before resuming, match the project, task, session, provider, actual model and local changes to the assignment. Check for pauses and unresolved findings.</li>
           <li><strong>Record what you verified.</strong> Have the owner resolve the uncertainty and explicitly lift any pause. If the outcome is still unclear, leave the task paused and ask the responsible person to check it.</li>
         </ol>
+        <details>
+          <summary>A test timed out or a child process is still running</summary>
+          <p>Look for a pending worker. Keep the checkout and its temporary files while the outcome is uncertain. Confirm that the job and its children stopped before trying again. Follow <code>references/workers.md</code> for the recovery steps. An old process number alone cannot identify a job.</p>
+        </details>
         <details>
           <summary>The model I wanted is unavailable</summary>
           <p>Read the reason in the model decision. Check the approved model list, permissions and remaining quota. Repair a broken environment before requesting another model. Keep the current writer if allowed. Leave required specialist work pending until a qualified reviewer is available.</p>
@@ -594,7 +598,7 @@ loomix models choose --role technical --skill architecture</code></pre>
   </div>
 </main>
 <footer class="frame">
-  <span>Loomix Harness 5.0 RC4 &nbsp;·&nbsp; Offline user guide</span>
+  <span>Loomix Harness 5.0 RC5 &nbsp;·&nbsp; Offline user guide</span>
   <a href="#top">Back to the top <span aria-hidden="true">&nbsp;↑</span></a>
 </footer>
 </body>

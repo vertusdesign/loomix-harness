@@ -182,7 +182,7 @@ def _scenarios(data):
         actions.add("late-data")
     if "content" in groups:
         actions.add("content")
-    need(type(data["outcomes"]) is dict and data["outcomes"].keys() == actions, "Check expected outcomes")
+    need(type(data["outcomes"]) is dict and actions <= data["outcomes"].keys(), "Check expected outcomes")
     for outcome in data["outcomes"].values():
         _fields(outcome, "focus state")
         _key(outcome["focus"])
@@ -197,6 +197,8 @@ def _scenarios(data):
             for when in ("early", "middle", "late"):
                 for action in GESTURES:
                     cases["/".join((motion, when, action))] = action
+    overrides = {key for key, action in cases.items() if action in GESTURES}
+    need(data["outcomes"].keys() <= actions | overrides, "Unknown gesture outcome")
     need(data["observations"].keys() <= cases.keys(), "Unexpected stress observation")
     return cases
 
@@ -211,7 +213,8 @@ def _stress_findings(data, key, action, row):
     _fields(row, fields)
     need(type(row["width"]) is int and type(row["visible"]) is bool and type(row["hit"]) is bool,
          "Check geometry")
-    flags = [k for k in ("focus", "state") if _key(row[k]) != data["outcomes"][action][k]]
+    expected = data["outcomes"].get(key, data["outcomes"][action])
+    flags = [k for k in ("focus", "state") if _key(row[k]) != expected[k]]
     if row["width"] != data["width"]:
         flags.append("wrong-width")
     if not row["visible"] or not row["hit"]:

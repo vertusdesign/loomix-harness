@@ -129,6 +129,24 @@ class Voice(unittest.TestCase):
         self.assertEqual(review(), ["neighbor", "changed", "neighbor", "neighbor", "unchanged"])
         self.assertEqual(self.check(baseline)["counts"]["speech_collision"], 2)
 
+    def test_speaker_and_use_require_fresh_rights_review(self):
+        report = self.check()
+        self.first["use"] = "preview"
+        self.assertEqual(self.check(report)["counts"], {"reconfirm_voice_rights": 1})
+        report = self.check()
+        self.first["use"] = "advertising"
+        self.assertEqual(self.check(report)["counts"], {"reconfirm_voice_rights": 1})
+        self.first["use"] = "preview"
+        self.first["voice"] = "new-speaker"
+        changed = self.check(report)
+        self.assertTrue(changed["attention"])
+        self.assertFalse(changed["authorizes_action"])
+        self.assertEqual(changed["counts"], {"reconfirm_voice_rights": 1})
+        self.assertNotIn("new-speaker", json.dumps(changed))
+        for row in report["lines"]:
+            row.pop("rights_scope")
+        self.assertEqual(self.check(report)["counts"], {"reconfirm_voice_rights": 1})
+
     def test_baseline_cannot_suppress_checks_or_cross_a_layout_change(self):
         report = self.check()
         self.first["pronunciation"]["Lyon"] = None

@@ -1,0 +1,472 @@
+"""Keep adapter descendants inside one checked lifetime, including exceptional exits."""
+
+from concurrent.futures import ThreadPoolExecutor, wait
+from contextlib import contextmanager, ExitStack
+import errno
+import os
+from pathlib import Path
+import secrets
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+import lanes
+import workspace as ws
+
+PIPE_LIMIT = 16 * 1024**2
+GRACE = 0.2
+STOP = 2.0
+_LOCAL = threading.local()
+_LOCK = threading.RLock()
+_ACTIVE = set()
+_LEASES = {}
+_HOLD = "Worker shutdown pending. Verify the job before retry or cleanup. See references/workers.md"
+
+
+class Pending(ValueError):
+    """There is no positive shutdown evidence. Keep the marker and scratch data."""
+
+
+def _folder(root):
+    return ws.safe(root, ".loom/local/workers") if ws.safe(root, ws.CONFIG).is_file() else root
+
+
+def ensure_clear(root):
+    """Allow only sibling checks from this process. Never signal a saved PID."""
+    with _LOCK:
+        folder = _folder(Path(root))
+        if folder.exists():
+            for path in folder.iterdir():
+                if path.name.startswith(".worker-") and path.name.endswith(".pending") and path not in _ACTIVE:
+                    raise Pending(_HOLD + " (" + path.name + ")")
+
+
+@contextmanager
+def _record(root):
+    with _LOCK:
+        ws.need(root.is_dir(), "Missing adapter owner directory")
+        ensure_clear(root)
+        shared = next((folder for folder, owner in _LEASES.values() if owner == root), None)
+        folder = _folder(root)
+        folder.mkdir(mode=0o700, exist_ok=True, parents=True)
+        path = folder / (".worker-" + secrets.token_hex(16) + ".pending")
+        details = dict(coordinator=os.getpid(), started=time.time_ns(), pooled=bool(shared),
+                       scratch=getattr(_LOCAL, "scratch", []))
+        with path.open("xb") as marker:
+            marker.write(ws.raw(details) + b"\n")
+            marker.flush()
+            os.fsync(marker.fileno())
+        _ACTIVE.add(path)
+    clear, reserved = True, False
+    try:
+        with _reservation(shared, path.name):
+            reserved = True
+            yield path
+    except Pending:
+        clear = not reserved
+        if reserved:
+            raise Pending(_HOLD + " (" + path.name + ")") from None
+        raise
+    finally:
+        with _LOCK:
+            _ACTIVE.discard(path)
+            if clear:
+                ws.safe(folder, path.name).unlink()
+
+
+def ensure_pool(folder):
+    """An unlocked reservation may have lost its coordinator while still running."""
+    with lanes.lock(folder, "worker-ledger"):
+        _pool_clear(folder)
+
+
+def _pool_clear(folder):
+    from parallel import reader, writer_present
+    for path in folder.iterdir():
+        if path.name.startswith(".worker-") and path.name.endswith(".pending"):
+            with reader(ws.safe(folder, path.name)) as marker:
+                if not writer_present(marker):
+                    raise Pending(_HOLD + " (" + path.name + ")")
+
+
+@contextmanager
+def reserve(folder, root):
+    """Only an actual launch needs a durable record. An unused lease can expire normally."""
+    key = object()
+    with _LOCK:
+        _LEASES[key] = (folder, Path(root))
+    try:
+        yield
+    finally:
+        with _LOCK:
+            del _LEASES[key]
+
+
+@contextmanager
+def _reservation(folder, name):
+    if not folder:
+        yield
+        return
+    path = ws.safe(folder, name)
+    with ExitStack() as held:
+        with lanes.lock(folder, "worker-ledger"):
+            _pool_clear(folder)
+            marker = held.enter_context(ws.file_lock(path))
+            marker.write(b"1")
+            marker.flush()
+            os.fsync(marker.fileno())
+        clear = True
+        try:
+            yield
+        except Pending:
+            clear = False
+            raise
+        finally:
+            if clear:
+                with lanes.lock(folder, "worker-ledger"):
+                    held.close()
+                    path.unlink()
+
+
+@contextmanager
+def scratch(*, prefix):
+    name = tempfile.mkdtemp(prefix=prefix)
+    prior = getattr(_LOCAL, "scratch", [])
+    _LOCAL.scratch = [*prior, Path(name).name]
+    keep = False
+    try:
+        yield name
+    except Pending:
+        keep = True
+        raise
+    finally:
+        _LOCAL.scratch = prior
+        if not keep:
+            shutil.rmtree(name)
+
+
+@contextmanager
+def pool(max_workers):
+    """Propagate interruption of the coordinator to every active isolated check."""
+    stop = threading.Event()
+    futures = []
+    scratch_names = getattr(_LOCAL, "scratch", [])
+
+    def initialize():
+        _LOCAL.stop = stop
+        _LOCAL.scratch = scratch_names
+
+    class Batch(ThreadPoolExecutor):
+        def submit(self, *args, **kwargs):
+            job = super().submit(*args, **kwargs)
+            futures.append(job)
+            return job
+
+    with Batch(max_workers, initializer=initialize) as executor:
+        try:
+            yield executor
+            # An infinite wait can mask console interrupts on older Windows interpreters.
+            while wait(futures, timeout=0.05).not_done:
+                pass
+        except BaseException:
+            stop.set()
+            wait(futures)
+            for future in futures:
+                if not future.cancelled() and isinstance(future.exception(), Pending):
+                    raise future.exception()
+            raise
+
+
+def _until(test, deadline):
+    while not test():
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return False
+        time.sleep(min(left, 0.01))
+    return True
+
+
+class _Group:
+    """Retain the direct child (even as a zombie) until all group signals are finished."""
+
+    options = {"start_new_session": True}
+
+    def enter(self, process):
+        self.pid = process.pid
+
+    def _members(self):
+        # A dead but unreaped descendant cannot write. PID 1 can be slow to reap in containers.
+        if sys.platform.startswith("linux"):
+            for name in os.listdir("/proc"):
+                if name.isdecimal():
+                    try:
+                        if os.getpgid(int(name)) == self.pid:
+                            data = Path("/proc", name, "stat").read_bytes()
+                            if data.rsplit(b") ", 1)[1][:1] not in (b"Z", b"X"):
+                                yield int(name)
+                    except (ProcessLookupError, FileNotFoundError):
+                        continue
+        else:
+            result = subprocess.run(["/bin/ps", "-A", "-o", "pid=,pgid=,stat="],
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, env={"LC_ALL": "C"}, check=True, timeout=1)
+            for line in result.stdout.splitlines():
+                pid, group, state = line.split()
+                if int(group) == self.pid and not state.startswith(b"Z"):
+                    yield int(pid)
+
+    def ended(self):
+        if hasattr(os, "waitid") and hasattr(os, "WNOWAIT"):
+            flags = os.WEXITED | os.WNOHANG | os.WNOWAIT
+            return os.waitid(os.P_PID, self.pid, flags) is not None
+        return self.pid not in self._members()
+
+    def empty(self):
+        return self.ended() and not any(self._members())
+
+    def _signal(self, sig):
+        if hasattr(os, "waitid") and hasattr(os, "WNOWAIT"):
+            # ECHILD must abort signalling, even if the numeric PID appears to exist.
+            self.ended()
+        elif os.getpgid(self.pid) != self.pid or os.getsid(self.pid) != self.pid:
+            raise Pending(_HOLD)
+        try:
+            os.killpg(self.pid, sig)
+        except ProcessLookupError:
+            if not self.empty():
+                raise
+
+    def stop(self, deadline):
+        self._signal(signal.SIGTERM)
+        if not _until(self.empty, min(deadline, time.monotonic() + GRACE)):
+            self._signal(signal.SIGKILL)
+
+    def close(self):
+        pass
+
+
+if os.name == "nt":
+    import ctypes as ct
+    from ctypes import wintypes as win
+
+    _api = ct.WinDLL("kernel32", use_last_error=True)
+
+    def _bind(name, args, result=win.BOOL):
+        call = getattr(_api, name)
+        call.argtypes, call.restype = args, result
+        return call
+
+    _create = _bind("CreateJobObjectW", [win.LPVOID, win.LPCWSTR], win.HANDLE)
+    _set = _bind("SetInformationJobObject", [win.HANDLE, ct.c_int, win.LPVOID, win.DWORD])
+    _assign = _bind("AssignProcessToJobObject", [win.HANDLE, win.HANDLE])
+    _query = _bind("QueryInformationJobObject", [win.HANDLE, ct.c_int, win.LPVOID, win.DWORD, win.LPVOID])
+    _terminate = _bind("TerminateJobObject", [win.HANDLE, win.UINT])
+    _break = _bind("GenerateConsoleCtrlEvent", [win.DWORD, win.DWORD])
+    _close = _bind("CloseHandle", [win.HANDLE])
+    _snapshot = _bind("CreateToolhelp32Snapshot", [win.DWORD, win.DWORD], win.HANDLE)
+    _first = _bind("Thread32First", [win.HANDLE, win.LPVOID])
+    _next = _bind("Thread32Next", [win.HANDLE, win.LPVOID])
+    _open = _bind("OpenThread", [win.DWORD, win.BOOL, win.DWORD], win.HANDLE)
+    _owner = _bind("GetProcessIdOfThread", [win.HANDLE], win.DWORD)
+    _resume = _bind("ResumeThread", [win.HANDLE], win.DWORD)
+
+    class _Limits(ct.Structure):
+        _fields_ = [("times", ct.c_int64 * 2), ("flags", win.DWORD), ("working", ct.c_size_t * 2),
+                    ("processes", win.DWORD), ("affinity", ct.c_size_t), ("priority", win.DWORD * 2)]
+
+    class _Extended(ct.Structure):
+        _fields_ = [("basic", _Limits), ("io", ct.c_uint64 * 6), ("memory", ct.c_size_t * 4)]
+
+    class _Accounting(ct.Structure):
+        _fields_ = [("times", ct.c_int64 * 4), ("faults", win.DWORD), ("total", win.DWORD),
+                    ("active", win.DWORD), ("terminated", win.DWORD)]
+
+    class _Thread(ct.Structure):
+        _fields_ = [("size", win.DWORD), ("usage", win.DWORD), ("tid", win.DWORD),
+                    ("pid", win.DWORD), ("rest", win.DWORD * 3)]
+
+    def _ok(result):
+        if not result:
+            raise ct.WinError(ct.get_last_error())
+        return result
+
+    def _start(pid):
+        # Popen closes the primary thread handle. Reopen only the suspended child's thread.
+        snapshot = _snapshot(4, 0)  # TH32CS_SNAPTHREAD
+        if snapshot == win.HANDLE(-1).value:
+            raise ct.WinError(ct.get_last_error())
+        try:
+            row = _Thread(ct.sizeof(_Thread))
+            more = _first(snapshot, ct.byref(row))
+            while more:
+                if row.pid == pid:
+                    handle = _ok(_open(0x0802, False, row.tid))  # QUERY_LIMITED_INFORMATION | SUSPEND_RESUME
+                    try:
+                        if _owner(handle) != pid or _resume(handle) != 1:
+                            raise OSError("Unexpected suspended adapter thread")
+                        return
+                    finally:
+                        _close(handle)
+                row.size = ct.sizeof(row)
+                more = _next(snapshot, ct.byref(row))
+            raise OSError("Cannot find suspended adapter thread")
+        finally:
+            _close(snapshot)
+
+    class _Job:
+        options = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | 4}  # CREATE_SUSPENDED
+
+        def __init__(self):
+            self.handle = _ok(_create(None, None))
+            self.process = None
+            self.assigned = False
+            self.started = False
+            try:
+                limits = _Extended()
+                limits.basic.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+                _ok(_set(self.handle, 9, ct.byref(limits), ct.sizeof(limits)))
+            except BaseException:
+                self.close()
+                raise
+
+        def enter(self, process):
+            self.process = process
+            _ok(_assign(self.handle, int(process._handle)))
+            self.assigned = True
+            _start(process.pid)
+            self.started = True
+
+        def ended(self):
+            return self.process.poll() is not None
+
+        def empty(self):
+            if not self.assigned:
+                return self.ended()
+            accounting = _Accounting()
+            _ok(_query(self.handle, 1, ct.byref(accounting), ct.sizeof(accounting), None))
+            return accounting.active == 0
+
+        def stop(self, deadline):
+            if not self.assigned:
+                self.process.kill()  # Assignment failed before the first adapter instruction.
+            elif not self.empty():
+                # A GUI host may have no shared console. Never send a console-wide event.
+                if self.started and _break(signal.CTRL_BREAK_EVENT, self.process.pid):
+                    if _until(self.empty, min(deadline, time.monotonic() + GRACE)):
+                        return
+                _ok(_terminate(self.handle, 1))
+
+        def close(self):
+            _close(self.handle)
+
+
+def _pipe(stream, key, data, results):
+    try:
+        with stream:
+            if key == "stdin":
+                if data:
+                    stream.write(data)
+            else:
+                blocks, total = [], 0
+                for block in iter(lambda: stream.read(65536), b""):
+                    total += len(block)
+                    if total > PIPE_LIMIT:
+                        results["error"] = True
+                        return
+                    blocks.append(block)
+                results[key] = b"".join(blocks)
+    except BrokenPipeError:
+        if key != "stdin":
+            results["error"] = True
+    except OSError as exc:
+        # As in Popen.communicate, Windows may report EINVAL on write or close
+        # when a fast child has already closed stdin. Output errors still fail.
+        if key != "stdin" or os.name != "nt" or exc.errno != errno.EINVAL:
+            results["error"] = True
+
+
+def _execute(job, process, data, timeout, record):
+    deadline = time.monotonic() + timeout
+    results, threads = {}, []
+    clean = False
+    try:
+        job.enter(process)
+        with ws.safe(record.parent, record.name).open("ab") as marker:
+            marker.write(ws.raw({"leader": process.pid}) + b"\n")
+            marker.flush()
+            os.fsync(marker.fileno())
+        for name in ("stdout", "stderr", "stdin"):
+            stream = getattr(process, name)
+            if stream is not None:
+                thread = threading.Thread(target=_pipe, args=(stream, name, data, results), daemon=True)
+                thread.start()
+                threads.append(thread)
+
+        def done():
+            if getattr(_LOCAL, "stop", None) and _LOCAL.stop.is_set():
+                raise KeyboardInterrupt
+            if results.get("error"):
+                raise subprocess.SubprocessError("Invalid or excessive adapter output")
+            return job.ended()
+
+        if not _until(done, deadline):
+            raise subprocess.TimeoutExpired(process.args, timeout)
+        if not job.empty():
+            raise subprocess.SubprocessError("Adapter left running descendants")
+        clean = True
+    finally:
+        try:
+            end = time.monotonic() + STOP
+            if not clean:
+                job.stop(end)
+                if not _until(job.empty, end):
+                    raise Pending(_HOLD)
+            process.wait(timeout=max(0, end - time.monotonic()))
+            for thread in threads:
+                thread.join(max(0, end - time.monotonic()))
+                if thread.is_alive():
+                    raise Pending(_HOLD)
+            for stream in (process.stdin, process.stdout, process.stderr):
+                if stream is not None:
+                    stream.close()
+        except BaseException:
+            raise Pending(_HOLD) from None
+    if results.get("error"):
+        raise subprocess.SubprocessError("Adapter pipe failed")
+    return subprocess.CompletedProcess(process.args, process.returncode, results.get("stdout"), results.get("stderr"))
+
+
+def run(args, *, cwd, timeout, owner=None, input=None, check=False, **kwargs):
+    """Binary subprocess.run subset for reviewed adapters. The owner survives isolated copies."""
+    if threading.current_thread() is threading.main_thread():
+        # An interrupt between process creation and ownership registration must not strand a child.
+        with pool(1) as executor:
+            future = executor.submit(_run, args, cwd, timeout, owner, input, check, kwargs)
+        return future.result()
+    return _run(args, cwd, timeout, owner, input, check, kwargs)
+
+
+def _run(args, cwd, timeout, owner, input, check, kwargs):
+    if kwargs.get("shell") or (input is not None and kwargs.get("stdin") is not None):
+        raise ValueError("Use direct executable arguments and a single input")
+    if getattr(_LOCAL, "stop", None) and _LOCAL.stop.is_set():
+        raise KeyboardInterrupt
+    if input is not None:
+        kwargs["stdin"] = subprocess.PIPE
+    with _record(Path(owner or cwd)) as record:
+        job = _Job() if os.name == "nt" else _Group()
+        try:
+            try:
+                process = subprocess.Popen(args, cwd=cwd, **job.options, **kwargs)
+            except (KeyboardInterrupt, SystemExit):
+                raise Pending(_HOLD) from None
+            result = _execute(job, process, input, timeout, record)
+        finally:
+            job.close()
+    if check:
+        result.check_returncode()
+    return result

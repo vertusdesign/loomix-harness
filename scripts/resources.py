@@ -11,6 +11,7 @@ import tempfile
 import time
 
 import lanes
+import worker
 
 LIMIT = 4
 DEFAULT = dict(max_workers=LIMIT, ram_mib_per_worker=1024, disk_mib_per_worker=512,
@@ -341,6 +342,8 @@ def slots(root, cfg, names, *, blocked=None):
         while True:
             with ExitStack() as held:
                 with lanes.lock(folder, "allocator", max(0, deadline - time.monotonic())):
+                    worker.ensure_pool(folder)
+                    worker.ensure_clear(root)
                     lanes.require(not wait or time.monotonic() < deadline, busy)
                     if index is None:
                         index = _ticket(folder, ticket, start, short, mask)
@@ -358,7 +361,8 @@ def slots(root, cfg, names, *, blocked=None):
                     if count:
                         ticket.close()
                 if count:
-                    yield dict(workers=count, wait_seconds=round(time.monotonic() - start, 3))
+                    with worker.reserve(folder, root):
+                        yield dict(workers=count, wait_seconds=round(time.monotonic() - start, 3))
                     return
             remaining = deadline - time.monotonic()
             lanes.require(remaining > 0, busy)

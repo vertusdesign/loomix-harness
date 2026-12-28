@@ -1,0 +1,314 @@
+"""Real subprocess controls. All markers, scratch directories and leases are disposable."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+import gate
+import lite
+import preflight
+import resources
+import worker
+import workspace as ws
+
+PYTHON = [sys.executable, "-I", "-B", "-X", "utf8"]
+WRITER = """
+from pathlib import Path
+import signal, sys, time
+signal.signal(getattr(signal, "SIGBREAK", signal.SIGTERM), signal.SIG_IGN)
+Path("ready").touch()
+time.sleep(float(sys.argv[1]))
+Path("late").touch()
+"""
+PARENT = """
+from pathlib import Path
+import subprocess, sys, time
+child = subprocess.Popen([sys.executable, "-I", "-B", "writer.py", sys.argv[1]],
+                         stdin=subprocess.DEVNULL)
+if "orphan" in sys.argv:
+    while not Path("ready").is_file():
+        time.sleep(.01)
+    print('{"passed": 1, "failed": 0, "skipped": 0}')
+else:
+    child.wait()
+"""
+
+
+class Workers(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name).resolve()
+        self.root = self.project("check")
+
+    def project(self, name):
+        path = self.base / name
+        path.mkdir()
+        (path / "writer.py").write_text(WRITER, encoding="utf8")
+        (path / "parent.py").write_text(PARENT, encoding="utf8")
+        return path
+
+    def test_gate_and_lite_timeouts_stop_real_writers(self):
+        other = subprocess.Popen([*PYTHON, "-c", "import time; time.sleep(30)"], cwd=self.base,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            for route in ("gate", "lite"):
+                root = self.project(route)
+                argv = ["{python}", "-I", "-B", "parent.py", "1.6"]
+                start = time.monotonic()
+                if route == "gate":
+                    with self.assertRaisesRegex(ValueError, "timed out"):
+                        gate.invoke(dict(id="test", argv=argv, timeout_seconds=1), root, {"id": "test"})
+                else:
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        lite._check(root, dict(lite=dict(checks=dict(test=argv), timeout_seconds=1)), "test")
+                self.assertLess(time.monotonic() - start, 4)
+                self.assertTrue((root / "ready").is_file())
+                worker.ensure_clear(root)
+                self.assertFalse(any(p.name.startswith(".worker-") for p in root.iterdir()))
+            # A detached writer was still able to write after the old direct-child timeout.
+            self.assertFalse(worker._until(lambda: any(self.base.glob("*/late")), time.monotonic() + 1.7))
+            self.assertIsNone(other.poll())
+        finally:
+            other.kill()
+            other.wait(timeout=5)
+
+    def test_exit_zero_with_descendant_retaining_pipe_is_a_failure(self):
+        start = time.monotonic()
+        with self.assertRaisesRegex(subprocess.SubprocessError, "descendants"):
+            worker.run([*PYTHON, "parent.py", "2", "orphan"], cwd=self.root, timeout=6,
+                       input=b"{}", stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertLess(time.monotonic() - start, 3)
+        self.assertTrue((self.root / "ready").exists())
+        self.assertFalse((self.root / "late").exists())
+        worker.ensure_clear(self.root)
+
+    def test_manual_interruption_propagates_to_parallel_checks_before_return(self):
+        projects = [self.root, self.project("peer")]
+        start = time.monotonic()
+        with self.assertRaises(KeyboardInterrupt):
+            with worker.pool(max_workers=2) as executor:
+                jobs = [executor.submit(worker.run, [*PYTHON, "parent.py", "3"], cwd=root,
+                                        owner=self.root, timeout=10, stdout=subprocess.PIPE)
+                        for root in projects]
+                self.assertTrue(worker._until(lambda: all((r / "ready").exists() for r in projects), start + 3))
+                raise KeyboardInterrupt
+        self.assertLess(time.monotonic() - start, 4)
+        for future in jobs:
+            self.assertIsInstance(future.exception(), KeyboardInterrupt)
+        worker.ensure_clear(self.root)
+
+    def test_direct_interrupt_during_launch_has_a_registered_owner(self):
+        # Send an actual Python interrupt only inside the disposable coordinator.
+        code = """
+import _thread, subprocess, sys, time
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import worker
+real = subprocess.Popen
+def interrupt(*args, **kwargs):
+    subprocess.Popen = real
+    process = real(*args, **kwargs)
+    _thread.interrupt_main()
+    time.sleep(.12)
+    return process
+subprocess.Popen = interrupt
+try:
+    worker.run([sys.executable, "-I", "-B", "writer.py", "2"], cwd=Path.cwd(), timeout=5)
+except KeyboardInterrupt:
+    worker.ensure_clear(Path.cwd())
+    sys.exit(17)
+"""
+        result = subprocess.run([*PYTHON, "-c", code, str(SCRIPTS)], cwd=self.root, timeout=7)
+        self.assertEqual(result.returncode, 17)
+        worker.ensure_clear(self.root)
+        self.assertFalse((self.root / "late").exists())
+
+    def test_coordinator_and_observer_serialize_marker_retirement(self):
+        folder = self.base / "pool"
+        folder.mkdir(mode=0o700)
+        retiring, probing, finished = threading.Event(), threading.Event(), threading.Event()
+        unlink = Path.unlink
+
+        def pause_before_unlink(path, *args, **kwargs):
+            if path.parent == folder:
+                retiring.set()
+                self.assertTrue(probing.wait(3))
+                self.assertFalse(finished.wait(.05))
+            return unlink(path, *args, **kwargs)
+
+        def observe():
+            self.assertTrue(retiring.wait(3))
+            probing.set()
+            try:
+                worker.ensure_pool(folder)
+            finally:
+                finished.set()
+
+        with worker.reserve(folder, self.root), worker.pool(1) as pool:
+            observer = pool.submit(observe)
+            with patch.object(Path, "unlink", pause_before_unlink):
+                with worker._record(self.root):
+                    worker.ensure_pool(folder)
+        observer.result()
+        worker.ensure_pool(folder)
+        self.assertFalse(list(folder.glob("*.pending")))
+
+    def test_fast_exit_may_close_input_but_never_hides_output_errors(self):
+        import errno
+        from unittest.mock import MagicMock
+
+        for channel, error in (("stdin", errno.EINVAL), ("stdin", errno.EIO),
+                               ("stdout", errno.EINVAL), ("stderr", errno.EINVAL)):
+            pipe = MagicMock()
+            pipe.write.side_effect = pipe.read.side_effect = OSError(error, "test")
+            results = {}
+            worker._pipe(pipe, channel, b"input", results)
+            tolerated = os.name == "nt" and channel == "stdin" and error == errno.EINVAL
+            self.assertEqual(bool(results.get("error")), not tolerated)
+        # Force a real early close before handing over the input packet.
+        send = worker._pipe
+        def after_exit(*args):
+            if args[1] == "stdin":
+                time.sleep(.25)
+            send(*args)
+        with patch.object(worker, "_pipe", after_exit):
+            check = dict(id="demo", argv=["{python}", "-I", "-B", "-c",
+                "print('{\"passed\":1,\"failed\":0,\"skipped\":0}')"])
+            gate.counts(gate.invoke(check, self.root, {"id": "demo"}), "demo")
+            check["argv"][-1] = "print('incomplete')"
+            with self.assertRaises(ValueError):
+                gate.invoke(check, self.root, {"id": "demo"})
+
+    def test_oversize_output_cannot_pass_or_consume_unbounded_memory(self):
+        with patch.object(worker, "PIPE_LIMIT", 512), self.assertRaises(subprocess.SubprocessError):
+            worker.run([*PYTHON, "-c", "print('a'*513)"], cwd=self.root, stdout=subprocess.PIPE,
+                       timeout=3)
+        worker.ensure_clear(self.root)
+
+    def test_input_backpressure_is_bounded_and_successful_io_is_exact(self):
+        with self.assertRaises(subprocess.TimeoutExpired):
+            worker.run([*PYTHON, "-c", "import time; time.sleep(10)"], cwd=self.root, timeout=.25,
+                       input=b"x" * 2**20, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        data = bytes(range(256)) * 4096
+        result = worker.run([*PYTHON, "-c", "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())"],
+                            cwd=self.root, input=data, stdout=subprocess.PIPE, timeout=5, check=True)
+        self.assertEqual(result.stdout, data)
+        with self.assertRaises(subprocess.CalledProcessError) as failure:
+            worker.run([*PYTHON, "-c", "raise SystemExit(9)"], cwd=self.root, check=True, timeout=5)
+        self.assertEqual(failure.exception.returncode, 9)
+        worker.ensure_clear(self.root)
+        self.assertFalse((self.root / ".loom").exists())
+
+    def test_uncertain_shutdown_retains_both_scratch_areas_and_blocks_reuse(self):
+        ws.save(self.root, ws.CONFIG, {})
+        script = self.root / "sample.py"
+        script.write_bytes(b'print(\'{"passed":1,"failed":0,"skipped":0}\')')
+        files = {"sample.py": [ws.checksum(script), 0]}
+        check = dict(id="demo", argv=["{python}", "-I", "-B", "-S", "sample.py"])
+        original = subprocess.Popen.wait
+
+        def cannot_confirm(process, *args, **kwargs):
+            result = original(process, *args, **kwargs)
+            if "sample.py" in process.args:
+                raise OSError("simulated loss of shutdown evidence")
+            return result
+
+        with patch.object(Path, "home", return_value=self.base), patch.object(tempfile, "tempdir", str(self.base)):
+            with self.assertRaises(worker.Pending), resources.slots(self.root, {}, ["demo"]):
+                with patch.object(subprocess.Popen, "wait", cannot_confirm):
+                    preflight.isolated_check(self.root, check, ["sample.py"], files, {})
+            path, = (self.root / ".loom/local/workers").glob("*.pending")
+            details, leader = map(json.loads, path.read_bytes().splitlines())
+            self.assertGreater(leader["leader"], 0)
+            self.assertEqual(len(details["scratch"]), 2)
+            self.assertTrue(all((self.base / n).is_dir() for n in details["scratch"]))
+            self.assertTrue(details["pooled"])
+            with self.assertRaisesRegex(worker.Pending, "pending"), patch.object(subprocess, "Popen") as launch:
+                worker.run(PYTHON, cwd=self.root, timeout=2)
+            launch.assert_not_called()
+            peer = self.project("other")
+            with self.assertRaisesRegex(worker.Pending, "pending"), resources.slots(peer, {}, ["demo"]):
+                self.fail("Lease reused before recovery")
+            # Only this test knows that the simulated failure happened after a successful wait.
+            path.unlink()
+            (self.base / ".loomix-runners-v1" / path.name).unlink()
+            with resources.slots(peer, {}, ["demo"]):
+                worker.run([*PYTHON, "-c", "pass"], cwd=peer, timeout=3, check=True)
+            worker.ensure_clear(self.root)
+
+    def test_pending_beats_coordinator_interrupt_and_preserves_nested_scratch(self):
+        ws.save(self.root, ws.CONFIG, {})
+        launched = threading.Event()
+        original_pipe, join, reap = worker._pipe, worker.wait, subprocess.Popen.wait
+
+        def running(*args):
+            launched.set()
+            original_pipe(*args)
+
+        def interrupt(futures, timeout=None):
+            if timeout is not None:
+                self.assertTrue(launched.wait(3))
+                raise KeyboardInterrupt
+            return join(futures)
+
+        def uncertain(process, *args, **kwargs):
+            result = reap(process, *args, **kwargs)
+            if "-c" in process.args:
+                raise OSError("simulated loss of shutdown evidence")
+            return result
+
+        check = dict(id="demo", argv=["{python}", "-I", "-B", "-c", "import time; time.sleep(5)"])
+        with patch.object(tempfile, "tempdir", str(self.base)), patch.object(worker, "_pipe", running), \
+                patch.object(worker, "wait", interrupt), patch.object(subprocess.Popen, "wait", uncertain), \
+                self.assertRaises(worker.Pending), worker.scratch(prefix="outer-") as outer:
+            gate.invoke(check, Path(outer), {}, isolated=True, owner=self.root)
+        path, = (self.root / ".loom/local/workers").glob("*.pending")
+        names = json.loads(path.read_bytes().splitlines()[0])["scratch"]
+        self.assertEqual(len(names), 2)
+        self.assertEqual(names[0], Path(outer).name)
+        self.assertTrue(all((self.base / name).is_dir() for name in names))
+
+    def test_interrupted_coordinator_leaves_a_durable_local_hold(self):
+        code = """
+import os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import worker
+with worker._record(Path.cwd()):
+    os._exit(17)
+"""
+        result = subprocess.run([*PYTHON, "-c", code, str(SCRIPTS)], cwd=self.root, timeout=5)
+        self.assertEqual(result.returncode, 17)
+        with self.assertRaisesRegex(worker.Pending, "pending"):
+            worker.ensure_clear(self.root)
+        with self.assertRaisesRegex(worker.Pending, "pending"):
+            gate.invoke(dict(id="test", argv=["{python}", "-I", "-B", "-c", "pass"]), self.root, {})
+
+    def test_never_escalate_a_signal_after_losing_child_ownership(self):
+        group = worker._Group()
+        group.enter(SimpleNamespace(pid=73))
+        system = SimpleNamespace(waitid=Mock(side_effect=[None, ChildProcessError]), killpg=Mock(),
+                                 P_PID=1, WEXITED=2, WNOHANG=4, WNOWAIT=8)
+        with patch.object(worker, "os", system), patch.object(worker, "_until", return_value=False), \
+                patch.object(worker, "signal", SimpleNamespace(SIGTERM=15, SIGKILL=9)):
+            with self.assertRaises(ChildProcessError):
+                group.stop(time.monotonic() + 1)
+        system.killpg.assert_called_once_with(73, 15)
+
+    @unittest.skipUnless(os.name == "nt", "Windows job launch")
+    def test_failed_assignment_never_starts_the_adapter(self):
+        with patch.object(worker, "_assign", return_value=False), self.assertRaises(OSError):
+            worker.run([*PYTHON, "writer.py", "1"], cwd=self.root, timeout=2)
+        self.assertFalse((self.root / "ready").exists())
+        worker.ensure_clear(self.root)

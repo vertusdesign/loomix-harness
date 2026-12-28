@@ -4,25 +4,23 @@ import json
 import os
 import secrets
 import subprocess
-import sys
-import tempfile
 
 import admission as precheck
+import check_inputs
+import worker
 
 from models import generate
 from workspace import CACHE, HOME, digest, need, parse, plan, read, safe, save
 
-LIMIT = 16 * 1024**2
+LIMIT = worker.PIPE_LIMIT
 
 
-def invoke(c, root, packet, *, isolated=False):
+def invoke(c, root, packet, *, isolated=False, owner=None):
     argv = [a.replace("{loom}", str(HOME)) for a in c["argv"]]
-    if argv[0] == "{python}":
-        argv[0] = sys.executable
-    need(not argv[0].lower().endswith((".cmd", ".bat")), "Use a reviewed executable adapter")
+    argv[0] = check_inputs.launcher(root, argv[0])
     try:
         wire = json.dumps(packet, ensure_ascii=True).encode("ascii")
-        with tempfile.TemporaryDirectory(prefix="loom-cache-") as cache:
+        with worker.scratch(prefix="loom-cache-") as cache:
             if c["argv"][0] == "{python}":
                 argv[1:1] = ["-X", "utf8", "-X", "pycache_prefix=" + cache]
             if isolated:
@@ -31,8 +29,8 @@ def invoke(c, root, packet, *, isolated=False):
                 env.update(HOME=cache, USERPROFILE=cache, TMP=cache, TEMP=cache, TMPDIR=cache)
             else:
                 env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONPYCACHEPREFIX=cache)
-            result = subprocess.run(
-                argv,
+            result = worker.run(
+                argv, owner=owner,
                 input=wire,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
@@ -42,6 +40,8 @@ def invoke(c, root, packet, *, isolated=False):
             )
         need(result.returncode == 0 and len(result.stdout) <= LIMIT, "Process failed")
         return parse(result.stdout.decode("utf8"))
+    except worker.Pending:
+        raise
     except subprocess.TimeoutExpired:
         raise ValueError("Adapter timed out: " + c["id"] + ". Review timeout_seconds in .loom/project.json") from None
     except (OSError, subprocess.SubprocessError, ValueError):
@@ -94,6 +94,7 @@ def run(root, p, cfg, trust, qualify, *, selected=None, reason="auto", source=No
         files=None, mapped=False):
     from parallel import activity
 
+    worker.ensure_clear(root)
     need(trust == p["candidate"], "Review the checkout and adapters first. Supply --trust with the full candidate")
     need(not qualify or selected is None, "Qualification cannot be filtered")
     if selected is None:
@@ -268,6 +269,7 @@ def verify_reports(root, cfg, record):
 
 
 def evidence(root, p, cfg, command, candidate=None, reviewer=None, finding=None, role=None):
+    worker.ensure_clear(root)
     key = p["candidate"]
     path = CACHE + key + ".json"
     need(not p["missing"] and safe(root, path).is_file(), "No complete evidence. Run qualify")

@@ -2,7 +2,9 @@
 
 import argparse
 import ast
+import contextlib
 import fnmatch
+import functools
 import inspect
 import os
 import json
@@ -32,14 +34,69 @@ class _Result(unittest.TestResult):
     def addSuccess(self, test):
         super().addSuccess(test)
         cls = type(test)
-        method = getattr(test, test._testMethodName)
-        if (inspect.isgeneratorfunction(method) or inspect.isasyncgenfunction(method)
-                or (inspect.iscoroutinefunction(method)
-                    and not isinstance(test, unittest.IsolatedAsyncioTestCase))):
-            raise ValueError("Unsupported test method")
         self.covered.add((Path(inspect.getfile(cls)).resolve(), cls.__qualname__,
                           test._testMethodName))
         self.passed += 1
+
+
+def _checked(function, *, allow_async=False, require_none=False):
+    """Check the declaration and the value actually returned, including by decorators."""
+    asynchronous = inspect.iscoroutinefunction(function)
+    original = inspect.unwrap(function)
+    if (not callable(function) or any(inspect.isgeneratorfunction(fn) or inspect.isasyncgenfunction(fn)
+                                      for fn in (original, function))
+            or (asynchronous and not allow_async)
+            or (inspect.iscoroutinefunction(original) and not asynchronous)):
+        raise ValueError("Unsupported test or fixture")
+
+    def completed(value):
+        if inspect.iscoroutine(value) or inspect.isgenerator(value):
+            value.close()
+            raise ValueError("Unfinished test or fixture")
+        if (inspect.isawaitable(value) or inspect.isasyncgen(value)
+                or (require_none and value is not None)):
+            raise ValueError("Unexpected test or fixture result")
+        return value
+
+    if asynchronous:
+        @functools.wraps(function)
+        async def run(*args, **kwargs):
+            return completed(await function(*args, **kwargs))
+    else:
+        @functools.wraps(function)
+        def run(*args, **kwargs):
+            return completed(function(*args, **kwargs))
+    return run
+
+
+@contextlib.contextmanager
+def _check_cleanups():
+    # Register before discovery so even imports of addModuleCleanup use the guard.
+    case = unittest.TestCase
+    isolated_case = unittest.IsolatedAsyncioTestCase
+    cleanup = case.addCleanup
+    class_cleanup = vars(case)["addClassCleanup"]
+    module_cleanup = unittest.addModuleCleanup
+
+    def add(test, function, /, *args, **kwargs):
+        isolated = isinstance(test, isolated_case)
+        return cleanup(test, _checked(function, allow_async=isolated), *args, **kwargs)
+
+    def add_class(cls, function, /, *args, **kwargs):
+        return class_cleanup.__func__(cls, _checked(function), *args, **kwargs)
+
+    def add_module(function, /, *args, **kwargs):
+        return module_cleanup(_checked(function), *args, **kwargs)
+
+    try:
+        case.addCleanup = add
+        case.addClassCleanup = classmethod(add_class)
+        unittest.addModuleCleanup = unittest.case.addModuleCleanup = add_module
+        yield
+    finally:
+        case.addCleanup = cleanup
+        case.addClassCleanup = class_cleanup
+        unittest.addModuleCleanup = unittest.case.addModuleCleanup = module_cleanup
 
 
 class _Declarations(ast.NodeVisitor):
@@ -100,10 +157,45 @@ def _case_list(suite):
             yield test
 
 
+def _load(start, pattern):
+    """Check the entire discovered inventory, including cases outside a selection."""
+    suite = unittest.defaultTestLoader.discover(start, pattern=pattern)
+    seen = set()
+
+    def guard(owner, name, *, isolated=False, body=False):
+        key = (id(owner), name)
+        if key in seen:
+            return
+        seen.add(key)
+        raw = inspect.getattr_static(owner, name, None)
+        if raw is None and not body:
+            return
+        descriptor = isinstance(raw, (classmethod, staticmethod))
+        function = raw.__func__ if descriptor else raw
+        async_hook = name in ("asyncSetUp", "asyncTearDown")
+        if async_hook and not (isolated and inspect.iscoroutinefunction(function)):
+            raise ValueError("Unsupported async fixture")
+        checked = _checked(function, allow_async=isolated and (body or async_hook), require_none=True)
+        setattr(owner, name, type(raw)(checked) if descriptor else checked)
+
+    for test in _case_list(suite):
+        cls = type(test)
+        module = sys.modules[cls.__module__]
+        isolated = isinstance(test, unittest.IsolatedAsyncioTestCase)
+        for name in ("setUpModule", "tearDownModule"):
+            guard(module, name)
+        for name in ("setUpClass", "tearDownClass"):
+            guard(cls, name)
+        for name in ("setUp", "tearDown", "asyncSetUp", "asyncTearDown", test._testMethodName):
+            # A case constructor may have replaced a method on just this instance.
+            owner = test if name in vars(test) else cls
+            guard(owner, name, isolated=isolated, body=name == test._testMethodName)
+    return suite
+
+
+@_check_cleanups()
 def selected_tests(packet):
     """Discover the full isolated inventory. Execute exactly the requested unittest methods."""
-    import contextlib
-
     selected = packet.get("cases")
     tracing = "observe" in packet
     if tracing:
@@ -115,9 +207,10 @@ def selected_tests(packet):
     if not (tracing and selected is None) and (not selected or selected != sorted(set(selected))):
         raise ValueError("Expected ordered unique tests")
     sys.path.insert(0, str(Path.cwd()))
-    with open(os.devnull, "w", encoding="utf8") as sink, contextlib.redirect_stdout(sink):
+    with open(os.devnull, "w", encoding="utf8") as sink, contextlib.redirect_stdout(sink), \
+            contextlib.redirect_stderr(sink):
         required = _required("tests", "test*.py")
-        suite = unittest.defaultTestLoader.discover("tests", pattern="test*.py")
+        suite = _load("tests", "test*.py")
         found, declarations = {}, {}
         for test in _case_list(suite):
             cls = type(test)
@@ -152,11 +245,12 @@ def selected_tests(packet):
     return response
 
 
+@_check_cleanups()
 def _discover(start, pattern, destination):
     # This process has no console and cannot accidentally print the protocol.
     sys.path.insert(0, str(Path.cwd()))
     required = _required(start, pattern)
-    suite = unittest.defaultTestLoader.discover(start, pattern=pattern)
+    suite = _load(start, pattern)
     planned = suite.countTestCases()
     result = _Result()
     suite.run(result)
@@ -230,7 +324,61 @@ def _swift_suite(root, engine):
         seen.add(identity)
 
 
-def _junit(path, *, swift=None):
+def _identity(fields):
+    if (not isinstance(fields, list) or len(fields) != 2 or not fields[1]
+            or any(not isinstance(s, str) or s != s.strip() for s in fields)):
+        raise ValueError("Invalid test identity")
+    return tuple(fields)
+
+
+def _expected_cases(name):
+    """Read the independent inventory before the producer gets a chance to run."""
+    path = Path(name)
+    if path.anchor or path.resolve(strict=True) != Path.cwd() / path:
+        raise ValueError("Expected a project-relative inventory")
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_size > 16 * 1024 * 1024:
+        raise ValueError("Missing or oversized inventory")
+    rows = json.loads(path.read_text(encoding="utf8"))
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("Expected a nonempty inventory")
+    cases = {_identity(row) for row in rows}
+    if len(cases) != len(rows):
+        raise ValueError("Repeated expected test")
+    return cases
+
+
+def _junit_cases(root):
+    """Accept a bounded JUnit dialect. Unknown outcome attributes can hide skips."""
+    suite_fields = {"name", "id", "package", "hostname", "timestamp", "time", "file",
+                    "assertions", "tests", "errors", "failures", "skipped", "disabled",
+                    "skips", "failed", "passed"}
+    case_fields = {"name", "classname", "file", "line", "time", "assertions", "status", "result"}
+    seen = set()
+    for node in root.iter():
+        if ((node.tail or "").strip() or ((node.text or "").strip()
+                and node.tag not in {"property", "system-out", "system-err"})):
+            raise ValueError("Unexpected JUnit data")
+        if node.tag in {"testsuites", "testsuite"}:
+            if node.attrib.keys() - suite_fields:
+                raise ValueError("Unknown suite attributes")
+        elif node.tag == "testcase":
+            identity = _identity([node.get("classname", ""), node.get("name")])
+            if node.attrib.keys() - case_fields or identity in seen:
+                raise ValueError("Unknown attributes or duplicate test")
+            seen.add(identity)
+        elif node.tag == "properties":
+            if node.attrib or any(child.tag != "property" for child in node):
+                raise ValueError("Unexpected properties")
+        elif node.tag == "property":
+            if len(node) or node.attrib.keys() - {"name", "value"}:
+                raise ValueError("Unexpected property")
+        elif node.tag not in {"system-out", "system-err"} or len(node) or node.attrib:
+            raise ValueError("Unexpected JUnit element")
+    return seen
+
+
+def _junit(path, *, swift=None, expected=None):
     info = path.lstat()
     if (not stat.S_ISREG(info.st_mode) or (swift and info.st_nlink != 1)
             or info.st_size > 16 * 1024 * 1024):
@@ -241,6 +389,10 @@ def _junit(path, *, swift=None):
     root = ET.fromstring(data)
     if swift:
         _swift_suite(root, swift)
+    else:
+        cases = _junit_cases(root)
+        if expected is not None and cases != expected:
+            raise ValueError("Run differs from the expected inventory")
     count = _suite(root, allow_zero=swift is not None)
     if sum(1 for _ in root.iter("testcase")) != count:
         raise ValueError("Misplaced test case")
@@ -314,6 +466,7 @@ def _swift(report, ceiling=1):
 
 def _run(argv):
     with tempfile.TemporaryDirectory(prefix="loom-test-") as temp:
+        expected = None
         if argv[0] == "unittest":
             parser = argparse.ArgumentParser(allow_abbrev=False, add_help=False)
             parser.add_argument("--start", required=True)
@@ -328,22 +481,36 @@ def _run(argv):
         elif argv == ["swift"] or (len(argv) == 3 and argv[:2] == ["swift", "--build-jobs"]
                                    and argv[2] in ("1", "2", "3", "4")):
             return _swift(Path(temp) / "report.xml", int(argv[-1]) if len(argv) == 3 else 1)
-        elif argv[:2] == ["junit", "--"] and any("{xml}" in a for a in argv[3:]):
+        elif argv[:1] == ["junit"]:
+            args = argv[1:]
+            if len(args) >= 2 and args[0] == "--expected-cases":
+                expected = _expected_cases(args[1])
+                args = args[2:]
+            if args[:1] != ["--"] or not any("{xml}" in a for a in args[2:]):
+                raise ValueError("Expected junit [--expected-cases FILE] -- command with {xml}")
             report = Path(temp) / "report.xml"
-            command = [a.replace("{xml}", str(report)) for a in argv[2:]]
+            command = [a.replace("{xml}", str(report)) for a in args[1:]]
         else:
             raise ValueError("Expected unittest, swift or junit -- command with {xml}")
         subprocess.run(command, check=True, stdin=subprocess.DEVNULL,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, shell=False)
         if argv[0] == "unittest":
             return _number(report.read_text(encoding="ascii"))
-        return _junit(report)
+        return _junit(report, expected=expected)
 
 
 def main(argv):
     try:
         if argv == ["cases"]:
-            print(json.dumps(selected_tests(json.load(sys.stdin))))
+            # -B prevents writes but can still load stale timestamp-based bytecode.
+            prefix = sys.pycache_prefix
+            try:
+                with tempfile.TemporaryDirectory(prefix="loom-cases-") as temp:
+                    sys.pycache_prefix = temp
+                    response = selected_tests(json.load(sys.stdin))
+            finally:
+                sys.pycache_prefix = prefix
+            print(json.dumps(response))
             return 0
         passed = _run(argv)
         if passed > 0:

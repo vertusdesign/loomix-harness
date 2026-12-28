@@ -3,6 +3,7 @@
 from fnmatch import fnmatchcase
 import re
 
+import worker
 import workspace as ws
 from workspace import CACHE, need, safe, digest
 
@@ -196,7 +197,6 @@ def previous(root, run):
 
 def isolated_check(root, check, inputs, files, stage, selection=None, observe=None):
     import shutil
-    import tempfile
     import time
     from pathlib import Path
     from gate import invoke, counts
@@ -206,7 +206,7 @@ def isolated_check(root, check, inputs, files, stage, selection=None, observe=No
     start = time.monotonic()
     stage.update(stage="adapter/" + name, start=utc(), status="failed")
     try:
-        with tempfile.TemporaryDirectory(prefix="loom-preflight-") as tmp:
+        with worker.scratch(prefix="loom-preflight-") as tmp:
             folder = Path(tmp)
             for path in inputs:
                 source = safe(root, path)
@@ -221,7 +221,7 @@ def isolated_check(root, check, inputs, files, stage, selection=None, observe=No
                 packet["cases"] = selection[1]
             if observe:
                 packet["observe"] = {k: t for k, t in observe[0].items() if t["file"] in inputs}
-            result = invoke(check, folder, packet, isolated=True)
+            result = invoke(check, folder, packet, isolated=True, owner=root)
             if (observe or selection) and type(result) is dict and "failed_cases" in result:
                 from calibration import FailedCases
                 raise FailedCases(result["failed_cases"])
@@ -276,7 +276,7 @@ class Diagnostics:
         paths = {p for a in areas if a["id"] in affected for p in a["paths"]}
         inputs = set(self.inputs[name])
         inputs.update(n for n in self.files if any(fnmatchcase(n, p) for p in paths))
-        return digest([self.stamp, name, {n: self.files[n] for n in inputs}])
+        return digest([self.stamp, name, self.plan["inputs"][name], {n: self.files[n] for n in inputs}])
 
     def batch(self, names, early, checks):
         jobs = []
@@ -295,13 +295,12 @@ class Diagnostics:
         while jobs:
             names = resources.order(self.config, [name for name, _ in jobs])
             jobs = [(name, {}) for name in names]
-            with slots(self.root, self.plan, self.config, names, self.attempt) as grant:
+            with slots(self.root, self.plan, self.config, names, self.attempt, isolated=True) as grant:
                 self.execute(jobs[:grant["workers"]], early, checks)
                 del jobs[:grant["workers"]]
 
     def execute(self, jobs, early, checks):
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+        with worker.pool(max_workers=len(jobs)) as pool:
             pending = {name: pool.submit(isolated_check, self.root, early[name],
                                          self.inputs[name], self.files, stage)
                        for name, stage in jobs}

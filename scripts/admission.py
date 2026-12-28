@@ -2,7 +2,7 @@
 
 import secrets
 import shutil
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 
 import flow
 import workspace as ws
@@ -183,12 +183,30 @@ def review(root, p, cfg, a):
     return dict(status=old["status"], candidate=a.candidate, pending=pending, admission=False)
 
 
-def slots(root, p, cfg, names, attempt=None):
+@contextmanager
+def slots(root, p, cfg, names, attempt=None, *, isolated=False, probe=False):
+    import check_inputs
     import resources
-    if roles(p, cfg) or "resources" in cfg:
+    pooled = roles(p, cfg) or "resources" in cfg
+    if pooled:
         manager = resources.slots(root, cfg, names)
-        return attempt.waiting("worker", manager) if attempt else manager
-    return nullcontext(dict(workers=len(names), wait_seconds=0))
+        if attempt:
+            manager = attempt.waiting("worker", manager)
+    else:
+        manager = nullcontext(dict(workers=len(names), wait_seconds=0))
+    with manager as grant:
+        batch = names[:grant["workers"]]
+        # Live checkout adapters must see the reviewed tree even if a competing writer
+        # restores the old files immediately after the lease. Isolated jobs verify each
+        # copied input against the reviewed snapshot before launch.
+        def current():
+            if pooled and not isolated:
+                return ws.plan(root, p["level"])[0] == p
+            return check_inputs.measure(root, cfg, batch) == {n: p["inputs"][n] for n in batch}
+
+        need(current(), "Project or adapter inputs changed while waiting. Review the new plan")
+        yield grant
+        need(current(), "Project changed during readiness" if probe else "Project changed while testing")
 
 
 def readiness(root, p, cfg, attempt=None):
@@ -217,7 +235,7 @@ def readiness(root, p, cfg, attempt=None):
     probes = list(dict.fromkeys([*spec.get("probes", []),
                                 *(n for n in cfg.get("preflight", {}).get("always", []) if n in adapters)]))
     for name in probes:
-        with slots(root, p, cfg, [name], attempt), (attempt.stage("adapter/" + name) if attempt else nullcontext()):
+        with slots(root, p, cfg, [name], attempt, probe=True), (attempt.stage("adapter/" + name) if attempt else nullcontext()):
             gate.counts(gate.invoke(adapters[name], root, {"id": name}), name)
     return dict(status="ready", capacity=capacity, probes=probes, admission=False)
 

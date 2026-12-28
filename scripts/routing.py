@@ -422,7 +422,8 @@ def command(root, a):
     route_view = []
 
     def project(now):
-        if (not now and set(a.intent) & BUILD and set(a.intent) <= {"change", "debug", "ui", "feature", "localization", "translate"}
+        if (not now and set(a.intent) & BUILD and set(a.intent) <= {"change", "debug", "ui", "feature", "localization", "translate",
+                                                                   "render-audit", "ui-stress"}
                 and not a.risk and not a.level):
             cfg = ws.config(root)
             if "lite" in cfg:
@@ -433,11 +434,11 @@ def command(root, a):
                 lock = ws.read(root, ws.LOCK)
                 need(lite.compatible(lock, current) and ws.has_notice(ws.safe(root, ws.binding(root)).read_bytes()),
                      "Check binding, discovery and engine before routing")
-                local = lite.preview(root, cfg, files=files, exclusions=exclusions)
+                local = lite.preview(root, cfg, files=files, exclusions=exclusions, current=current)
                 result = _select(a, current["discovery"], cfg, now, True, local)
                 if getattr(a, "with_plan", False):
                     if lock == current:
-                        result["plan"] = brief_plan(ws._plan(root, None, files, cfg)[0])
+                        result["plan"] = brief_plan(ws._plan(root, None, files, cfg, current=current)[0])
                     else:
                         result["full_plan_pending"] = "Review new paths with adapt before managed admission"
                 return result

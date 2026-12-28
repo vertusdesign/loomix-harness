@@ -39,7 +39,9 @@ def _baseline(report):
     need(re.fullmatch("[a-f0-9]{64}", label(report["layout"], 64)), INVALID)
     previous = {}
     for row in series(report["lines"], 1, 64 * 16):
-        fields(row, "scene locale revision duration_ms review")
+        fields(row, "scene locale revision duration_ms review", "rights_scope")
+        if "rights_scope" in row:
+            need(re.fullmatch("[a-f0-9]{64}", label(row["rights_scope"], 64)), INVALID)
         pos = number(row["scene"], 1, 64), number(row["locale"], 1, 16)
         need(pos not in previous and re.fullmatch("[a-f0-9]{64}", label(row["revision"], 64)), INVALID)
         need(row["review"] in ("full", "changed", "neighbor", "unchanged"), INVALID)
@@ -47,13 +49,15 @@ def _baseline(report):
             number(row["duration_ms"], 1, END)
         else:
             need(row["duration_ms"] is None, INVALID)
-        previous[pos] = row["revision"]
+        previous[pos] = row
     need(len(previous) == max(i for i, _ in previous) * max(j for _, j in previous), INVALID)
     return previous
 
 
 def _inspect(line, scene, mode, flag):
-    fields(line, "script voice review pronunciation caption", "wav" if mode == "recorded" else "")
+    fields(line, "script voice review pronunciation caption", "use wav" if mode == "recorded" else "use")
+    if "use" in line:
+        identifier(label(line["use"], 32))
     script = _text(line["script"], 140)
     identifier(label(line["voice"], 32))
     fields(line["review"], "", " ".join(REVIEWS))
@@ -178,9 +182,14 @@ def _review(root, data, baseline):
                          options=["Shorten and reapprove the line", "Extend the shot and retime later cues"])
             tracks[j - 1].append((pos, start, end, duration))
             revision = digest([layout, i, j, scene["start_ms"], scene["end_ms"], line, audio])
-            rows[pos] = dict(scene=i, locale=j, revision=revision, duration_ms=duration)
+            scope = digest([layout, i, j, line["voice"], line.get("use")])
+            old = previous.get(pos, {})
+            if baseline is not None and (not old or old.get("rights_scope") != scope
+                                         and ("rights_scope" in old or old["revision"] != revision)):
+                flag(pos, "reconfirm_voice_rights")
+            rows[pos] = dict(scene=i, locale=j, revision=revision, duration_ms=duration, rights_scope=scope)
 
-    changed = {pos for pos, row in rows.items() if previous.get(pos) != row["revision"]}
+    changed = {pos for pos, row in rows.items() if previous.get(pos, {}).get("revision") != row["revision"]}
     changed.update(previous.keys() - rows.keys())
     neighbors = {(i + step, j) for i, j in changed for step in (-1, 1)}
     neighbors.update(_collisions(tracks, flag))

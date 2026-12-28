@@ -116,6 +116,29 @@ class Stress(unittest.TestCase):
         data["observations"]["empty"]["hit"] = False
         self.assertIn("unreachable", ui.stress(data)["attention"]["empty"])
 
+    def test_release_threshold_is_scoped_to_exact_gesture(self):
+        data = sample("ui-stress")
+        data["profiles"].append("gesture")
+        for action in ui.GESTURES:
+            data["outcomes"][action] = dict(focus="apply", state="closed")
+        override = "normal/late/release"
+        data["outcomes"][override] = dict(focus="confirm", state="open")
+        for key in ui.stress(data, plan=True)["required"]:
+            if "/" in key:
+                data["observations"][key] = dict(width=320, visible=True, hit=True, overflow_px=0,
+                    focus="apply", state="closed", before_px=40, after_px=40, frames_ms=[15],
+                    reduced_respected=True)
+        self.assertEqual(ui.stress(data)["attention"], {override: ["focus", "state"]})
+        data["observations"][override].update(data["outcomes"][override])
+        self.assertFalse(ui.stress(data)["attention"])
+        data["outcomes"]["normal/later/release"] = data["outcomes"].pop(override)
+        with self.assertRaises(ValueError):
+            ui.stress(data, plan=True)
+        data["outcomes"][override] = data["outcomes"].pop("normal/later/release")
+        del data["outcomes"]["release"]
+        with self.assertRaises(ValueError):
+            ui.stress(data)
+
     def test_interruption_matrix_requires_evidence_in_each_mode(self):
         data = sample("ui-stress")
         data["profiles"].append("gesture")

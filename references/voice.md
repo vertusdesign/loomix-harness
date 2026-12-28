@@ -39,3 +39,9 @@ Exit 0 means no detected issue within the selected mode. Exit 1 signals findings
 ## Keep authority separate
 
 The checker runs offline and always returns `authorizes_action: false`. It cannot synthesize, transcribe, clone, enroll a voice, send material or spend money. For any external operation obtain separate explicit approval for the exact provider, recipient, operation, material, speaker consent, rights, disclosure, retention and deletion terms. Confirm the current price, units, retries, hard spending limit and stop condition before incurring any charge. Stop when any permission or cost is unclear. Never place credentials or service instructions in the manifest.
+
+## When a speaker or intended use changes
+
+Give each line a stable pseudonymous `voice`. You may add a local `use` identifier such as `preview` or `paid-campaign`. Change it when the audience, territory, channel or commercial purpose changes. Compare with a clean baseline. A different speaker, use or layout triggers `reconfirm_voice_rights` even when a previous consent reference is still present. A changed cue from an older report without a `rights_scope` digest gets the same conservative reminder. A new take alone still gets a listening review.
+
+Check the person's consent and the permitted uses of source material, script and voice independently. Resolve the findings with the responsible person and create a fresh reviewed baseline. The checker cannot infer an undisclosed change of use, authenticate consent or authorize synthesis.

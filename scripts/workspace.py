@@ -12,7 +12,7 @@ from pathlib import Path
 
 from profiles import CATALOG, LEVELS, discover, obligations
 
-VERSION = "5.0.0-rc.4"
+VERSION = "5.0.0-rc.5"
 HOME = Path(__file__).resolve().parents[1]
 IGNORE = {
     ".git",
@@ -399,13 +399,16 @@ def config(root):
     cfg = read(root, CONFIG)
     need(
         type(cfg) is dict
-        and set(DEFAULT) <= set(cfg) <= set(DEFAULT) | {"preflight", "reports", "engineering", "delivery", "admission", "resources", "completion", "execution", "lite"}
+        and set(DEFAULT) <= set(cfg) <= set(DEFAULT) | {"preflight", "reports", "engineering", "delivery", "admission", "resources", "completion", "execution", "lite", "check_inputs"}
         and type(cfg["goal"]) is str
         and cfg["floor"] in LEVELS
         and all(type(cfg[k]) is list for k in ("profiles", "checks", "models", "artifacts"))
         and all(p in CATALOG for p in cfg["profiles"]),
         "Invalid .loom/project.json schema. Check goal, floor, profiles and adapter lists",
     )
+    if "check_inputs" in cfg:
+        import check_inputs
+        check_inputs.validate(cfg)
     if "lite" in cfg:
         import lite
         lite.validate(cfg)
@@ -441,10 +444,10 @@ def plan(root, requested=None, *, snapshot=None, report_omitted=False):
     return result, cfg
 
 
-def _plan(root, requested, files, cfg):
+def _plan(root, requested, files, cfg, *, current=None):
     """One in-memory view. Do not retain inputs between commands."""
     lock = read(root, LOCK)
-    expected = view(project_names(files))
+    expected = current if current is not None else view(project_names(files))
     need(lock == expected, "Inventory or tool drift. Inspect adapt or upgrade")
     need(
         has_notice(safe(root, binding(root)).read_bytes()),
@@ -515,12 +518,15 @@ def _plan(root, requested, files, cfg):
              "Missing release artifact. Check exclusions and use a regular candidate file")
     if level == "release" and not cfg["artifacts"]:
         gaps.append("release artifacts")
+    import check_inputs
+    inputs = check_inputs.measure(root, cfg)
     result = dict(
+        inputs=inputs,
         level=level,
         profiles=profiles,
         obligations=required,
         missing=gaps,
-        candidate=digest([files, expected["engine"], level, required, checkout(root)]),
+        candidate=digest([files, expected["engine"], level, required, checkout(root), inputs]),
         files=len(files),
         checks=[c["id"] for c in checks],
         models=[c["id"] for c in cfg["models"]],

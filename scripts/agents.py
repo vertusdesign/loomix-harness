@@ -57,7 +57,7 @@ FILES = set(
 FILES.update(
     f"scripts/{stem}.py"
     for stem in (
-        "ui_review voice ads outreach business motion motion_render motion_figma lite lite_stop catalogs "
+        "worker check_inputs ui_review voice ads outreach business motion motion_render motion_figma lite lite_stop catalogs "
         "turns workarea incremental dependency_graph evidence_store retention outliers timeline actions_policy bills completion bulk watch architecture capacity assurance escalation trials delivery lanes admission precision calibration observation partitions resources combine "
         "adapter agents benchmark bridges dashboard design execution flow gate github_read journal loom models orca profiles "
         "relay tokens workspace yamleer intake presence prose routing preflight timing receipts "
@@ -67,7 +67,7 @@ FILES.update(
 FILES.update(
     f"references/{stem}.md"
     for stem in (
-        "render-audit ui-stress voice ads outreach business business-models motion motion-toolkit lite "
+        "workers check-inputs test-adapters render-audit ui-stress voice ads outreach business business-models motion motion-toolkit lite "
         "incremental incremental-measurements dependency-graph ltk-adoption audience market decisions direction video browser bulk watch architecture refactor security optimize data-architecture infrastructure capacity model-trials assurance "
         "acceptance agents benchmark bootstrap bridges design engineering execution handoff macos memory orca "
         "plan product-design release research tokens transfer visual wff workflow writing yamleer intake presence routing "

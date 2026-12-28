@@ -113,14 +113,172 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(path.stat().st_size, before.st_size)
         os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
         self.invoke("unittest", "--start", "tests")
+        self.selected()
 
-    def xml(self, xml, passed=None, code=0, arg="{xml}"):
-        self.invoke("junit", "--", *PYTHON, "-c", WRITER, arg, xml, str(code), passed=passed)
+    def selected(self, *, passed=False, observe=False):
+        case = "test_sample.Example.test_one"
+        packet = {"observe": {}} if observe else {"cases": [case]}
+        run = subprocess.run([*PYTHON, "-S", str(ADAPTER), "cases"], cwd=self.root,
+                             input=json.dumps(packet).encode(), capture_output=True, timeout=15)
+        self.assertFalse(run.stderr)
+        if passed:
+            self.assertEqual(run.returncode, 0)
+            data = json.loads(run.stdout)
+            self.assertEqual(data["inventory"], [case])
+            self.assertEqual(data["results"], [dict(id=case, status="pass")])
+            if observe:
+                self.assertIn(case, data["observed"])
+        elif run.returncode:
+            self.assertFalse(run.stdout)
+        else:
+            # Runtime failures can return case IDs for the incremental retry protocol.
+            self.assertEqual(set(json.loads(run.stdout)), {"failed_cases"})
+
+    def test_unfinished_fixtures_and_bodies_in_both_modes(self):
+        for hook in (
+                "    async def setUp(self): self.fail()",
+                "    def tearDown(self): yield False",
+                "    @classmethod\n    async def setUpClass(cls): pass",
+                "    @classmethod\n    def tearDownClass(cls): yield False",
+                "def setUpModule(): yield False",
+                "async def tearDownModule(): pass",
+                "    async def asyncSetUp(self): self.fail()",
+                "    def __init__(self, *args):\n        super().__init__(*args)\n"
+                "        self.setUp = self.pending\n    async def pending(self): self.fail()",
+                "    def setUp(self): return False",
+                "    import contextlib\n    @contextlib.contextmanager\n    def setUp(self): self.fail(); yield",
+                "    import contextlib\n    @contextlib.asynccontextmanager\n    async def tearDown(self): yield",
+                "    def setUp(self): raise RuntimeError('private')",
+                "    def tearDown(self): raise unittest.SkipTest('private')",
+                "    def setUp(self): return pending()\nasync def pending(): pass",
+                "    def setUp(self): self.addCleanup(pending)\nasync def pending(): pass",
+                "    def setUp(self): self.addClassCleanup(pending)\ndef pending(): yield False",
+                "def setUpModule(): unittest.addModuleCleanup(pending)\nasync def pending(): pass"):
+            with self.subTest(hook=hook):
+                self.write("    def test_one(self): pass\n" + hook)
+                self.invoke("unittest", "--start", "tests")
+                self.selected()
+        for body in ("return False", "return pending()", "yield True"):
+            with self.subTest(body=body):
+                self.write("    def test_one(self): " + body + "\nasync def pending(): pass")
+                self.invoke("unittest", "--start", "tests")
+                self.selected()
+
+    def test_synchronous_wrapper_cannot_hide_async_test(self):
+        self.write("""    @dropped
+    async def test_one(self): self.fail()
+""")
+        path = self.root / "tests/test_sample.py"
+        path.write_text("""from functools import wraps
+def dropped(function):
+    @wraps(function)
+    def run(self): function(self)
+    return run
+""" + path.read_text())
+        self.invoke("unittest", "--start", "tests")
+        self.selected()
+
+    def test_reused_cases_are_checked_before_selection(self):
+        self.write("    def test_one(self): pass\n")
+        for bad in ("    async def test_stale(self): pass",
+                    "    def test_stale(self): yield True",
+                    "    def test_stale(self): pass\n    async def setUp(self): pass"):
+            with self.subTest(bad=bad):
+                self.write(bad, "test_other.py")
+                self.selected()
+        self.selected(observe=True)
+
+    def test_isolated_async_lifecycle(self):
+        source = """import unittest
+from pathlib import Path
+events = []
+def setUpModule():
+    events.append('module')
+    unittest.addModuleCleanup(lambda: Path('events').write_text(' '.join(events)))
+def tearDownModule():
+    events.append('end')
+class Example(unittest.IsolatedAsyncioTestCase):
+    @classmethod
+    def setUpClass(cls):
+        events.append(cls.__name__)
+        cls.addClassCleanup(events.append, 'clean')
+    def setUp(self):
+        events.append('start')
+    async def asyncSetUp(self):
+        self.addAsyncCleanup(self.finish)
+        events.append('before')
+    async def test_one(self):
+        events.append('test')
+    async def asyncTearDown(self):
+        events.append('after')
+    def tearDown(self):
+        events.append('stop')
+    async def finish(self):
+        events.append('done')
+"""
+        path = self.root / "tests/test_sample.py"
+        path.write_text(source, encoding="utf8")
+        for mode in ("unittest", "cases", "observe"):
+            with self.subTest(mode=mode):
+                if mode == "unittest":
+                    self.invoke("unittest", "--start", "tests", passed=1)
+                else:
+                    self.selected(passed=True, observe=mode == "observe")
+                events = self.root / "events"
+                self.assertEqual(events.read_text(), "module Example start before test after stop done clean end")
+                events.unlink()
+        for bad in (source.replace("def setUp(", "async def setUp("),
+                    source.replace("events.append('after')", "yield True"),
+                    source.replace("events.append('test')", "return self.finish()"),
+                    source.replace("events.append('before')", "self.fail('private')")):
+            with self.subTest(bad=bad):
+                path.write_text(bad, encoding="utf8")
+                self.invoke("unittest", "--start", "tests")
+                self.selected()
+
+    def xml(self, xml, passed=None, code=0, arg="{xml}", expected=None):
+        options = [] if expected is None else ["--expected-cases", expected]
+        self.invoke("junit", *options, "--", *PYTHON, "-c", WRITER, arg, xml, str(code), passed=passed)
 
     def test_xml(self):
         self.xml(GOOD, passed=1)
-        self.xml('<testsuites tests="2">' + GOOD * 2 + '</testsuites>',
+        other = GOOD.replace('name="case"', 'classname="Other" name="case" status="run" result="completed"')
+        self.xml('<testsuites tests="2">' + GOOD + other + '</testsuites>',
                  passed=2, arg="--junitxml={xml}")
+        self.xml(GOOD.replace('/>', '><properties><property name="key" value="value"/></properties>'
+                              '<system-out>private</system-out></testcase>'), passed=1)
+
+    def test_ambiguous_xml(self):
+        for attr in ('skipped="true"', 'disabled="1"', 'flaky="false"', 'status="skipped"', 'result="error"'):
+            with self.subTest(attr=attr):
+                self.xml(GOOD.replace("name=", attr + " name="))
+        case = '<testcase classname="Other" name="case"/>'
+        self.xml('<testsuite tests="2">' + case * 2 + '</testsuite>')
+        self.xml('<testsuites tests="2">' + GOOD * 2 + '</testsuites>')
+        self.xml(GOOD.replace("errors=", 'status="skipped" errors='))
+        self.xml(GOOD.replace('/>', '><system-out><skipped/></system-out></testcase>'))
+        self.xml(GOOD.replace('name="case"', 'name=" case"'))
+
+    def test_independent_inventory(self):
+        name = "tests/expected.json"
+        inventory = self.root / name
+        other = GOOD.replace('name="case"', 'classname="Other" name="case"')
+        report = "<testsuites>" + GOOD + other + "</testsuites>"
+        self.xml(report, expected=name)
+        inventory.write_text('[["Other", "case"], ["", "case"]]')
+        self.xml(report, expected=name, passed=2)
+        self.xml(GOOD, expected=name)
+        self.xml(report.replace('Other', 'Substitute'), expected=name)
+        for rows in ([], [["", "case"]], [["", "case"], ["", "case"], ["Other", "case"]],
+                     [["", "case"], ["Other", ""]], [["Other", "case"], "case"], [[1, "case"]]):
+            with self.subTest(rows=rows):
+                inventory.write_text(json.dumps(rows))
+                self.xml(report, expected=name)
+        inventory.write_text('[["", "missing"]]')
+        rewrite = "import pathlib; pathlib.Path('tests/expected.json').write_text('[[\"\", \"case\"]]')\n"
+        self.invoke("junit", "--expected-cases", name, "--", *PYTHON,
+                    "-c", rewrite + WRITER, "{xml}", GOOD, "0")
+        self.assertEqual(json.loads(inventory.read_text()), [["", "case"]])
 
     def test_bad_xml(self):
         for xml in ("", GOOD[:-1], "<testsuite tests='0'/>", GOOD.replace('"1"', '"2"'),
