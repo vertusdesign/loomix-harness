@@ -232,7 +232,14 @@ class Protocol(unittest.TestCase):
             self.e.accept(before, race)
         self.assertIn("no baseline", self.e.plan("again")["full"])
 
+    def test_retry_after_failed_journal_write_can_close_the_original_comparison(self):
+        self.e.accept(self.e.run("baseline", self.execute), lambda _: True)
+        self._interrupt_and_resume()
+
     def test_fence_survives_loss_of_failure_write(self):
+        self._interrupt_and_resume()
+
+    def _interrupt_and_resume(self):
         before = self.e.run("cold", self.execute, "full")
         write = self.e.store.set
 
@@ -246,8 +253,9 @@ class Protocol(unittest.TestCase):
                 self.e.run("broken", lambda n: dict(self.execute(n), complete=False), "full")
         with self.assertRaises(ValueError):
             self.engine().verify(before)
-        recovered = self.engine().run("recovery", self.execute, "full")
+        recovered = self.engine().run("broken", self.execute, "full")
         self.assertTrue(self.engine().verify(recovered))
+        self.engine().accept(recovered, lambda _: True)
         with self.assertRaises(ValueError):
             self.engine().verify(before)
 

@@ -199,7 +199,10 @@ class Engine:
             cost = previous and previous["seconds"].get(name)
             plans[name] = dict(key=key, epoch=epoch, independent=independent, status=status, object=source, predicted=predicted,
                                compare=prior if predicted else None, unknown=item["unknown"],
-                               monitor=predicted or control["calibrated"].get(name) == key,
+                               # An interrupted comparison still belongs to this exact attempt,
+                               # even when its own pending marker has retired the old proof.
+                               monitor=(predicted or control["calibrated"].get(name) == key
+                                        or name in control["pending"].get(run, ())),
                                closure=item["closure"], reasons=list(dict.fromkeys(reasons)),
                                estimate_s=cost if status == "executed" else 0)
         costs = [v["estimate_s"] for v in plans.values()]
