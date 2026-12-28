@@ -8,9 +8,15 @@
   const audio = $("audio"), slider = $("#seek"), dial = $("#watch"), svg = $("#graphics");
   const pad = n => String(n).padStart(2, "0");
   const stamp = ms => pad(Math.floor(ms / 60000)) + ":" + pad(Math.floor(ms / 1000) % 60);
-  const palette = [["#c94118","#ff6735"],["#006c64","#68ecc5"],["#4449bb","#afbaff"]];
+  const palette = [["#bc3814","#ff6735","orange"],["#006c64","#68ecc5","teal"],["#4449bb","#afbaff","indigo"]];
   let time = 0, scene = -1, playing = false, origin = 0, generation = 0, request, color = 0;
   let cc = captions.length > 0, custom = false;
+  function accent(index) {
+    color = index;
+    document.documentElement.style.setProperty("--accent",palette[color][0]);
+    $("#color").title = "Change accent color (currently " + palette[color][2] + ")";
+    $("#color").setAttribute("aria-label", $("#color").title);
+  }
   if (exporting) document.documentElement.classList.add("export");
   $("#brand").textContent = data.title;
   slider.max = end;
@@ -198,10 +204,7 @@
       $("p").textContent = s.body;
       $("#chapter").textContent = pad(index+1)+" / "+pad(scenes.length);
       $("#next").disabled = index === scenes.length-1;
-      if (!custom) {
-        color = s.accent || 0;
-        document.documentElement.style.setProperty("--accent",palette[color][0]);
-      }
+      if (!custom) accent(s.accent || 0);
       dial.hidden = s.visual === "graphics";
       svg.toggleAttribute("hidden",!dial.hidden);
     }
@@ -218,11 +221,15 @@
       node.style.opacity = v.opacity;
     }
     const cue = cc && captions.find(c => c.start_ms <= time && time < c.end_ms);
-    $("#caption").textContent = cue ? cue.text : "";
+    const caption = cue ? cue.text : "";
+    if ($("#caption").textContent !== caption) $("#caption").textContent = caption;
     slider.value = time;
     slider.style.setProperty("--done",100*time/end+"%");
-    slider.setAttribute("aria-valuetext", stamp(time) + " of " + stamp(end));
-    $("#clock").textContent = stamp(time)+" / "+stamp(end);
+    const clock = stamp(time)+" / "+stamp(end);
+    if ($("#clock").textContent !== clock) {
+      slider.setAttribute("aria-valuetext", stamp(time) + " of " + stamp(end));
+      $("#clock").textContent = clock;
+    }
     if (exporting && (document.querySelector("main").scrollHeight > innerHeight + 1 ||
         document.querySelector("main").scrollWidth > innerWidth + 1)) throw Error("Scene overflows frame");
   }
@@ -279,12 +286,19 @@
   $("#cc").onclick = () => {cc=!cc;$("#cc").setAttribute("aria-pressed",String(cc));draw(time);};
   $("#color").onclick = () => {
     custom = true;
-    color = (color+1)%palette.length;
-    document.documentElement.style.setProperty("--accent",palette[color][0]);draw(time);
+    accent((color+1)%palette.length);draw(time);
   };
   $("#text").onclick = () => {stop();transcript.showModal();};
   $("#close").onclick = () => transcript.close();
   slider.oninput = () => seek(Number(slider.value));
+  slider.onkeydown = e => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const direction = {ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1};
+    if (Object.hasOwn(direction,e.key)) {
+      e.preventDefault();
+      seek(time + 1000*direction[e.key]);
+    }
+  };
   document.addEventListener("keydown", e => {
     if (e.altKey || e.ctrlKey || e.metaKey || transcript.open || e.target.matches("button,input")) return;
     const actions = {" ":toggle,ArrowLeft:$("#previous").onclick,ArrowRight:$("#next").onclick,

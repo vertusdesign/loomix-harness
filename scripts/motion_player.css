@@ -1,5 +1,5 @@
 *{box-sizing:border-box}
-:root{--ink:#1a2222;--muted:#465150;--paper:#f4f3ee;--accent:#c94118;--tick:#ff6735;--hair:#20272b2e}
+:root{--ink:#1a2222;--muted:#465150;--paper:#f4f3ee;--accent:#bc3814;--hair:#20272b2e}
 body{margin:0;color:var(--ink);background:var(--paper);font:16px Arial,Helvetica,sans-serif}
 main{display:flex;flex-direction:column;isolation:isolate;position:relative;min-height:100svh;overflow:clip;padding:0 6vw;
   background:radial-gradient(ellipse at 76% 50%,#fff 1%,transparent 53%),linear-gradient(125deg,#f9f8f4,var(--paper))}

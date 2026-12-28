@@ -47,6 +47,9 @@ def exercise(browser, directory, name, size, voice=False):
     assert page.locator("h1").inner_text() == project["scenes"][1]["title"]
     page.click("#previous")
     page.click("#color")
+    assert "teal" in page.locator("#color").get_attribute("aria-label")
+    page.locator("#seek").press("ArrowRight")
+    assert page.locator("#seek").input_value() == "1000"
     page.click("#text")
     assert page.locator("dialog").is_visible()
     page.keyboard.press("Escape")

@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import struct
 import tempfile
 import wave
 
@@ -16,7 +17,7 @@ from workspace import need
 PROPERTIES = {"opacity": (0, 1), "scale": (.05, 8), "rotation": (-3600, 3600),
               "x": (-4096, 4096), "y": (-4096, 4096), "rotateY": (-85, 85)}
 TARGETS = ("presentation", "figma", "prototype", "mp4", "batch", "2d", "3d", "narration")
-TOOLS = ("browser", "figma-read", "figma-write", "figma-export", "playwright",
+TOOLS = ("browser", "figma-read", "figma-write", "figma-export", "figma-frame", "playwright",
          "ffmpeg", "remotion", "gsap", "webgl", "three", "local-voice", "host-voice")
 LIMIT = 1024 * 1024
 
@@ -157,18 +158,31 @@ def _load(root, name, size, binary=False):
 
 
 def _pcm(data, maximum):
-    try:
-        with wave.open(BytesIO(data), "rb") as src:
-            count, rate = src.getnframes(), src.getframerate()
-            channels = src.getnchannels()
-            need(src.getcomptype() == "NONE" and src.getsampwidth() == 2 and channels in (1, 2)
-                 and 8000 <= rate <= 48000 and 0 < count * 1000 <= rate * maximum,
-                 "Supply aligned 16-bit PCM")
-            pcm = src.readframes(count)
-            need(len(pcm) == count * channels * 2, "Truncated PCM")
-            return rate, channels, pcm
-    except (wave.Error, EOFError, RuntimeError) as exc:
-        raise ValueError("Check WAV") from exc
+    # wave rounds bits to whole bytes and silently discards a partial final frame.
+    need(len(data) >= 44 and data[:4] == b"RIFF" and data[8:12] == b"WAVE"
+         and int.from_bytes(data[4:8], "little") == len(data)-8, "Check RIFF size")
+    offset, rate, pcm = 12, None, None
+    for _ in range(1024):
+        if offset == len(data):
+            break
+        need(offset + 8 <= len(data), "Incomplete WAV chunk")
+        kind, size = struct.unpack_from("<4sI", data, offset)
+        start = offset + 8
+        offset = start + size + size % 2
+        need(offset <= len(data), "Truncated WAV")
+        if kind == b"fmt ":
+            need(rate is None and (size == 16 or size == 18 and data[start+16:start+18] == bytes(2)),
+                 "Supply one PCM format")
+            code, channels, rate, speed, align, bits = struct.unpack_from("<HHIIHH", data, start)
+            need(code == 1 and bits == 16 and channels in (1, 2) and 8000 <= rate <= 48000
+                 and align == channels*2 and speed == rate*align, "Supply aligned 16-bit PCM")
+        elif kind == b"data":
+            need(rate and pcm is None and size % align == 0 and 0 < size*1000 <= maximum*speed,
+                 "Supply one complete PCM stream")
+            pcm = data[start:start+size]
+    need(offset == len(data) and pcm is not None, "Check WAV chunks")
+    return rate, channels, pcm
+
 
 def _wav(rate, channels, pcm):
     out = BytesIO()
@@ -240,7 +254,7 @@ def html(project, audio=None):
 <button id="play" aria-label="Play"></button>
 <button id="previous" aria-label="Previous scene"></button>
 <button id="next" aria-label="Next scene"></button>
-<output id="clock"></output><input id="seek" type="range" min="0" step="1" value="0" aria-label="Seek">
+<output id="clock" aria-live="off"></output><input id="seek" type="range" min="0" step="1" value="0" aria-label="Seek">
 <button id="cc" aria-label="Captions">CC</button>
 <button id="color" aria-label="Change accent color"></button>
 <button id="text" aria-label="Transcript"></button>
@@ -254,7 +268,7 @@ def plan(project, args, audio):
     available = set(args.available)
     host = args.platform or platform.system()
     desktop = host in ("Windows", "Linux", "Darwin")
-    paid = args.budget == "approved-service"
+    approved = args.budget == "approved-service"
     tech, needed = {
         "presentation": ("offline HTML + JS", {"browser"}),
         "prototype": ("Figma interactions / Smart Animate", {"figma-read", "figma-write"}),
@@ -269,18 +283,28 @@ def plan(project, args, audio):
         tech, needed = "projected mesh on Canvas", {"browser"}
     if target == "2d" and "gsap" in available:
         tech = "SVG / Canvas + GSAP"
-    if target == "batch" and "remotion" in available and paid:
+    if target == "batch" and "remotion" in available and approved:
         tech, needed = "Remotion template", {"remotion", "browser", "ffmpeg"}
-    if target == "narration" and not audio and paid and "host-voice" in available and "local-voice" not in available:
+    if target == "narration" and not audio and approved and "host-voice" in available and "local-voice" not in available:
         tech, needed = "approved voice service to PCM + SRT", {"host-voice"}
-    if target == "mp4" and "figma-export" in available and not audio and not needed <= available:
-        tech, needed = "existing Figma Motion frame to MP4", {"figma-read", "figma-export"}
+    if target == "narration" and not project.get("captions"):
+        needed.add("timed-captions")
+    native = {"figma-read", "figma-export", "figma-frame"}
+    compatible = project.get("tracks") and all(t["property"] != "rotateY" for t in project["tracks"])
+    if target in ("figma", "prototype") and not approved:
+        needed.add("host-authorization")
+    if target == "figma" and not compatible:
+        needed.add("manual-3d-mapping" if project.get("tracks") else "explicit-tracks")
+    if (target == "mp4" and approved and compatible and native <= available and
+            not audio and not project.get("captions") and (not needed <= available or not desktop)):
+        tech, needed = "existing Figma Motion frame to MP4", native
     if target in ("batch", "mp4") and "ffmpeg" in needed and not desktop:
         needed.add("supported-desktop")
     return dict(target=target, platform=host, approach=tech, requires_confirmation=sorted(needed - available),
                 routes={"presentation": ["interactive-presentation"], "figma": ["figma-motion"],
                         "prototype": ["figma-motion"], "2d": ["motion-graphics"], "3d": ["motion-graphics"],
-                        "mp4": ["video-render"], "batch": ["video-render"], "narration": ["narration-sync"]}[target],
+                        "mp4": ["figma-motion", "video-render"] if needed == native else ["video-render"],
+                        "batch": ["video-render"], "narration": ["narration-sync"]}[target],
                 budget=args.budget or "local", launches_services=False, authorizes_spend=False,
                 narration=bool(audio), captions=len(project.get("captions", [])),
                 frames=project["duration_ms"] * project["fps"] // 1000,

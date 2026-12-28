@@ -112,6 +112,23 @@ class Motion(unittest.TestCase):
         self.assertEqual(result["sha256"], workspace.checksum(path))
         self.assertEqual(len(list(self.root.iterdir())), 2)
 
+    def test_native_render_needs_authority_a_verified_frame_and_transferable_tracks(self):
+        tools = ["--available", "figma-read", "--available", "figma-export", "--available", "figma-frame"]
+        approved = ["--budget", "approved-service"]
+        self.file.write_bytes(workspace.raw(example("graphics")))
+        def routes(*args):
+            return self.run_motion("plan", "--target", "mp4", *args)["routes"]
+        self.assertEqual(routes(*tools), ["video-render"])
+        self.assertEqual(routes(*tools[:-2], *approved), ["video-render"])
+        self.assertEqual(routes(*tools, *approved), ["figma-motion", "video-render"])
+        self.file.write_bytes(workspace.raw(example("spatial")))
+        self.assertEqual(routes(*tools, *approved), ["video-render"])
+        result = self.run_motion("plan", "--target", "figma", *tools)
+        self.assertIn("manual-3d-mapping", result["requires_confirmation"])
+        self.assertIn("host-authorization", result["requires_confirmation"])
+        self.file.write_bytes(workspace.raw(example()))
+        self.assertEqual(routes(*tools, *approved), ["video-render"])
+
     def test_bad_timelines_and_unsafe_sources(self):
         for field, value in (("duration_ms", 1001), ("width", 641), ("fps", True),
                              ("unknown", 1), ("lang", '"><script>'), ("scenes", []),
@@ -164,6 +181,21 @@ class Motion(unittest.TestCase):
                 motion.narration(wav, self.project)
         with self.assertRaises(ValueError):
             motion.narration(motion._wav(8000, 1, bytes(192000)), example("graphics"))
+
+    def test_reject_ambiguous_pcm_headers_and_partial_samples(self):
+        valid = motion._wav(8000, 1, bytes(192000))
+        for offset, changed in ((20, 3), (28, 7), (32, 24), (34, 12)):
+            damaged = bytearray(valid)
+            damaged[offset] = changed
+            with self.assertRaises(ValueError):
+                motion.narration(damaged, self.project)
+        for tail in (b"\0\0", valid[36:], valid[12:36]):
+            damaged = bytearray(valid + tail)
+            damaged[4:8] = (len(damaged)-8).to_bytes(4, "little")
+            if len(tail) == 2:
+                damaged[40:44] = (192001).to_bytes(4, "little")
+            with self.assertRaises(ValueError):
+                motion.narration(damaged, self.project)
 
     def test_figma_import_requires_explicit_scope_and_roundtrip(self):
         observed = fixture.snapshot()
