@@ -178,6 +178,51 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
             self.ui.write_text("\n".join(body), encoding="utf8")
             self.assertEqual(self.cli("lite", code=1)["tier"], "full")
 
+    def test_lock_formatting_does_not_authorize_a_reset(self):
+        self.ui.write_bytes(b"new")
+        lock = self.root / ws.LOCK
+        lock.write_bytes(lock.read_bytes() + b"\n")
+        self.git("commit", "-qam", "Whitespace")
+        self.cli("lite", "--anchor", self.git("rev-parse", "HEAD"), code=2)
+        self.assertEqual(lite._load(self.root, lite.BASE)["commit"], self.base)
+
+    def test_advance_requires_current_seal_and_creates_no_local_pass(self):
+        from freeze_fixture import freeze
+        cfg = ws.config(self.root)
+        cfg["checks"] = [dict(id="fixture", covers=self.cli("plan")["obligations"],
+                              argv=["{python}", "-I", "-B", "-c",
+                                    "print('{\"passed\":1,\"failed\":0,\"skipped\":0}')"])]
+        ws.save(self.root, ws.CONFIG, cfg)
+        self.git("commit", "-qam", "Test adapter")
+        self.cli("lite", "--anchor", self.git("rev-parse", "HEAD"))
+        self.ui.write_bytes(b"new")
+        self.git("commit", "-qam", "Changed label")
+        plan = self.cli("plan")
+        key = plan["candidate"]
+        freeze(self.cli, plan)
+        self.cli("qualify", "--trust", key)
+        self.cli("lite", "--advance", code=2)
+        self.cli("review", "--candidate", key, "--reviewer", "peer",
+                 "--finding", "Verified fixture coverage and an incomplete run.")
+        self.cli("seal")
+        self.assertEqual(self.cli("lite", "--advance")["base"], self.git("rev-parse", "HEAD"))
+        self.assertEqual(self.cli("lite")["status"], "clean")
+        self.assertFalse(lite._load(self.root, lite.LAST))
+
+    def test_multiline_arguments_remain_sensitive(self):
+        self.ui.write_bytes(b"removeItem(\n at: temporary\n)")
+        readme = self.file("README.md", "rm -rf \\\n  temporary")
+        self.git("add", ".")
+        self.cli("adapt", "--apply")
+        self.git("add", ".")
+        self.git("commit", "-qm", "Existing example")
+        self.cli("lite", "--anchor", self.git("rev-parse", "HEAD"))
+        for path in (self.ui, readme):
+            original = path.read_bytes()
+            path.write_bytes(original.replace(b"temporary", b"documents"))
+            self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+            path.write_bytes(original)
+
     def test_debug_uses_the_local_diff(self):
         self.assertEqual(self.cli("route", "debug")["mode"], "PREVIEW")
         self.ui.write_bytes(b"fixed")

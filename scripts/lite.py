@@ -181,10 +181,10 @@ def anchor(root, commit, *, sibling=None, advance=False):
              "Checkout changed during verification")
     elif existing and existing.get("commit") != commit:
         need(existing.get("config") != ws.digest(cfg) or existing.get("engine") != ws.engine()
-             or existing.get("files", {}).get(ws.LOCK) != files.get(ws.LOCK),
+             or existing.get("binding") != ws.digest(ws.read(root, ws.LOCK)),
              "Keep the existing baseline during edits. Use lite --advance after managed verification")
     record = dict(checkout=ws.checkout(root), engine=ws.engine(), commit=commit, files=files, tree=tree,
-                  epoch=secrets.token_hex(16), config=ws.digest(cfg))
+                  epoch=secrets.token_hex(16), config=ws.digest(cfg), binding=ws.digest(ws.read(root, ws.LOCK)))
     _store(root, LAST, {})
     _store(root, BASE, record)
     return dict(status="anchored", base=commit, level=plan["level"], release_evidence=False)
@@ -253,6 +253,30 @@ def _versions(root, base, changes, pending):
     return {name: [texts[oid] for oid in row] for name, row in ids.items()}
 
 
+def _sensitive_change(prior, current, resource):
+    """Keep the complete sensitive operation on a stable line or require full review."""
+    if prior == current:
+        return False
+    # A resource containing executable commands needs its own scoped map or full review.
+    if resource or len(prior) + len(current) > 6000:
+        return True
+    for side in (prior, current):
+        for line in side:
+            match = DANGER.search(line)
+            if match is None:
+                continue
+            # An unchanged function name cannot establish that later arguments are unchanged.
+            if (line.rstrip().endswith("\\") or line.count("(") != line.count(")")
+                    or re.search(r"\bdrop\s+table\b|\brm\s+-rf\b", line, re.I)
+                    or re.search(r"(?:removeItem|rmtree|deleteRecursively|requestAccess)\b(?![ \t]*\()", line, re.I)):
+                return True
+    blocks = SequenceMatcher(None, prior, current).get_matching_blocks()
+    unchanged = sum(sum(1 for _ in DANGER.finditer("\n".join(prior[i:i + size])))
+                    for i, _, size in blocks)
+    # Also catch operations spanning the edges of the changed hunk.
+    return any(sum(1 for _ in DANGER.finditer("\n".join(side))) != unchanged for side in (prior, current))
+
+
 def _classify(root, cfg, base, files, changes, pending):
     from escalation import assess
     spec = cfg["lite"]
@@ -310,15 +334,7 @@ def _classify(root, cfg, base, files, changes, pending):
             edits = [line for line, n in delta.items() if n]
             signal = EXECUTABLE if resource else DANGER
             if signal.search(version) or signal.search(versions[0]):
-                if len(prior) + len(current) > 6000:
-                    return "full", ["large sensitive input: " + name], []
-                # Each protected occurrence must be inside an unchanged block on both sides.
-                # Joining each changed hunk alone would miss an operation spanning its boundary.
-                blocks = SequenceMatcher(None, prior, current).get_matching_blocks()
-                unchanged = sum(sum(1 for _ in signal.finditer("\n".join(prior[i:i + size])))
-                                for i, _, size in blocks)
-                if any(sum(1 for _ in signal.finditer("\n".join(side))) != unchanged
-                       for side in (prior, current)):
+                if _sensitive_change(prior, current, resource):
                     return "full", ["sensitive operation: " + name], []
                 if not resource:
                     raise_to("standard", "sensitive file: " + name)

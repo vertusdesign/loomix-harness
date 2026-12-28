@@ -274,14 +274,14 @@ def _swift_incomplete(log):
         if re.match(rb"^\s*Executed \d+ tests?\b", line):
             if re.search(rb"\b(?:skipped|cancelled|expected failures?)\b", line, re.I):
                 return True
+        # Names are free text. Result words after the name are significant.
+        event = re.sub(rb"'[^']*'|\"[^\"]*\"", b"NAME", line)
         if re.search(rb"\.swift:\d+(?::\d+)?:\s*(?:Test )?(?:skipped|cancelled|known issue|expected failure)\b",
-                     line, re.I):
+                     event, re.I):
             return True
         if not re.match(rb"^\s*(?:[^\w\s]+\s*)?(?:Test|Suite)\b", line):
             continue
-        # Names are free text. Result words after the name are significant.
-        event = re.sub(rb"'[^']*'|\"[^\"]*\"", b"NAME", line)
-        if re.search(rb"\b(?:skipped|cancelled|failed|known issues?|expected failures?)\b", event, re.I):
+        if re.search(rb"\b(?:skipped|cancelled|failed|known issues?|expected failures?)\b(?!\()", event, re.I):
             return True
     return False
 

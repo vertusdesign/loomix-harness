@@ -145,6 +145,8 @@ class SwiftTests(unittest.TestCase):
     def test_status_words_in_app_output_and_test_names(self):
         self.invoke(log=XCTEST + '◇ Test "Example: cancelled upload is retried" started.\nApp: skipped unused frame\nframe skipped\n'
                     + '✔ Test "Example: cancelled upload is retried" passed after 0.010 seconds.\n' + SWIFT, count=2)
+        for name in ('cancelled()', '"Demo.swift:33: skipped"'):
+            self.invoke(log=XCTEST + f"✔ Test {name} passed after 0.001 seconds.\n" + SWIFT, count=2)
         for row in ('↷ Test "upload" skipped: no devices', 'Test Suite "Example" cancelled.',
                     '↷ Suite Example skipped.', 'Test verify() passed with 1 known issue.',
                     'Example.swift:3: Test skipped: memory', '\x1b[31mTest verify() failed.\x1b[0m'):
