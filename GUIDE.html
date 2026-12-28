@@ -372,7 +372,10 @@ footer { border-top: 1px solid var(--ink); color: var(--muted); }
         <details>
           <summary>Business decisions · Should we scale this campaign?</summary>
           <p>Ask the agent to compare the current plan with a capped trial. Supply dated totals for spend, incremental sales, contribution and monthly cash. Ask which assumption could reverse the answer and what to measure next.</p>
-          <p>Try the <a href="examples/business.json">campaign</a> and <a href="examples/market-entry.json">market entry</a> cases with the <a href="references/business-models.md">offline calculator</a>. A fivefold return on attributed sales can still lose money. A profitable option may run out of cash before customers pay.</p>
+          <p>Try both synthetic examples in the trusted kit. Exit 1 flags findings. A fivefold return on attributed sales can still lose money. A profitable option may run out of cash before customers pay.</p>
+          <pre><code>loomix route marketing-analytics financial-analysis kpi-design --read
+loomix business --input examples/business.json
+loomix business --input examples/market-entry.json</code></pre>
         </details>
         <details>
           <summary>Motion Design &amp; Interactive Media · Can visitors try the product?</summary>

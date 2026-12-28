@@ -10,7 +10,9 @@ from workspace import need, parse
 
 
 def register(sub):
-    p = sub.add_parser("business", allow_abbrev=False, help="Review aggregate business scenarios")
+    p = sub.add_parser("business", allow_abbrev=False, help="Review aggregate business scenarios",
+                       description="Review local aggregates. Exit 0 for no findings, 1 for decision risks, "
+                                   "2 for invalid input. No result authorizes action.")
     p.add_argument("--input", required=True, help="Local JSON, see references/business-models.md")
 
 
@@ -229,7 +231,10 @@ def market(d, issues):
     wins = summed("expected_wins")
     share = min(F(1), F(capacity) / wins) if wins else F(0)
     flag(issues, wins > capacity, "sales-capacity-binds")
+    for bucket in buckets.values():
+        bucket["allocated_wins"] = bucket["expected_wins"] * share
     return dict(segments=buckets, tam=summed("tam"), sam=summed("sam"),
+                allocation="proportional-to-expected-wins", demand_fraction_served=share if wins else None,
                 som=summed("unconstrained_sales") * share, possible_customers=min(capacity, wins),
                 top_down_gap=summed("tam") - top if top is not None else None)
 

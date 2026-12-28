@@ -155,6 +155,8 @@ class Decisions(unittest.TestCase):
         m = metric(r, "deduplicated", "market")
         self.assertEqual((m["tam"], m["sam"], m["som"], m["top_down_gap"]),
                          ("24000000", "12000000", "360000", "-1000000"))
+        self.assertEqual((m["allocation"], m["demand_fraction_served"]), ("proportional-to-expected-wins", "0.5"))
+        self.assertEqual([m["segments"][k]["allocated_wins"] for k in ("studio", "agency")], ["20", "5"])
         options = metric(r, "deduplicated", "alternatives")
         self.assertIsNone(options["bundle"]["year_one"])
         self.assertIn("bundle-unverified-fit", r["scenarios"]["deduplicated"]["findings"])
