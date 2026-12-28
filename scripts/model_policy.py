@@ -71,7 +71,7 @@ def native_match(client, row):
     if client == "claude":
         name = row["model"].lower().removeprefix("anthropic/")
         return (row["provider"] == "anthropic" and
-                re.fullmatch(r"claude[.-][a-z0-9._-]+|opus|sonnet|haiku", name) is not None)
+                re.fullmatch(r"claude[.-][a-z0-9._-]+|opus|sonnet|haiku|fable", name) is not None)
     return client in NATIVE and row["provider"] == NATIVE[client]
 
 

@@ -1,0 +1,14 @@
+{
+  "checks": {
+    "l10n": ["{python}", "-I", "-B", "scripts/check_localizations.py"],
+    "parity": ["{python}", "-I", "-B", "scripts/check_branch_parity.py"],
+    "audit": ["{python}", "-I", "-B", "scripts/audit_wff.py", "--project", "."],
+    "docs": ["{python}", "-I", "-B", "scripts/check_documentation.py"]
+  },
+  "areas": [
+    {"paths": ["README.md", "docs/user/**"], "tier": "lite", "checks": ["docs"]},
+    {"paths": ["app/src/*/res/values*/strings.xml"], "tier": "lite", "checks": ["l10n", "parity"]},
+    {"paths": ["app/src/*/res/raw/*.xml", "app/src/*/res/xml/*.xml"], "tier": "standard", "checks": ["parity", "audit", "l10n"]},
+    {"paths": ["app/src/*/AndroidManifest.xml", "gradle/**", "companion/**"], "tier": "full", "checks": []}
+  ]
+}

@@ -1,5 +1,13 @@
 # Changelog
 
+## 5.0.0-rc.2 · Check a local change
+
+- Map routine edits to local checks across strict platform profiles. Pin a reviewed baseline, preserve the diff through commits and require a separate session for STANDARD review. Existing projects keep their managed gates. See [setup and recovery](references/routing.md#local-iteration).
+- Account for Git exclusions, Finder metadata and confirmed nested worktrees. Recognize a direct local Claude instructions alias. Keep indexed inputs, Loomix rules and clean release controls.
+- Handle the macOS provenance marker in owned temporary areas and use the system's memory estimate. Check SwiftPM XCTest and Swift Testing reports together, including a skip control. Set a bounded timeout on individual checks.
+- Import supported Apple and Android resources. Flag paragraph changes. Add macOS and WFF examples, an optional Claude Code Stop hook and support for the configured Claude `fable` alias.
+- The owner supplied the macOS investigation and prototype patches from Claude Code. RC2 adapts the findings with independent checks and a separate local evidence path.
+
 ## 5.0.0-rc.1 · Business decisions
 
 - Combine business strategy, market research, competitor analysis, marketing, finance, pricing, experiments and KPI design with existing research and delivery methods.

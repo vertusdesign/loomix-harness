@@ -1,4 +1,4 @@
-# Loomix Harness 5.0 RC1
+# Loomix Harness 5.0 RC2
 
 **Keep everyday work simple. Bring in a second opinion when the decision warrants it.**
 
@@ -8,11 +8,17 @@ Loomix Harness, formerly Loom Lite, gives coding agents a repeatable way to unde
 
 **First visit?** Open [GUIDE.html](GUIDE.html) from the download in any modern browser. It works offline. Then tell your agent “Connect Loomix to this project, keep our current checks and show me what is missing.” Choose defaults to keep working or guided setup to decide how much the agent may do.
 
-## Business decisions in 5.0 RC1
+## What changes in RC2
+
+A label and its translations can travel together. With a [reviewed path map](references/routing.md#local-iteration), Loomix picks local checks from the actual changes. A watch face scene can require an independent second look. Editing capture permissions or signing settings takes the full route. The project's release checks still apply.
+
+Start with the [macOS](references/macos.md) or [Wear OS](references/wff.md) examples. RC2 also reads [native translation catalogs](references/localization.md#read-native-catalogs), checks both Swift test engines and offers an optional [Claude Code reminder](references/agents.md#claude-code-local-checks). The package identifier is `5.0.0-rc.2`.
+
+## Business decisions in 5.0
 
 Ask “Which segment should we enter, and can we afford the acquisition cost?” Combine [eight focused methods](references/business.md) with customer research, design and delivery. The agent records evidence, conflicting signals, alternatives, a reversal condition and a next test. No accounts, uploads or paid services are required.
 
-Run `python -I -B -X utf8 scripts/loomix.py business --input examples/business.json` in a trusted copy. Compare a 5× attributed return with incremental margin and the lowest cash balance. Exit 1 highlights a decision risk in this example. Try [market entry](examples/market-entry.json) for overlapping segments, alternatives and pricing. See the [model contract and worked decisions](references/business-models.md). The package identifier is `5.0.0-rc.1`.
+Run `python -I -B -X utf8 scripts/loomix.py business --input examples/business.json` in a trusted copy. Compare a 5× attributed return with incremental margin and the lowest cash balance. Exit 1 highlights a decision risk in this example. Try [market entry](examples/market-entry.json) for overlapping segments, alternatives and pricing. See the [model contract and worked decisions](references/business-models.md).
 
 ## Highlights from 4.10
 

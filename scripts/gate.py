@@ -37,11 +37,13 @@ def invoke(c, root, packet, *, isolated=False):
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
                 cwd=root,
-                timeout=300,
+                timeout=c.get("timeout_seconds", 300),
                 env=env,
             )
         need(result.returncode == 0 and len(result.stdout) <= LIMIT, "Process failed")
         return parse(result.stdout.decode("utf8"))
+    except subprocess.TimeoutExpired:
+        raise ValueError("Adapter timed out: " + c["id"] + ". Review timeout_seconds in .loom/project.json") from None
     except (OSError, subprocess.SubprocessError, ValueError):
         raise ValueError("Check failed or returned invalid JSON: " + c["id"]) from None
 

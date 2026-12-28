@@ -6,7 +6,10 @@ import fnmatch
 import inspect
 import os
 import json
+import math
 from pathlib import Path
+import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -172,7 +175,7 @@ def _number(text):
     return int(text)
 
 
-def _suite(node):
+def _suite(node, *, allow_zero=False):
     if node.tag not in ("testsuites", "testsuite"):
         raise ValueError("Expected a test suite")
     count = 0
@@ -185,10 +188,10 @@ def _suite(node):
                 raise ValueError("Incomplete test")
             count += 1
         elif child.tag in ("testsuite", "testsuites"):
-            count += _suite(child)
+            count += _suite(child, allow_zero=allow_zero)
         elif child.tag not in ("properties", "system-out", "system-err"):
             raise ValueError("Unexpected test suite element")
-    if not count or (node.tag == "testsuite" and "tests" not in node.attrib):
+    if (not count and not allow_zero) or (node.tag == "testsuite" and "tests" not in node.attrib):
         raise ValueError("Empty or uncounted suite")
     if "tests" in node.attrib and _number(node.attrib["tests"]) != count:
         raise ValueError("Mismatched test count")
@@ -200,14 +203,45 @@ def _suite(node):
     return count
 
 
-def _junit(path):
-    if path.is_symlink() or not path.is_file() or path.stat().st_size > 16 * 1024 * 1024:
+def _swift_suite(root, engine):
+    """SwiftPM 6 writes a counted suite even for an engine with no tests."""
+    if root.tag != "testsuites" or root.attrib or len(root) != 1 or root[0].tag != "testsuite":
+        raise ValueError("Unexpected SwiftPM report")
+    suite = root[0]
+    fields = {"name", "errors", "failures", "tests", "time"}
+    if engine == "swift-testing":
+        fields.add("skipped")
+    if suite.get("name") != "TestResults" or suite.attrib.keys() != fields:
+        raise ValueError("Wrong Swift test engine")
+    for node in root.iter():
+        if (node.text or "").strip() or (node.tail or "").strip():
+            raise ValueError("Unexpected Swift test data")
+        if node is not root:
+            # Swift Testing can omit timing when a test did not finish.
+            duration = float(node.get("time", "nan"))
+            if not math.isfinite(duration) or duration < 0:
+                raise ValueError("Missing Swift test duration")
+    seen = set()
+    for case in suite:
+        identity = (case.get("classname", "").strip(), case.get("name", "").strip())
+        if (case.tag != "testcase" or len(case) or not all(identity) or identity in seen
+                or case.attrib.keys() != {"classname", "name", "time"}):
+            raise ValueError("Incomplete Swift test")
+        seen.add(identity)
+
+
+def _junit(path, *, swift=None):
+    info = path.lstat()
+    if (not stat.S_ISREG(info.st_mode) or (swift and info.st_nlink != 1)
+            or info.st_size > 16 * 1024 * 1024):
         raise ValueError("Missing or oversized report")
     data = path.read_bytes()
     if b"<!DOCTYPE" in data or b"\0" in data:
         raise ValueError("Unsupported report")
     root = ET.fromstring(data)
-    count = _suite(root)
+    if swift:
+        _swift_suite(root, swift)
+    count = _suite(root, allow_zero=swift is not None)
     if sum(1 for _ in root.iter("testcase")) != count:
         raise ValueError("Misplaced test case")
     for node in root.iter():
@@ -218,6 +252,33 @@ def _junit(path):
                 child.tag not in {"properties", "system-out", "system-err"} for child in node):
             raise ValueError("Unexpected test case result")
     return count
+
+
+def _swift(report):
+    if "_SWIFTPM_SKIP_TESTS_LIST" in os.environ:
+        raise ValueError("Remove the SwiftPM skip override")
+    # Parallel mode emits XCTest XML. Verbose mode exposes XCTSkip, which
+    # SwiftPM can otherwise record as a passing case in that XML.
+    command = ["swift", "test", "--enable-xctest", "--enable-swift-testing",
+               "--parallel", "--num-workers", "1", "--jobs", "1", "--verbose",
+               "--xunit-output", str(report)]
+    with tempfile.TemporaryFile() as stream:
+        subprocess.run(command, check=True, stdin=subprocess.DEVNULL,
+                       stdout=stream, stderr=subprocess.STDOUT, shell=False)
+        stream.seek(0)
+        limit = 16 * 1024 * 1024
+        log = stream.read(limit + 1)
+    incomplete = rb"\b(skipped|cancelled|known issues?|expected failures?)\b|^.{0,8}(Test|Suite) [^\r\n]* failed\b"
+    if len(log) > limit or re.search(incomplete, log, re.I | re.M):
+        raise ValueError("Incomplete Swift run")
+    xctest = _junit(report, swift="xctest")
+    testing = _junit(report.with_name("report-swift-testing.xml"), swift="swift-testing")
+    passed = re.findall(rb"^Test Case '[^\r\n]+' passed \(", log, re.M)
+    totals = re.findall(rb"Test run with ([0-9]+) tests?(?: in [0-9]+ suites?)? passed after ", log)
+    if (xctest + testing == 0 or len(passed) != xctest or len(totals) != 1
+            or int(totals[0]) != testing):
+        raise ValueError("Swift test output disagrees with the reports")
+    return xctest + testing
 
 
 def _run(argv):
@@ -233,11 +294,13 @@ def _run(argv):
             command = [sys.executable, "-I", "-B", "-X", "pycache_prefix=" + temp,
                        "-c", worker,
                        str(Path(__file__).resolve()), args.start, args.pattern, str(report)]
+        elif argv == ["swift"]:
+            return _swift(Path(temp) / "report.xml")
         elif argv[:2] == ["junit", "--"] and any("{xml}" in a for a in argv[3:]):
             report = Path(temp) / "report.xml"
             command = [a.replace("{xml}", str(report)) for a in argv[2:]]
         else:
-            raise ValueError("Expected unittest or junit -- command with {xml}")
+            raise ValueError("Expected unittest, swift or junit -- command with {xml}")
         subprocess.run(command, check=True, stdin=subprocess.DEVNULL,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, shell=False)
         if argv[0] == "unittest":

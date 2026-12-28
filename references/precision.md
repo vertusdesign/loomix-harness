@@ -79,7 +79,7 @@ For a real font color, render the same fixture before and after the edit. Recolo
 
 A first run, expired baseline, explicit reset, unknown change, protected input or release requires broad checks. Use `loomix qualify --trust HASH --reason regression` on a newly reviewed candidate for a forced cold control. The cycle advances on completed qualifications, including the initial cold pass. Retaining a test does not renew the original full-run time. Checks run on an invocation. There is no background scheduler. An existing CI schedule can submit a candidate for the same controlled process.
 
-Cost estimates do not extend the 300-second timeout per adapter process. Split longer work into reviewed checks or keep it in the native runner with its own receipt.
+Cost estimates do not extend adapter timeouts. A check or model can set `timeout_seconds` to an integer from 1 to 3600. The default is 300. Split longer work into reviewed checks or keep it in the native runner with its own receipt.
 
 Keep mandatory mutations fresh. Review the purpose, likely failure and measured cost of each expensive stage. An optional exploratory campaign can run in a separate periodic job only when local policy permits. A declared mandatory stage can never be silently postponed.
 

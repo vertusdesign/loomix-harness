@@ -1,4 +1,4 @@
-"""Review one explicit UTF-8 message matrix offline. No file or service discovery."""
+"""Review an explicit message matrix or declared native catalogs offline."""
 
 import re
 import unicodedata
@@ -21,11 +21,14 @@ TOKEN = re.compile(
     r"|(?P<qt>%L?(?:n|[1-9][0-9]?)(?![0-9$!]))"
 )
 BREAKS = re.compile(r"\\[nrt]|[\n\r\t]")
+PARAGRAPHS = re.compile(r"(?:\r?\n[ \t]*){2,}|\u2029")
 
 
 def register(sub):
     parser = sub.add_parser("localization", allow_abbrev=False, help="Check a locale matrix offline")
-    parser.add_argument("--input", required=True, help="Root-relative path to UTF-8 JSON")
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--input", help="Root-relative path to a self-contained JSON matrix")
+    group.add_argument("--catalogs", help="Read an explicit JSON manifest and its Apple or Android files")
 
 
 def _check(condition):
@@ -133,6 +136,7 @@ def _scan(text):
     signature = {
         "placeholder": (named, ordered),
         "markup": (PROTECTED["code"].findall(text), BREAKS.findall(text)),
+        "paragraph": len(PARAGRAPHS.findall(text)),
         "link": Counter(PROTECTED["link"].findall(text)),
         "quantity": Counter(PROTECTED["quantity"].findall(plain)),
     }
@@ -194,7 +198,7 @@ def _compare(original, translated, terms):
             yield "term_avoided"
 
 
-def _review(data):
+def _review(data, files=None):
     source = data["source"]
     messages = source["messages"]
     concepts = {term for item in messages.values() for term in item["terms"]}
@@ -203,12 +207,17 @@ def _review(data):
         for key, item in messages.items()
     }
     shared = {}
-    counts, findings, revisions = Counter(), [], []
+    counts, revisions = Counter(), []
+    missing_messages, issues, references = [], [], []
 
     def flag(code, message=None, form=None):
         counts[code] += 1
-        if len(findings) < 32:
-            findings.append(dict(code=code, target=index, message=message, form=form))
+        # Missing review references in early locales must not hide a later untranslated key.
+        group = references if code.startswith("review_") else issues
+        if code == "missing_message":
+            group = missing_messages
+        if len(group) < 32:
+            group.append(dict(code=code, target=index, message=message, form=form))
 
     for index, row in enumerate(data["targets"], 1):
         glossary = row["glossary"]
@@ -252,7 +261,10 @@ def _review(data):
 
         review = row["review"]
         target = {k: v for k, v in row.items() if k != "review"}
-        revisions.append(digest([data["version"], data["build"], source, target]))
+        binding = [data["version"], data["build"], source, target]
+        if files:
+            binding.extend([files[0], files[index]])
+        revisions.append(digest(binding))
         if review and review.get("revision") != revisions[-1]:
             flag("stale_review")
         for missing in sorted(required - review.keys()):
@@ -260,15 +272,21 @@ def _review(data):
 
     return dict(
         attention=bool(counts), targets=len(revisions), messages=len(messages),
-        counts=dict(counts), findings=findings, revisions=revisions,
+        counts=dict(counts), findings=(missing_messages + issues + references)[:32], revisions=revisions,
         scope="Declared resources and review references only. Verify meaning and the actual build.",
     )
 
 
 def command(root, a):
     try:
-        data = parse(read_local(root, a.input, LIMIT).decode("utf-8-sig"))
+        manifest = getattr(a, "catalogs", None)
+        data = parse(read_local(root, manifest if manifest is not None else a.input, LIMIT).decode("utf-8-sig"))
+        files = None
+        if manifest is not None:
+            from catalogs import import_catalogs
+
+            files = import_catalogs(root, data)
         _validate(data)
-        return _review(data)
+        return _review(data, files)
     except (OSError, ValueError, RecursionError):
         raise ValueError(INVALID) from None

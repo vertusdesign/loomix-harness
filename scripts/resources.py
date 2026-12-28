@@ -134,10 +134,27 @@ def _ram():
         api = ct.CDLL("/usr/lib/libSystem.B.dylib")
         api.sysctlbyname.argtypes = (ct.c_char_p, ct.c_void_p, ct.POINTER(ct.c_size_t),
                                      ct.c_void_p, ct.c_size_t)
-        pages = ct.c_uint64()
-        size = ct.c_size_t(ct.sizeof(pages))
-        if api.sysctlbyname(b"vm.page_free_count", ct.byref(pages), ct.byref(size), None, 0) == 0:
-            return pages.value * os.sysconf("SC_PAGE_SIZE") // MIB
+
+        def query(name, kind=ct.c_uint32):
+            value = kind()
+            size = ct.c_size_t(ct.sizeof(value))
+            if api.sysctlbyname(name, ct.byref(value), ct.byref(size), None, 0) == 0:
+                if size.value != ct.sizeof(value):
+                    raise ValueError("Unexpected sysctl value size")
+                return value.value
+
+        total = query(b"hw.memsize", ct.c_uint64)
+        if not total:
+            return None
+        # XNU already estimates available pages as a whole percentage. Do not
+        # count file-backed or purgeable pages again, or assume every cache is free.
+        level = query(b"kern.memorystatus_level")
+        if level is not None:
+            return total * level // (100 * MIB) if level <= 100 else None
+        pages = query(b"vm.page_free_count")
+        page_size = os.sysconf("SC_PAGE_SIZE")
+        if pages is not None and page_size > 0 and pages * page_size <= total:
+            return pages * page_size // MIB
 
 
 def _disk(root):

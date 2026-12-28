@@ -66,7 +66,7 @@ def clean(root):
     need(tracked and all(line.startswith(("H 100644 ", "H 100755 ")) for line in tracked),
          "Check sparse, hidden, linked or unmerged index entries")
     names = {line.split("\t", 1)[1] for line in tracked}
-    need(set(ws.inventory(root, False)) - {flow.TASK} <= names,
+    need(set(ws.inventory(root, False, include_ignored=True)) - {flow.TASK} <= names,
          "Check ignored candidate inputs before offering")
     need(not git(root, "status", "--porcelain", "-uall", "--ignore-submodules=all"),
          "Offer only a clean, committed revision")

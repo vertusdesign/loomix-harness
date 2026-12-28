@@ -6,12 +6,13 @@ import os
 import re
 import stat
 import tempfile
+import unicodedata
 from contextlib import contextmanager
 from pathlib import Path
 
 from profiles import CATALOG, LEVELS, discover, obligations
 
-VERSION = "5.0.0-rc.1"
+VERSION = "5.0.0-rc.2"
 HOME = Path(__file__).resolve().parents[1]
 IGNORE = {
     ".git",
@@ -152,18 +153,109 @@ def save(root, name, value):
     )
 
 
-def inventory(root, content=True):
-    entries = {}
+def agent_alias(root):
+    """Only recognize a direct, relative alias for the project's regular primary file."""
+    path = root / "CLAUDE.md"
+    if not path.is_symlink():
+        return None
+    target = os.readlink(path)
+    need(target in ("AGENTS.md", "." + os.sep + "AGENTS.md")
+         and safe(root, "AGENTS.md").is_file() and path.is_file(),
+         "Check the CLAUDE.md link to AGENTS.md")
+    return target
 
-    def walk(folder):
+
+def _peer(folder, common):
+    """A nested Git pointer alone cannot remove source files from a candidate."""
+    from relay import git_dirs
+    try:
+        _, admin = git_dirs(folder, expected=common)
+        return admin != common and safe(admin, "HEAD").is_file()
+    except (OSError, ValueError):
+        return False
+
+
+def _key(name):
+    return unicodedata.normalize("NFC", name.casefold())
+
+
+def _listing(base, admin, *args):
+    from lanes import git
+    # Pin both directories, disregard personal excludes and keep NUL-delimited paths.
+    rows = git(base, "--git-dir=" + str(admin), "--work-tree=" + str(base),
+               "-c", "core.excludesFile=" + os.devnull, "-c", "core.precomposeUnicode=false",
+               "ls-files", "-z", *args, raw=True)
+    return (item.decode("utf8").rstrip("/") for item in rows.split(b"\0") if item)
+
+
+def inventory(root, content=True, *, include_ignored=False, stats=None, exclusions=None):
+    """Scan this checkout only. Composition also checks otherwise ignored inputs."""
+    entries = {}
+    ignored = set()
+    common = tracked = None
+    omitted = 0
+    if safe(root, ".git").exists():
+        from relay import git_dirs
+        base = root.resolve(strict=True)
+        common, admin = git_dirs(base, observe=True)
+        # Explicitly match the private cache, even if a project removed its ignore rule.
+        # Tagged rows distinguish indexed paths from ignored, untracked paths in one read.
+        for row in _listing(base, admin, "-t", "--cached", "--others", "--ignored",
+                            "--exclude-standard", "--directory", "--exclude=/.loom/local"):
+            name = row[2:]
+            if row.startswith("? "):
+                if not include_ignored:
+                    ignored.add(name)
+            else:
+                need(not (name.casefold() + "/").startswith(CACHE),
+                     "Remove tracked files from the private .loom/local cache")
+
+    def indexed(name):
+        # Built-in exclusions and nested worktrees must never hide an indexed input.
+        nonlocal tracked
+        if common is None:
+            return False
+        if tracked is None:
+            tracked = set()
+            for item in _listing(base, admin, "--cached"):
+                key = _key(item)
+                while key and key not in tracked:
+                    tracked.add(key)
+                    key = key.rpartition("/")[0]
+        return _key(name) in tracked
+
+    def walk(folder, generated=False):
+        nonlocal omitted
         for p in sorted(folder.iterdir()):
             name = p.relative_to(root).as_posix()
             s = p.lstat()
-            if name == ".loom/local" or p.name.lower() in IGNORE:
+            lower = name.casefold()
+            if p.name.lower() == ".git" or lower == ".loom/local":
+                continue
+            protected = (lower.split("/", 1)[0] == ".loom"
+                         or lower in {"agents.md", "agents.override.md", "claude.md"})
+            noise = (not include_ignored and stat.S_ISREG(s.st_mode)
+                     and (p.name.lower() == ".ds_store" or lower == ".claude/settings.local.json"))
+            excluded = not protected and (generated or p.name.lower() in IGNORE or noise or name in ignored)
+            if excluded and not indexed(name):
+                if exclusions is not None:
+                    exclusions.add(name)
+                need(not link(s) or p.name.lower() in IGNORE, "Move links out of the isolated candidate")
+                omitted += 1
+                continue
+            if name == "CLAUDE.md" and stat.S_ISLNK(s.st_mode):
+                target = agent_alias(root)
+                need(target and "AGENTS.md" in entries, "Check the CLAUDE.md link to AGENTS.md")
+                entries[name] = [digest(["link", target, entries["AGENTS.md"]]), 0] if content else None
                 continue
             need(not link(s), "Move links out of the isolated candidate")
             if stat.S_ISDIR(s.st_mode):
-                walk(p)
+                if common and os.path.lexists(p / ".git") and _peer(base / name, common):
+                    need(not protected and not indexed(name), "Nested worktree overlaps a project input")
+                    need(not include_ignored, "Use a clean integration tree without nested worktrees")
+                    omitted += 1
+                    continue
+                walk(p, excluded)
             elif stat.S_ISREG(s.st_mode):
                 need(
                     not p.name.lower().startswith(".env") or p.name.endswith(".example"),
@@ -174,7 +266,9 @@ def inventory(root, content=True):
                 raise ValueError("Special file in checkout")
 
     walk(root)
-    need(len(set(n.casefold() for n in entries)) == len(entries), "Case collision")
+    need(len(set(_key(n) for n in entries)) == len(entries), "Case collision")
+    if stats is not None:
+        stats["omitted"] = omitted
     return entries
 
 
@@ -303,13 +397,16 @@ def config(root):
     cfg = read(root, CONFIG)
     need(
         type(cfg) is dict
-        and set(DEFAULT) <= set(cfg) <= set(DEFAULT) | {"preflight", "reports", "engineering", "delivery", "admission", "resources", "completion", "execution"}
+        and set(DEFAULT) <= set(cfg) <= set(DEFAULT) | {"preflight", "reports", "engineering", "delivery", "admission", "resources", "completion", "execution", "lite"}
         and type(cfg["goal"]) is str
         and cfg["floor"] in LEVELS
         and all(type(cfg[k]) is list for k in ("profiles", "checks", "models", "artifacts"))
         and all(p in CATALOG for p in cfg["profiles"]),
-        "Invalid project schema",
+        "Invalid .loom/project.json schema. Check goal, floor, profiles and adapter lists",
     )
+    if "lite" in cfg:
+        import lite
+        lite.validate(cfg)
     if "execution" in cfg:
         import execution
         execution.validate(cfg)
@@ -330,11 +427,16 @@ def policy(discovery, cfg, requested=None):
     return profiles, level, required
 
 
-def plan(root, requested=None, *, snapshot=None):
-    files = inventory(root)
+def plan(root, requested=None, *, snapshot=None, report_omitted=False):
+    stats = {}
+    files = inventory(root, stats=stats)
     if snapshot is not None:
         snapshot.update(files)
-    return _plan(root, requested, files, config(root))
+    result, cfg = _plan(root, requested, files, config(root))
+    # Generated paths can appear during checks. Keep this count out of equality checks and seals.
+    if report_omitted:
+        result.update(stats)
+    return result, cfg
 
 
 def _plan(root, requested, files, cfg):
@@ -354,14 +456,17 @@ def _plan(root, requested, files, cfg):
         keys = {"id", "argv", "graph" if model else "covers"}
         need(
             type(c) is dict
-            and set(c) == keys
+            and set(c) - {"timeout_seconds"} == keys
             and re.fullmatch("[a-z0-9_-]{1,64}", c["id"])
             and c["id"] not in ids
             and type(c["argv"]) is list
             and c["argv"]
             and all(type(a) is str and a for a in c["argv"]),
-            "Invalid adapter",
+            "Invalid adapter in .loom/project.json. Check id, argv and covers or graph",
         )
+        timeout = c.get("timeout_seconds", 300)
+        need(type(timeout) is int and 1 <= timeout <= 3600,
+             "Set adapter timeout_seconds in .loom/project.json to an integer from 1 to 3600")
         ids.add(c["id"])
     if "completion" in cfg:
         import completion
@@ -386,7 +491,8 @@ def _plan(root, requested, files, cfg):
         partitions.validate(cfg, files)
     if "resources" in cfg:
         import resources
-        resources.validate(cfg, ids | {c["id"] for c in cfg.get("preflight", {}).get("adapters", [])})
+        resources.validate(cfg, ids | {c["id"] for c in cfg.get("preflight", {}).get("adapters", [])}
+                           | set(cfg.get("lite", {}).get("checks", {})))
         need(not (set(cfg["resources"].get("gui", [])) | set(cfg["resources"].get("browser", [])))
              & set(cfg.get("preflight", {}).get("isolated", {})),
              "GUI or browser checks cannot be isolated or reused")
@@ -403,7 +509,8 @@ def _plan(root, requested, files, cfg):
     if not checks:
         gaps.append("test adapter")
     for name in cfg["artifacts"]:
-        need(name in files and not name.startswith(".loom/"), "Missing release artifact")
+        need(name in files and not name.casefold().startswith(".loom/") and safe(root, name).is_file(),
+             "Missing release artifact. Check exclusions and use a regular candidate file")
     if level == "release" and not cfg["artifacts"]:
         gaps.append("release artifacts")
     result = dict(

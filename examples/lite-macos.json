@@ -1,0 +1,15 @@
+{
+  "checks": {
+    "l10n": ["make", "localization-check", "BUILD=0"],
+    "build": ["make", "debug", "BUILD=0"],
+    "docs": ["make", "check-docs"]
+  },
+  "timeout_seconds": 900,
+  "areas": [
+    {"paths": ["README.md", "docs/user/**"], "tier": "lite", "checks": ["docs"]},
+    {"paths": ["Resources/l10n/**"], "tier": "lite", "checks": ["l10n"]},
+    {"paths": ["Sources/App/UI/**", "Sources/App/Preferences/**"], "tier": "lite", "checks": ["l10n", "build"]},
+    {"paths": ["Sources/App/Overlay/**"], "tier": "standard", "checks": ["l10n", "build"]},
+    {"paths": ["Sources/App/Capture/**", "Sources/App/Recorder/**", "Sources/App/UI/CaptureController.swift"], "tier": "full", "checks": []}
+  ]
+}

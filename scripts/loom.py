@@ -35,6 +35,7 @@ CORE = (
 ATTENTION = ("business", "timeline", "bulk", "watch", "intake", "presence", "prose", "localization", "study", "impact", "capacity", "architecture", "assurance", "model-trials")
 LOCAL = (*ATTENTION, "motion", "incremental", "outliers", "retention", "actions", "bills", "route", "system", "parallel", "coordinate", "performance")
 MODULES = {
+    "lite": "lite",
     "business": "business",
     "motion": "motion",
     "incremental": "incremental",
@@ -185,7 +186,8 @@ def execute(a):
         p, cfg = plan(root, a.level, snapshot=files)
         return preflight.command(root, p, cfg, a, files)
     files = {} if cmd in ("test", "qualify") else None
-    p, cfg = plan(root, "release" if cmd == "release" else a.level, snapshot=files)
+    p, cfg = plan(root, "release" if cmd == "release" else a.level, snapshot=files,
+                  report_omitted=cmd == "plan")
     if cmd in ("handoff", "checkpoint"):
         import flow
 
@@ -353,7 +355,8 @@ def main():
             import turns
             result = turns.wait_on(a.root.resolve(strict=True), a, lease)
         elif (
-            (a.command == "design" and not a.record)
+            (a.command == "lite" and not (a.run or a.anchor is not None or a.approve is not None))
+            or (a.command == "design" and not a.record)
             or a.command in ("setup", "models")
             or a.command in LOCAL
             or a.command
@@ -402,6 +405,8 @@ def main():
             else:
                 print(json.dumps(result, indent=2, ensure_ascii=False))
             if a.command in (*ATTENTION, "motion") and result.get("attention"):
+                return 1
+            if a.command == "lite" and result["status"] in ("failed", "missing", "escalate", "review"):
                 return 1
             if a.command == "actions" and a.sync and not result["ready"]:
                 return 1

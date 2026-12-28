@@ -78,10 +78,18 @@ def plain_content(path):
     if os.name == "nt":
         return streams()(path)
     if hasattr(os, "listxattr"):
-        return not os.listxattr(path, follow_symlinks=False)
+        names = os.listxattr(path, follow_symlinks=False)
+        return not names or (sys.platform == "darwin" and names == ["com.apple.provenance"])
     if sys.platform == "darwin":
-        import ctypes
-        return ctypes.CDLL(None).listxattr(os.fsencode(path), None, 0, 1) == 0
+        import ctypes as ct
+        # One bounded read with XATTR_NOFOLLOW. A longer list returns ERANGE.
+        marker = b"com.apple.provenance\0"
+        data = ct.create_string_buffer(len(marker))
+        listing = ct.CDLL(None).listxattr
+        listing.argtypes = (ct.c_char_p, ct.c_void_p, ct.c_size_t, ct.c_int)
+        listing.restype = ct.c_ssize_t
+        size = listing(os.fsencode(path), data, len(marker), 1)
+        return size == 0 or (size == len(marker) and data.raw == marker)
     return False
 
 

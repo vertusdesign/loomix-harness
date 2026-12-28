@@ -72,3 +72,30 @@ On [Android](https://docs.python.org/3/using/android.html), distinguish embedded
 Use a trusted Claude Code binary with its [documented installation and verification procedure](https://code.claude.com/docs/en/setup). With a trusted source checkout run `python -I -B -X utf8 tests/claude-runtime.py ABSOLUTE_PATH_TO_CLAUDE` on a disposable host. The test installs a temporary user skill and a project binding under a temporary home. A local endpoint rejects every request. It records only whether the expected markers appear. The test checks discovery without loading the whole skill, explicit expansion via `/loomix-harness` and removal. It never reads a personal API key. CI pins the official Linux binary by version and digest.
 
 This exercise tests the client and its normal skill path. It does not measure model behavior, provider availability, subagent cost or compliance in a different profile. Check the effective [memory files](https://code.claude.com/docs/en/memory), [skill settings](https://code.claude.com/docs/en/skills), permissions and active model in that session. Disabled skill discovery, custom directories and managed restrictions can change the result.
+
+## Claude Code local checks
+
+A root `CLAUDE.md` can point directly to `AGENTS.md` using a relative symbolic link when that file is primary. Binding preserves the alias. Keep other links out of the candidate. The native model filter recognizes [Claude aliases](https://code.claude.com/docs/en/model-config) including `fable` only with an approved matching host, provider and policy. Verify actual availability in the current session.
+
+For a project with [local iteration](routing.md#local-iteration), review this optional [Stop hook](https://code.claude.com/docs/en/hooks#stop). Merge into the project's settings only with approval. Replace both paths with trusted absolute locations and keep quotes around paths with spaces.
+
+~~~json
+{
+  "hooks": {
+    "Stop": [{
+      "hooks": [{
+        "type": "command",
+        "command": "python3 -I -B -X utf8 \"/trusted/loomix/scripts/lite_stop.py\" \"/reviewed/project\""
+      }]
+    }]
+  }
+}
+~~~
+
+The helper inspects the named project root for Stop events from that directory or its descendants. It reads the gate only. It requests one continuation for missing checks or a pending review, ignores an already active continuation, and leaves FULL or unavailable checks as a diagnostic. It cannot enforce delivery or tell whether every edit belongs to this session. Remove the entry if the project no longer uses local checks.
+
+For STANDARD, assign an independent reviewer in the host with read-only access first. A project reviewer definition can use this instruction in a trusted session.
+
+> Inspect the exact pending run, requirements, diff and mapped commands. Identify an independent failure case. Exercise it in an isolated copy, report any gap and withhold approval on uncertainty. Record the finding only for the unchanged successful run under your own authorized session.
+
+Keep read-only previews separate from adapter execution and approvals. Never grant a wildcard shell permission. For a slow cold build keep the original process under observation and inspect its exit status before retrying.

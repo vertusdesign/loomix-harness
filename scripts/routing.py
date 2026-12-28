@@ -97,7 +97,7 @@ METHODS = {
 }
 INTENTS = sorted(set(METHODS) | TEXT | {"consult", "resume"})
 SCOPES = {"mechanical": "MICRO", "local": "FAST", "unknown": "FULL"}
-ALL = {m for group in METHODS.values() for m in group} | {"workflow", "writing", "wff", "macos"}
+ALL = {m for group in METHODS.values() for m in group} | {"workflow", "writing", "wff", "macos", "lite"}
 
 
 def register(sub):
@@ -188,7 +188,7 @@ def _guides(use, intents, active, sensitive, supplied):
     return out
 
 
-def _select(a, d, cfg, active, bound):
+def _select(a, d, cfg, active, bound, local=None):
     intents = set(a.intent)
     need("resume" not in intents or active, "No active task")
     requested = "release" if "release" in intents else a.level
@@ -329,7 +329,17 @@ def _select(a, d, cfg, active, bound):
             add("workflow", mode)
     elif not shared or active.get("state") == "STALE":
         add("workflow", "restore-gates")
+    if local and local["tier"] in ("lite", "standard", "clean"):
+        mode, why = ("PREVIEW" if local["tier"] == "clean" else local["tier"].upper()), "local-diff"
+        for key in ("engineering", "acceptance", "workflow", "plan", "architecture", "macos", "wff"):
+            reasons.pop(key, None)
+        add("lite", why)
     result = dict(mode=mode, level=level, profiles=profiles, use=list(reasons), tools=tools)
+    if local:
+        result["local"] = local
+        if local["tier"] == "full":
+            result["mode"] = mode = "FULL"
+            why = "local-escalation"
     if assessment:
         result["escalation"] = assessment
     if hints:
@@ -406,6 +416,25 @@ def command(root, a):
     route_view = []
 
     def project(now):
+        if (not now and set(a.intent) & BUILD and set(a.intent) <= {"change", "ui", "feature", "localization", "translate"}
+                and not a.risk and not a.level):
+            cfg = ws.config(root)
+            if "lite" in cfg:
+                import lite
+                exclusions = set()
+                files = ws.inventory(root, exclusions=exclusions)
+                current = ws.view(ws.project_names(files))
+                lock = ws.read(root, ws.LOCK)
+                need(lite.compatible(lock, current) and ws.has_notice(ws.safe(root, ws.binding(root)).read_bytes()),
+                     "Check binding, discovery and engine before routing")
+                local = lite.preview(root, cfg, files=files, exclusions=exclusions)
+                result = _select(a, current["discovery"], cfg, now, True, local)
+                if getattr(a, "with_plan", False):
+                    if lock == current:
+                        result["plan"] = brief_plan(ws._plan(root, None, files, cfg)[0])
+                    else:
+                        result["full_plan_pending"] = "Review new paths with adapt before managed admission"
+                return result
         if (getattr(a, "with_plan", False)
                 and now.get("state") not in ("STALE", "BLOCKED") and not now.get("paused")):
             lock = ws.read(root, ws.LOCK)
