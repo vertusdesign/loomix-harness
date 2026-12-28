@@ -9,6 +9,8 @@ of any portable guide.
 
 ## Audit before extending
 
+For affected states compare [rendered colors](render-audit.md) with the semantic contract. Use [ui-stress](ui-stress.md) for layouts that depend on content or response time.
+
 Inventory the running interfaces, native components, design files,
 tokens, docs and tests. Group comparable tasks such as create, select,
 filter, confirm, cancel and resume. Sample each platform and locale.

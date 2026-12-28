@@ -1,5 +1,14 @@
 # Changelog
 
+## 5.0.0-rc.4 · Five focused checks for real work
+
+- Compare measured component colors against expected tokens across states and themes. Try the offline UI lab. Check the worst supplied contrast and keep uncertain backgrounds open for inspection.
+- Exercise extreme content, delayed loading and 24 gesture interruption cases across normal and reduced motion. Check hit targets, focus, final state and frame times.
+- Check localized scripts, captions, pronunciation notes and rights references. Measure local WAV takes and identify changed cues, neighbors and collisions.
+- Compare normalized ad exports with an independent order ledger. Report duplicate credit and withhold combined return on incomplete evidence.
+- Trace outreach claims to excerpts, stop follow-ups after replies or opt-outs and flag changes to the draft, recipient and attachment bytes.
+- Each guide loads by intent. All five checks use local data and the standard library. No extra services, dependencies or delivery rights. See [examples](README.md#what-changes-in-rc4) and [credits](SOURCES.md#five-local-checks-in-50-rc4).
+
 ## 5.0.0-rc.3 · Keep useful local results through a commit
 
 - Apply the reviewed map to debugging and repeated edits. An untouched Playwright configuration elsewhere no longer forces full local checks. A changed browser signal, protected operation or explicit risk still escalates.

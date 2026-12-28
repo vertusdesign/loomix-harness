@@ -49,6 +49,11 @@ FOCUSED = {
 }
 METHODS = {
     **{intent: (method,) for intent, (method, _) in FOCUSED.items()},
+    "render-audit": ("render-audit",),
+    "ui-stress": ("ui-stress",),
+    "voice": ("voice",),
+    "paid-ads": ("ads",),
+    "outreach": ("outreach",),
     "browser": ("browser",),
     "bulk": ("bulk",),
     "watch": ("watch",),
@@ -215,7 +220,7 @@ def _select(a, d, cfg, active, bound, local=None):
             why = "risk" if structural else "level" if elevated else "review-hints"
         elif mode == "MICRO" and ("debug" in intents or len(intents & BUILD) > 1):
             mode, why = "FAST", "non-mechanical"
-    elif intents & (TEXT | {"social-post"}):
+    elif intents & (TEXT | {"social-post", "outreach"}):
         mode, why = "EDITORIAL", "text"
     if active:
         # A session switch is never a new decision about the size of the task.
@@ -248,6 +253,7 @@ def _select(a, d, cfg, active, bound, local=None):
                 add("intake", "supplied-package")
             if intents & {"seo-audit", "ai-seo"}:
                 add("presence", "public-snapshot")
+            tools.extend(k for k in ("render-audit", "ui-stress", "voice", "ads", "outreach") if k in reasons)
             tools.extend(k for k in ("bulk", "watch", "intake", "presence") if k in reasons)
             for request, tool in (("content-intelligence", "outliers"),
                                   ("audience-retention", "retention"),
@@ -271,11 +277,11 @@ def _select(a, d, cfg, active, bound, local=None):
                 tools.append("impact")
             if "writing" in reasons:
                 tools.append("prose")
-        if "business" in reasons or intents & (BUILD | {"research", "architecture", "refactor", "security", "audit",
+        if {"business", "ads"} & reasons.keys() or intents & (BUILD | {"research", "architecture", "refactor", "security", "audit",
                                 "optimize", "infrastructure", "data-architecture", "capacity",
                                 "release", "resume", "models", "switch"}) or active or risks:
             from escalation import assess
-            assessment = assess(skill="research" if "business" in reasons else None,
+            assessment = assess(skill="research" if {"business", "ads"} & reasons.keys() else None,
                                 level=level, profiles=profiles, risks=risks, intents=intents,
                                 prior=active.get("escalation"), engineering=cfg.get("engineering", {}))
             if assessment["risk"] in ("specialist", "critical") and (active or building):

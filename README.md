@@ -1,4 +1,4 @@
-# Loomix Harness 5.0 RC3
+# Loomix Harness 5.0 RC4
 
 **Keep everyday work simple. Bring in a second opinion when the decision warrants it.**
 
@@ -8,11 +8,25 @@ Loomix Harness, formerly Loom Lite, gives coding agents a repeatable way to unde
 
 **First visit?** Open [GUIDE.html](GUIDE.html) from the download in any modern browser. It works offline. Then tell your agent “Connect Loomix to this project, keep our current checks and show me what is missing.” Choose defaults to keep working or guided setup to decide how much the agent may do.
 
-## What changes in RC3
+## What changes in RC4
+
+Ask about a specific failure. Loomix selects the relevant guide and can check a local example with the supplied data. You can try each command from the extracted kit with `python -I -B -X utf8 scripts/loomix.py` followed by the arguments below.
+
+| Question | Try it |
+|---|---|
+| Did the dark theme change the label on the busy button? | [Compare four states](references/render-audit.md) with `render-audit --input examples/render-audit.json --system examples/system.json`. Explore the [offline UI lab](examples/ui-lab.html) in your browser. |
+| Can a late response move the button under my finger? | [Check layout and interaction](references/ui-stress.md) with `ui-stress --input examples/ui-stress.json`. For a moving control add the gesture profile. |
+| Will a translated line fit its scene? | [Check a script](references/voice.md) with `voice --input examples/voice.json`. Add approved local WAV files to measure real timing. |
+| Did two ad platforms take credit for one sale? | [Reconcile claims](references/ads.md) with `ads --input examples/ads.csv`. The example exits 1 to flag a shared order. |
+| Is the draft still the one I reviewed? | [Check a fictional draft](references/outreach.md) with `outreach --input examples/outreach.json`. Try editing the subject. |
+
+The five checks run offline. They use no external accounts and grant no permission to send, synthesize, spend or publish. See [routing](references/routing.md#focused-checks) and [sources](SOURCES.md#five-local-checks-in-50-rc4).
+
+## Local iteration from RC3
 
 Fix a label, run the translation check and commit. If the checked files are identical, that commit preserves the local result. Edit again and Loomix checks the new version. A small bug fix can use the same [reviewed path map](references/routing.md#local-iteration). A change to capture permissions, signing or an unknown dependency still takes the full route.
 
-Start with the [macOS](references/macos.md) or [Wear OS](references/wff.md) examples offered by setup. A fresh worktree can confirm an identical starting point with a sibling checkout. It gets its own checks and reviews. See [local iteration](references/lite.md) for the limits and the optional [Claude Code reminder](references/agents.md#claude-code-local-checks). Package version `5.0.0-rc.3`.
+Start with the [macOS](references/macos.md) or [Wear OS](references/wff.md) examples offered by setup. A fresh worktree can confirm an identical starting point with a sibling checkout. It gets its own checks and reviews. See [local iteration](references/lite.md) for the limits and the optional [Claude Code reminder](references/agents.md#claude-code-local-checks). Package version `5.0.0-rc.4`.
 
 ## Business decisions in 5.0
 

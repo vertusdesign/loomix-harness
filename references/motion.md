@@ -4,6 +4,8 @@ Choose only the requested output. Use the product's typography, colors, motion t
 
 ## Direct movement
 
+For gestures, use [ui-stress](ui-stress.md) to test interruption, recapture and keyboard cancellation at several points in normal and reduced motion.
+
 Start with the viewer, setting, decision and evidence the piece must show. Name the delivery surface, aspect ratio, duration, frame rate, language, audio policy and reduced alternative. For a product demo show the result early, demonstrate the gesture, reveal its consequence and leave a readable hold. Derive alternate cuts from this sequence. Hand off a beat sheet with time in/out, focal point, layer, trigger, move, voice, caption and exit state. Use [storyboard](video.md) when the story needs development.
 
 - Give each beat one lead. Stage depth, whitespace, contrast and eye line before animating. Keep the viewer's anchor across match cuts. Cut on action or a meaningful change of thought. Use stillness for comparison and comprehension.
@@ -32,6 +34,8 @@ Use CSS or the Web Animations API for interruptible UI transitions, SVG for cris
 For spatial work choose projected geometry for a simple solid, WebGL or Three.js for meshes, lighting, camera, occlusion and interaction. Establish units, field of view, camera path, origin, depth order, normals, contact shadows and asset budget. Use real geometry when silhouettes change. Check near/far clipping, back faces, context loss, memory cleanup and a static alternative when accelerated rendering fails. Keep assets local and licensed. Sample the same instant from different seek orders to expose simulation drift. Pin seeds or replay fixed simulation steps. Check both the moving sequence and the rest state.
 
 ## Synchronize narration
+
+For multilingual lines or revised takes, use [voice](voice.md) to check localized cues, rights references and measured WAV duration. Listen again at affected cuts.
 
 Prioritize approved recordings. Otherwise choose an authorized local or host speech synthesizer for the requested language, delivery and budget. Confirm pronunciation of product terms, names, numbers and abbreviations with the [glossary](localization.md). Audition a short line before generating all clips. Avoid voice imitation without consent. Do not send scripts, recordings or sample voices to a provider without authority.
 

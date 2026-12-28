@@ -4,6 +4,18 @@
 
 We thank Denys for sharing these materials and making it possible to adapt the methods. Loomix Harness is an independent implementation. The original authors have no responsibility for its implementation or acceptance.
 
+## Five local checks in 5.0 RC4
+
+These projects inspired specific review methods. Loomix implements its own checks, fixtures and instructions. The distribution includes no third-party skill text, source code, commercial files, hosted connectors or installation hooks from these collections.
+
+| Reference | Idea adapted for Loomix | Boundary |
+|---|---|---|
+| [XIAS by Thientan Soparat](https://github.com/plugin87/ux-ui-agent-skills) | [Compare actual UI states with tokens](references/render-audit.md) and trace contrast failures to consumers. | Use an approved local contract. Keep taste separate from accessibility. |
+| [AI for UI by Emil Kowalski](https://aiforui.dev/skills) | [Stress layouts and gestures](references/ui-stress.md) at the point of interruption. | Test disposable fixtures. Keep demonstration controls out of the product. |
+| [ElevenLabs skills](https://github.com/elevenlabs/skills) | [Plan localized dubbing](references/voice.md) and verify scene and caption timing against recordings. | Local inputs only. No account setup, cloning, synthesis or upload. |
+| [Paid Ads by AgriciDaniel](https://github.com/AgriciDaniel/claude-ads) | [Review ad data](references/ads.md) by platform, state coverage and reconcile attribution. | Normalized exports only. No campaign or budget changes. |
+| [Sellbird by ethanplusai](https://github.com/ethanplusai/sellbird) | [Separate draft review from delivery](references/outreach.md) and recheck the material after edits. | No mailbox, prospect collection, automation or sending. |
+
 ## Design Harness
 
 We reviewed the [workshop materials](https://drive.google.com/drive/folders/1ViX82xJyFKeyyjLb0qsuq5MAvS_6hArw), [full template](https://drive.google.com/drive/folders/1XJD0ArWKt53XjCZytcnuSCUO01T7WH99), [workflow rules](https://drive.google.com/file/d/1eJIxtZ2Q_G0lU0itHgT6ux06u3gE7Pl4/view) and [state map](https://drive.google.com/file/d/1lsq2hKkw4nufRv1VjnUIthd74VEY2TSy/view). The adaptation follows the eight steps of the full method. It excludes the earlier, shorter template-building program.

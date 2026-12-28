@@ -1,0 +1,11 @@
+type,source,platform,basis,as_of,start,end,zone,currency,event,model,click_days,view_days,complete,disjoint_spend,spend,independent,count,order,revenue
+report,search,google,synthetic,2026-06-15,2026-05-01,2026-05-31,UTC,USD,purchase,last-click,7,0,true,true,6000,,2,,20000
+report,social,meta,synthetic,2026-06-15,2026-05-01,2026-05-31,UTC,USD,purchase,last-click,7,0,true,true,4000,,2,,16000
+ledger,store,,synthetic,2026-06-15,2026-05-01,2026-05-31,UTC,USD,purchase,,,,true,,,true,3,,24000
+order,search,,,,,,,,,,,,,,,,,a,8000
+order,search,,,,,,,,,,,,,,,,,b,12000
+order,social,,,,,,,,,,,,,,,,,b,12000
+order,social,,,,,,,,,,,,,,,,,c,4000
+order,store,,,,,,,,,,,,,,,,,a,8000
+order,store,,,,,,,,,,,,,,,,,b,12000
+order,store,,,,,,,,,,,,,,,,,c,4000

@@ -1,0 +1,117 @@
+{
+  "revision": "demo-1",
+  "renderer": "browser",
+  "layout": "harbor-1",
+  "colors": {
+    "light": {
+      "accent": "#3848C7",
+      "hover": "#2431A2",
+      "on-accent": "#FFFFFF"
+    },
+    "dark": {
+      "accent": "#ABB9FF",
+      "hover": "#CED5FF",
+      "on-accent": "#171E44"
+    }
+  },
+  "cases": [
+    {
+      "id": "light-ready",
+      "component": "save-draft",
+      "state": "ready",
+      "theme": "light",
+      "width": 360,
+      "role": "text",
+      "foreground": "on-accent",
+      "background": "accent"
+    },
+    {
+      "id": "light-busy",
+      "component": "save-draft",
+      "state": "busy",
+      "theme": "light",
+      "width": 360,
+      "role": "text",
+      "foreground": "on-accent",
+      "background": "hover"
+    },
+    {
+      "id": "dark-ready",
+      "component": "save-draft",
+      "state": "ready",
+      "theme": "dark",
+      "width": 360,
+      "role": "text",
+      "foreground": "on-accent",
+      "background": "accent"
+    },
+    {
+      "id": "dark-busy",
+      "component": "save-draft",
+      "state": "busy",
+      "theme": "dark",
+      "width": 360,
+      "role": "text",
+      "foreground": "on-accent",
+      "background": "hover"
+    }
+  ],
+  "observations": {
+    "light-ready": {
+      "component": "save-draft",
+      "state": "ready",
+      "theme": "light",
+      "width": 360,
+      "method": "computed",
+      "foreground": "#FFFFFF",
+      "backgrounds": [
+        "#3848C7"
+      ],
+      "font_px": 16,
+      "weight": 600,
+      "visible": true
+    },
+    "light-busy": {
+      "component": "save-draft",
+      "state": "busy",
+      "theme": "light",
+      "width": 360,
+      "method": "computed",
+      "foreground": "#FFFFFF",
+      "backgrounds": [
+        "#2431A2"
+      ],
+      "font_px": 16,
+      "weight": 600,
+      "visible": true
+    },
+    "dark-ready": {
+      "component": "save-draft",
+      "state": "ready",
+      "theme": "dark",
+      "width": 360,
+      "method": "computed",
+      "foreground": "#171E44",
+      "backgrounds": [
+        "#ABB9FF"
+      ],
+      "font_px": 16,
+      "weight": 600,
+      "visible": true
+    },
+    "dark-busy": {
+      "component": "save-draft",
+      "state": "busy",
+      "theme": "dark",
+      "width": 360,
+      "method": "computed",
+      "foreground": "#171E44",
+      "backgrounds": [
+        "#CED5FF"
+      ],
+      "font_px": 16,
+      "weight": 600,
+      "visible": true
+    }
+  }
+}

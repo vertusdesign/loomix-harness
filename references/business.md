@@ -28,6 +28,8 @@ Build a dated matrix by segment. Include job fit, required capabilities, verifie
 
 ## Evaluate acquisition
 
+For campaign exports use [paid-ads](ads.md) to reconcile orders with independent sales records before combining returns across platforms.
+
 Reconcile spend, leads, qualified opportunities, new paying customers, net sales, repeat purchase and contribution by cohort and channel. Identify the first broken transition with eligible denominators. Check attribution windows, channel overlap, late refunds, organic substitution, sales lag and currency. Compare equal-age cohorts. Attribute credit under an explicit model, then estimate incremental effect separately with a credible control. Compare each marginal budget tranche against holding spend, including saturation and displacement.
 
 Use fully loaded acquisition cost per new payer (CAC). A conversion may be a lead, so specify the action for CPA. Report realized discounted cohort contribution per original payer separately from projected lifetime value (LTV). Test retention decay, censoring, service cost and discount rate. Use no constant churn shortcut for unstable, zero or unobserved churn. Compare discounted payback with available cash. Explain changes in gross versus net retention and isolate expansion. ROAS tracks attributed sales per ad dollar. For ROMI use incremental contribution before marketing less marketing cost, divided by that cost. Never add attributed sales from overlapping platforms. Without incremental evidence, show a break-even requirement and design a holdout.

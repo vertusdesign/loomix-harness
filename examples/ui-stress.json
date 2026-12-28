@@ -1,0 +1,81 @@
+{
+  "revision": "demo-1",
+  "renderer": "browser",
+  "component": "filter",
+  "width": 320,
+  "profiles": [
+    "content",
+    "loading"
+  ],
+  "frame_budget_ms": 16.7,
+  "tolerance_px": 1,
+  "outcomes": {
+    "content": {
+      "state": "ready",
+      "focus": "apply"
+    },
+    "late-data": {
+      "state": "ready",
+      "focus": "apply"
+    }
+  },
+  "observations": {
+    "longest-label": {
+      "width": 320,
+      "state": "ready",
+      "focus": "apply",
+      "visible": true,
+      "hit": true,
+      "overflow_px": 0
+    },
+    "unbroken": {
+      "width": 320,
+      "state": "ready",
+      "focus": "apply",
+      "visible": true,
+      "hit": true,
+      "overflow_px": 0
+    },
+    "empty": {
+      "width": 320,
+      "state": "ready",
+      "focus": "apply",
+      "visible": true,
+      "hit": true,
+      "overflow_px": 0
+    },
+    "large-number": {
+      "width": 320,
+      "state": "ready",
+      "focus": "apply",
+      "visible": true,
+      "hit": true,
+      "overflow_px": 0
+    },
+    "late-data": {
+      "width": 320,
+      "state": "ready",
+      "focus": "apply",
+      "visible": true,
+      "hit": true,
+      "overflow_px": 0,
+      "pointer": [
+        270,
+        50
+      ],
+      "before_rect": [
+        230,
+        20,
+        80,
+        50
+      ],
+      "after_rect": [
+        210,
+        20,
+        100,
+        50
+      ],
+      "same_target": true
+    }
+  }
+}

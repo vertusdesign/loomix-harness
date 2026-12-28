@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-OzkwkruCZ8fgyNOucWzgtMZDxTJCdl82LK4z7Z9Jk9I='; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Loomix Harness 5.0 RC3 · User guide</title>
+  <title>Loomix Harness 5.0 RC4 · User guide</title>
   <style>
 :root {
   color-scheme: light;
@@ -236,7 +236,7 @@ footer { border-top: 1px solid var(--ink); color: var(--muted); }
     <svg aria-hidden="true" focusable="false" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4.5">
       <path d="M7 4v18a11 11 0 0 0 11 11h18M16 4v15a5 5 0 0 0 5 5h15M25 4v9a2 2 0 0 0 2 2h9"/>
     </svg>
-    User guide <span class="version">5.0 RC3</span>
+    User guide <span class="version">5.0 RC4</span>
   </div>
   <nav class="shortcuts" aria-label="Shortcuts">
     <a href="#examples">Examples</a>
@@ -376,6 +376,28 @@ footer { border-top: 1px solid var(--ink); color: var(--muted); }
           <pre><code>loomix route marketing-analytics financial-analysis kpi-design --read
 loomix business --input examples/business.json
 loomix business --input examples/market-entry.json</code></pre>
+        </details>
+        <details>
+          <summary>UI · Can I still tap Save while data arrives?</summary>
+          <p>Ask “Show me what happens with the longest translation, a slow reply and a narrow screen.” Check that the same action stays under the pointer. For a moving panel, try reversing it or pressing Escape with reduced motion on.</p>
+          <p>Open <code>examples/ui-lab.html</code> from the extracted kit. Switch to the dark theme and introduce a color fault. Ask for the affected state and the measured contrast. A gradient needs a closer look.</p>
+          <pre><code>loomix render-audit --input examples/render-audit.json
+loomix ui-stress --input examples/ui-stress.json</code></pre>
+        </details>
+        <details>
+          <summary>Voice · Does the translation fit the shot?</summary>
+          <p>Start with the two-language script. For timing, supply approved local WAV takes. If a line runs into the next scene, choose a shorter translation or extend the shot. Listen at both cuts. Loomix leaves the recordings intact.</p>
+          <pre><code>loomix voice --input examples/voice.json</code></pre>
+        </details>
+        <details>
+          <summary>Marketing · Are we counting the same purchase twice?</summary>
+          <p>Two platforms claim $360 in sales on $100 of spend. A $120 order appears twice. The store confirms $240, so the return is 2.4×. The example flags the overlap even after resolving the total. Without independent records the total stays open.</p>
+          <pre><code>loomix ads --input examples/ads.csv</code></pre>
+        </details>
+        <details>
+          <summary>Outreach · What changed after review?</summary>
+          <p>Try changing the subject in a copy of the fictional draft. Ask which claims have sources and whether a reply or opt-out stops follow-up. Changed attachments also need review. No mail is sent.</p>
+          <pre><code>loomix outreach --input examples/outreach.json</code></pre>
         </details>
         <details>
           <summary>Motion Design &amp; Interactive Media · Can visitors try the product?</summary>
@@ -572,7 +594,7 @@ loomix models choose --role technical --skill architecture</code></pre>
   </div>
 </main>
 <footer class="frame">
-  <span>Loomix Harness 5.0 RC3 &nbsp;·&nbsp; Offline user guide</span>
+  <span>Loomix Harness 5.0 RC4 &nbsp;·&nbsp; Offline user guide</span>
   <a href="#top">Back to the top <span aria-hidden="true">&nbsp;↑</span></a>
 </footer>
 </body>

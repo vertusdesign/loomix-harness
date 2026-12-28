@@ -26,6 +26,8 @@ Compare each meaning unit with the original. Check who does what to whom, negati
 
 ## Optional local review
 
+For a contact draft use [outreach](outreach.md) to verify claims, check exclusions and detect changes to the reviewed text and attachments.
+
 Use the installed CLI with paths relative to the chosen root. No project initialization is needed. Use stable, ordinary UTF-8 files up to 256 KiB each.
 
 ~~~sh

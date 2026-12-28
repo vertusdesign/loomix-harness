@@ -1,0 +1,32 @@
+{
+  "suppressed": [],
+  "replied": [],
+  "opted_out": [],
+  "sources": {
+    "workshop": {
+      "reference": "Synthetic workshop notes, question 7",
+      "recipient": "reader@example.invalid",
+      "excerpt": "You asked about catalog imports at the evening workshop."
+    },
+    "guide": {
+      "reference": "Synthetic catalog guide, edition 2",
+      "recipient": null,
+      "excerpt": "The checklist includes a column mapping example."
+    }
+  },
+  "drafts": [
+    {
+      "recipient": "reader@example.invalid",
+      "subject": "A checklist for catalog imports",
+      "body": "You asked about catalog imports at the evening workshop.\nThe checklist includes a column mapping example.\n\nWould you like a printable copy?",
+      "evidence": [
+        {"kind": "copy"},
+        {"kind": "personal", "source": "workshop"},
+        {"kind": "fact", "source": "guide"},
+        {"kind": "copy"}
+      ],
+      "attachments": [],
+      "reviewed_sha256": "35a92e1d97a4e3b7736a4ef463327fd30850098f15dd4263f4a71aa61da31d99"
+    }
+  ]
+}

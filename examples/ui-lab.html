@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'">
+<title>State inspector · Loomix</title>
+<style>
+*{box-sizing:border-box} body{font:16px/1.55 system-ui,sans-serif;background:#f6f5ef;color:#202526;margin:auto;padding:clamp(18px,5vw,72px);max-width:1050px}
+header{display:flex;justify-content:space-between;font-weight:650;border-bottom:1px solid #aeb2ad;padding-bottom:14px}
+h1{font-size:clamp(38px,7vw,72px);line-height:1.1;letter-spacing:-.055em;margin:42px 0 12px}
+p{max-width:62ch}section{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:start;margin-top:26px}
+fieldset{border:0;padding:0;margin:0;display:flex;gap:.9em;flex-wrap:wrap}
+button,select{font:inherit;padding:9px 13px;border:1px solid #aeb2ad;background:#fff;border-radius:7px;color:inherit;cursor:pointer}
+label{display:grid;gap:4px;font-size:14px}
+#surface{min-height:170px;display:grid;place-content:center;border:1px solid #aeb2ad;background:#fff;margin:24px 0;border-radius:14px}
+#surface.dark{background:#111425}
+#sample{font:600 16px system-ui,sans-serif;padding:12px 28px;border:0}
+#report{font-size:15px;background:#e2ead9;padding:16px;border-radius:8px}
+#report.warn{background:#ffe2bb}
+pre{background:#172323;color:#dcf6d6;padding:18px;max-height:410px;overflow:auto;border-radius:12px;font:13px/1.5 ui-monospace,monospace;margin-top:0}
+article{min-width:0}small{color:#505955}button:focus-visible,select:focus-visible{outline:3px solid #dc6942;outline-offset:4px}
+@media(max-width:700px){section{grid-template-columns:1fr}}
+</style>
+<header><span>Loomix</span><span>UI lab / 01</span></header>
+<h1>Inspect a button state</h1>
+<p>Change the theme or introduce a fault. Capture the visible button at this viewport. The expected colors stay fixed.</p>
+<section>
+<article>
+<fieldset>
+<label>Theme<select id="theme"><option>light</option><option>dark</option></select></label>
+<label>State<select id="state"><option>ready</option><option>busy</option></select></label>
+<label>Fault<select id="fault"><option>none</option><option>low contrast</option><option>gradient</option></select></label>
+</fieldset>
+<div id="surface"><button type="button" id="sample" data-component="save-draft">Save draft</button></div>
+<button type="button" id="read">Capture again</button>
+<p id="report" aria-live="polite"></p>
+</article>
+<article>
+<pre id="packet" tabindex="0"></pre>
+<small>Save this JSON as <code>sample.json</code>. From that folder run <code>loomix render-audit --input sample.json</code>. This example reads one local button and never sends or saves data.</small>
+</article>
+</section>
+<script src="../scripts/ui_probe.js"></script>
+<script>
+const get = id => document.getElementById(id)
+const colors = {light:{accent:'#3848C7',hover:'#2431A2','on-accent':'#FFFFFF'},
+                dark:{accent:'#ABB9FF',hover:'#CED5FF','on-accent':'#171E44'}}
+const el = get('sample')
+function capture(){
+  const theme=get('theme').value, state=get('state').value, fault=get('fault').value
+  const bg=state==='ready'?'accent':'hover', palette=colors[theme]
+  get('surface').className=theme
+  el.dataset.theme=theme
+  el.dataset.state=state
+  el.textContent=state==='ready'?'Save draft':'Saving…'
+  el.style.color=palette['on-accent']
+  el.style.background=fault==='gradient'?'linear-gradient(90deg,#3848c7,#fff)':fault==='low contrast'?(theme==='light'?'#aaa':'#333'):palette[bg]
+  const sample=loomixObserve(el)
+  const contract={id:'sample',component:'save-draft',state,theme,width:innerWidth,role:'text',foreground:'on-accent',background:bg}
+  get('packet').textContent=JSON.stringify({revision:'demo-1',renderer:'browser',layout:'harbor-1',colors,cases:[contract],observations:{sample}},null,2)
+  get('report').className=sample.visible && fault==='none'?'':'warn'
+  get('report').textContent=!sample.visible?'Bring the button fully into view and capture again.':sample.method==='unknown'?'Inspect the background manually. A single computed color would be misleading.':fault==='none'?'Flat colors captured. Run the audit to check the ratio.':'A low-contrast color replaced the token. The audit should flag both problems.'
+}
+document.addEventListener('change',capture)
+get('read').addEventListener('click',capture)
+addEventListener('resize',capture)
+capture()
+</script>
+</html>
