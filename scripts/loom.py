@@ -33,8 +33,9 @@ CORE = (
     "verify release report checkpoint handoff design preflight timings"
 ).split() + ACTIONS
 ATTENTION = ("timeline", "bulk", "watch", "intake", "presence", "prose", "localization", "study", "impact", "capacity", "architecture", "assurance", "model-trials")
-LOCAL = (*ATTENTION, "incremental", "outliers", "retention", "actions", "bills", "route", "system", "parallel", "coordinate", "performance")
+LOCAL = (*ATTENTION, "motion", "incremental", "outliers", "retention", "actions", "bills", "route", "system", "parallel", "coordinate", "performance")
 MODULES = {
+    "motion": "motion",
     "incremental": "incremental",
     "retention": "retention",
     "outliers": "outliers",
@@ -137,7 +138,8 @@ def execute(a):
     need(root.is_dir(), "Select project root")
     cmd = a.command
     if cmd in MODULES:
-        if cmd == "system" and (a.output or a.site) and not a.check and (root / ".loom").exists():
+        if ((cmd == "system" and (a.output or a.site) and not a.check) or
+                (cmd == "motion" and a.output)) and (root / ".loom").exists():
             import relay
             with lease(root), relay.guard(root, a):
                 plan(root)
@@ -398,7 +400,7 @@ def main():
                 print(json.dumps(result, separators=(",", ":"), ensure_ascii=False))
             else:
                 print(json.dumps(result, indent=2, ensure_ascii=False))
-            if a.command in ATTENTION and result["attention"]:
+            if a.command in (*ATTENTION, "motion") and result.get("attention"):
                 return 1
             if a.command == "actions" and a.sync and not result["ready"]:
                 return 1

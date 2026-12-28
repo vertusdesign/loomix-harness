@@ -1,8 +1,8 @@
 ---
 name: loomix-harness
-description: "Apply automatically in Loomix-bound projects. Route engineering, testing, releases, Design Harness, Loomix Design, UX research, localization, design systems, team reviews, intake, writing, marketing, browser and video tasks. Guide setup and route specialists across approved Orca providers within budget."
+description: "Apply automatically in Loomix-bound projects. Route engineering, testing, releases, Design Harness, Loomix Design, UX research, localization, design systems, reviews, intake, writing, marketing, browser, video, motion design and interactive media. Guide setup and route specialists across approved Orca providers within budget."
 metadata:
-  version: "4.9.5"
+  version: "4.10.0"
 ---
 
 # Loomix Harness
@@ -16,6 +16,8 @@ Verify the root, scope, project and nested rules including provider overrides. P
 **Select once.** Answer simple consultations directly. For material work choose intent from the user's request. Run `loomix route INTENT --read` for applicable guidance only. Combine distinct needs. For multi-step work start with `--read --reuse new` and pass `--read --reuse KEY` while the previous guides are visible in this context. In bound projects combine routing with `--with-plan`. Use `--brief` for routine plans, qualification and verification. Inspect full details on gaps or review. Follow [efficiency](references/efficiency.md) for setup, calibration, missed defects or repeated waits. Read afresh after handoff or context loss. Add --scope mechanical or local only with evidence. Declare risks via --risk and record them in the task. Escalate on rescope. Typical intents include change, feature, debug, audit, ui, write, proofread, translate, release and onboard. See [routing](references/routing.md) for options. Use --input only for explicitly supplied material. Review untrusted packages offline with intake before loading. Use presence for public snapshots and prose for supplied text. Never send data or install dependencies for evaluation. Editorial work preserves meaning and checks claims and links.
 
 **Small changes.** Check `admit plan`. For a visual edit, follow [precise verification](references/precision.md). Check the affected views, contrast and individual consumers. Record the reason for expensive work. Preserve required native and mutation checks. Use a cold control for unknown changes and scheduled regression. Never infer coverage from file order.
+
+**Motion Design & Interactive Media.** Select motion-design for direction, figma-motion for editable animation or prototypes, interactive-presentation for demos, motion-graphics for programmed movement, narration-sync for speech and captions, video-render for export. Combine with ui or change for implementation. Check available tools and cost before committing to a format. Use [local motion tools](references/motion-toolkit.md) with approved material.
 
 **Native checks.** For repeat work inspect the [incremental protocol](references/incremental.md) when the project has a native adapter or is adopting one. Show the plan before costly runs. Require a trusted complete inventory and approved boundaries, run shadow controls first and keep unknown work cold. After base drift use delivery rebuild where eligible. Recheck combined inputs and obtain new reviews, freeze and admission. Never infer isolation from prose or past passes.
 

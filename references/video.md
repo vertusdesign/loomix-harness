@@ -24,6 +24,8 @@ For a curve tied to this edit use [audience-retention](audience.md#read-retentio
 
 ## Develop a short scene
 
+For production add the matching [motion method](motion.md). Carry over the approved beats, accessibility needs and visual references into one timed project.
+
 Choose a recognizable situation, one visible goal, an obstacle and a concrete final change. Open on action. Let the viewer see a reaction before adding explanation. Use dialogue only if it changes the scene. For an explainer, show the actual problem, a legible demonstration and the verified result. Omit engagement bait and invented outcomes.
 
 Pitch distinct ideas in one sentence each when exploring. Develop the chosen one into a feasible shot list. Give each beat a duration, framing, action, words or sound, required asset and continuity note. Check screen direction, eye lines, light, hand positions and the state of recurring props. Sum the durations against the brief and remove redundant beats.

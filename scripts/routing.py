@@ -12,6 +12,12 @@ TEXT = {"write", "proofread", "translate"}
 BUILD = {"bulk", "change", "debug", "feature", "ui"}
 # Related methods share a file, but only explicit intents select its sections.
 FOCUSED = {
+    "motion-design": ("motion", "Direct movement"),
+    "figma-motion": ("motion", "Animate in Figma"),
+    "interactive-presentation": ("motion", "Build an interactive presentation"),
+    "motion-graphics": ("motion", "Animate graphics in code"),
+    "narration-sync": ("motion", "Synchronize narration"),
+    "video-render": ("motion", "Render and inspect delivery"),
     "content-intelligence": ("audience", "Compare performance"),
     "audience-retention": ("audience", "Read retention data"),
     "video-packaging": ("audience", "Package a video"),
@@ -232,6 +238,8 @@ def _select(a, d, cfg, active, bound):
                                   ("video-packaging", "timeline")):
                 if request in intents:
                     tools.append(tool)
+            if "motion" in reasons:
+                tools.append("motion")
             if "pricing" in intents:
                 tools.append("bills")
             if intents & {"ux-research", "ux-audit", "service-design", "design-audit"}:

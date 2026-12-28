@@ -1,0 +1,18 @@
+{
+  "schema": 1, "title": "Meridian", "lang": "en", "width": 1280, "height": 720, "fps": 30, "duration_ms": 12000,
+  "scenes": [
+    {"id": "face", "start_ms": 0, "title": "Time at a glance.", "body": "Broad hands stand out against a quiet dial. Read the hour first, then the minutes.", "visual": "watch"},
+    {"id": "seconds", "start_ms": 4000, "title": "Follow the sweep.", "body": "A fine needle moves past sixty marks. The long ticks divide the minute into five-second steps.", "visual": "watch"},
+    {"id": "accent", "start_ms": 8000, "title": "One accent. Your choice.", "body": "A single color connects the second hand, the hour markers and the date.", "visual": "watch", "accent": 1}
+  ],
+  "tracks": [
+    {"layer":"dial","property":"rotation","keys":[{"ms":0,"value":-14,"ease":"out"},{"ms":1350,"value":0,"ease":"linear"}]},
+    {"layer":"marker","property":"rotation","keys":[{"ms":0,"value":166,"ease":"linear"},{"ms":12000,"value":238,"ease":"linear"}]},
+    {"layer":"art","property":"scale","keys":[{"ms":0,"value":0.90,"ease":"out"},{"ms":1200,"value":1,"ease":"linear"},{"ms":4000,"value":1,"ease":"smooth"},{"ms":4800,"value":1.08,"ease":"linear"},{"ms":7750,"value":1.08,"ease":"smooth"},{"ms":8550,"value":1,"ease":"linear"}]}
+  ],
+  "captions": [
+    {"start_ms": 200, "end_ms": 3850, "text": "Read the hour first, then the minutes."},
+    {"start_ms": 4200, "end_ms": 7820, "text": "Follow the second hand around the dial."},
+    {"start_ms": 8200, "end_ms": 11800, "text": "Choose an accent color that feels like yours."}
+  ]
+}

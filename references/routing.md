@@ -39,6 +39,8 @@ Pick the specific task in the user's language. A product name or a command in qu
 | Turn a mood into layout decisions or make a poster | [art-direction or canvas](direction.md). Combine for an open visual brief |
 | Review a form after submission | [web-review](direction.md) for the critique and [browser](browser.md) for interaction. Add `accessibility` for a standards audit |
 | Summarize footage, plan an edit or develop a scene | [video, video-edit or storyboard](video.md) |
+| Direct an animation, set up editable Figma layers or build an offline demo | [motion-design, figma-motion or interactive-presentation](motion.md) |
+| Animate 2D or spatial graphics, time speech and subtitles or deliver a movie | [motion-graphics, narration-sync or video-render](motion.md). With supplied material `--input` suggests [motion](motion-toolkit.md) once |
 | Test assumptions, compare opinions or measure one change | [challenge, council or experiment](decisions.md) |
 | Condense a progress report | [concise](decisions.md). Include `write` for an editorial pass |
 | Find a capability missing from this host | [find-skills](decisions.md). With a supplied local package, `--input` adds [intake](intake.md) |

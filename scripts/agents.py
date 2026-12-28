@@ -40,6 +40,7 @@ PENDING = "pending.json"
 
 # Do not read arbitrary files from a checkout, even if they have a familiar extension.
 FILES = set(
+    "scripts/motion_player.js scripts/motion_player.css examples/motion.json examples/graphics.json examples/spatial.json "
     "tutorial/precision/card.py tutorial/precision/policy.json tutorial/precision/render.py "
     "tutorial/precision/tests/test_card.py "
     "examples/dependencies.json tutorial/ltk_shadow.py tutorial/native_checks.py examples/retention.csv examples/retention.srt examples/chapters.txt examples/cuts.txt examples/outliers.json "
@@ -53,6 +54,7 @@ FILES = set(
 FILES.update(
     f"scripts/{stem}.py"
     for stem in (
+        "motion motion_render motion_figma "
         "turns workarea incremental dependency_graph evidence_store retention outliers timeline actions_policy bills completion bulk watch architecture capacity assurance escalation trials delivery lanes admission precision calibration observation partitions resources combine "
         "adapter agents benchmark bridges dashboard design execution flow gate github_read journal loom models orca profiles "
         "relay tokens workspace yamleer intake presence prose routing preflight timing receipts "
@@ -62,6 +64,7 @@ FILES.update(
 FILES.update(
     f"references/{stem}.md"
     for stem in (
+        "motion motion-toolkit "
         "incremental incremental-measurements dependency-graph ltk-adoption audience market decisions direction video browser bulk watch architecture refactor security optimize data-architecture infrastructure capacity model-trials assurance "
         "acceptance agents benchmark bootstrap bridges design engineering execution handoff macos memory orca "
         "plan product-design release research tokens transfer visual wff workflow writing yamleer intake presence routing "
@@ -284,7 +287,7 @@ def _source():
     managed = safe(ws.HOME, STAMP).exists()
     if managed:
         _, record = _inspect(ws.HOME, None)
-    for folder, suffixes in (("scripts", (".py", ".js")), ("references", (".md",))):
+    for folder, suffixes in (("scripts", (".py", ".js", ".css")), ("references", (".md",))):
         for path in safe(ws.HOME, folder).iterdir():
             if path.suffix.lower() in suffixes:
                 need(f"{folder}/{path.name}" in FILES, "Check the trusted Loomix Harness package")

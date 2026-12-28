@@ -1,4 +1,4 @@
-# Loomix Harness 4.9
+# Loomix Harness 4.10
 
 **Keep everyday work simple. Bring in a second opinion when the decision warrants it.**
 
@@ -8,7 +8,13 @@ Loomix Harness, formerly Loom Lite, gives coding agents a repeatable way to unde
 
 **First visit?** Open [GUIDE.html](GUIDE.html) from the download in any modern browser. It works offline. Then tell your agent “Connect Loomix to this project, keep our current checks and show me what is missing.” Choose defaults to keep working or guided setup to decide how much the agent may do.
 
-## What's new in 4.9
+## What's new in 4.10
+
+**Motion Design & Interactive Media.** Ask for a product tour visitors can pause and explore, a spoken walkthrough with captions or editable Figma animation. The agent chooses among [six focused methods](references/motion.md). Ordinary software work loads none of them.
+
+Try the interactive watch face in a clean copy of the kit. Run `python -I -B -X utf8 scripts/loomix.py motion html --input examples/motion.json --output tour.html` and open the new file offline. Play, scrub, switch the accent color or read the transcript. The example ships silent. The [toolkit](references/motion-toolkit.md) shows how to add local speech, try vector and spatial scenes, exchange manual keyframes with Figma and render an MP4 with optional local tools.
+
+## Highlights from 4.9
 
 - **Choose where checks run.** Version 4.9.5 adds [four execution profiles](references/execution.md). Preserve local checks, avoid redundant diagnostics and verify live repository settings before GitHub delivery.
 

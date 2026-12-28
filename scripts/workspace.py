@@ -11,7 +11,7 @@ from pathlib import Path
 
 from profiles import CATALOG, LEVELS, discover, obligations
 
-VERSION = "4.9.5"
+VERSION = "4.10.0"
 HOME = Path(__file__).resolve().parents[1]
 IGNORE = {
     ".git",
@@ -182,6 +182,7 @@ def engine():
     files = [HOME / n for n in ("SKILL.md", "agents/openai.yaml", "LICENSE", "ATTRIBUTION.md")]
     files += list((HOME / "scripts").glob("*.py")) + list((HOME / "references").glob("*.md"))
     files += list((HOME / "scripts").glob("*.js"))
+    files += list((HOME / "scripts").glob("*.css"))
     files += list((HOME / "skills").glob("*/SKILL.md"))
     return digest({p.relative_to(HOME).as_posix(): checksum(p) for p in files})
 

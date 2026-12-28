@@ -1,0 +1,17 @@
+{
+  "schema": 1, "title": "Counterpoint", "lang": "en", "width": 960, "height": 540, "fps": 24, "duration_ms": 4000,
+  "scenes": [
+    {"id":"align","start_ms":0,"title":"Find the center.","body":"The two circles share an axis.","visual":"graphics"},
+    {"id":"divide","start_ms":2000,"title":"Pull them apart.","body":"The distance between the centers changes. Their sizes stay the same.","visual":"graphics"}
+  ],
+  "shapes": [
+    {"kind":"circle","layer":"large","x":500,"y":500,"r":395,"fill":"#182528"},
+    {"kind":"circle","layer":"small","x":500,"y":500,"r":215,"fill":"accent"},
+    {"kind":"text","layer":"letter","x":500,"y":500,"size":144,"text":"Aa","fill":"#ffffff"}
+  ],
+  "tracks": [
+    {"layer":"letter","property":"opacity","keys":[{"ms":0,"value":0,"ease":"out"},{"ms":600,"value":1,"ease":"linear"},{"ms":1500,"value":1,"ease":"smooth"},{"ms":2000,"value":0,"ease":"linear"}]},
+    {"layer":"small","property":"x","keys":[{"ms":2000,"value":0,"ease":"smooth"},{"ms":3200,"value":98,"ease":"linear"}]},
+    {"layer":"large","property":"x","keys":[{"ms":2000,"value":0,"ease":"smooth"},{"ms":3200,"value":-40,"ease":"linear"}]}
+  ]
+}

@@ -51,6 +51,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -I -B -m unittest discover -s tests -v
       - run: python -I -B scripts/loomix.py inspect
+      - run: python -I -B -X utf8 scripts/loomix.py motion plan --input examples/motion.json
       - run: python -I -B -X utf8 scripts/loomix.py bulk --input examples/bulk.json
       - run: python -I -B -X utf8 scripts/loomix.py --root examples/workshop design
       - run: python -I -B -X utf8 scripts/loomix.py system --input examples/system.json --output harbor.html

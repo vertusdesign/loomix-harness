@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.10.0 · Motion Design & Interactive Media
+
+- Select direction, Figma animation, interactive demos, programmed graphics, narration or rendering independently. Use project tokens, the target device and approved tools to guide production.
+- Build a portable HTML tour with a local clock, controls, transcript and reduced motion. Combine per-cue speech, export SRT and render an optional MP4 with frame and audio checks.
+- Map editable manual tracks to a selected Figma frame, import compatible tracks and compare a supplied snapshot. Live actions stay with the authorized host. See [examples and limits](references/motion-toolkit.md).
+
 ## 4.9.5 · Choose where checks run
 
 - Use local-only, local-first, hybrid or ci-required during setup, planning, upgrade and delivery. Preserve native obligations and prevent an active task from silently changing profiles.
