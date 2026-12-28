@@ -190,6 +190,16 @@ class Sync(unittest.TestCase):
             execution.qualify(self.f.root, self.f.cfg)
         self.f.git("commit", "-qam", "clean")
         execution.qualify(self.f.root, self.f.cfg)
+        ignore = self.f.root / ".loom/.gitignore"
+        ignore.write_bytes(b"/local/\n/task.json\n/design.json\n/incoming.json\n/extra.json\n")
+        self.f.git("commit", "-qam", "private task metadata")
+        for name in ("task", "design", "incoming"):
+            ws.save(self.f.root, ".loom/" + name + ".json", {})
+        execution.qualify(self.f.root, self.f.cfg)
+        ws.save(self.f.root, ".loom/extra.json", {})
+        with self.assertRaises(ValueError):
+            execution.qualify(self.f.root, self.f.cfg)
+        (self.f.root / ".loom/extra.json").unlink()
         (self.f.root / "extra").touch()
         with self.assertRaises(ValueError):
             execution.qualify(self.f.root, self.f.cfg)
@@ -219,6 +229,9 @@ class Sync(unittest.TestCase):
         self.policy.update(platforms=["linux"], hosted=[HOSTED])
         self.assertTrue(self.inspect()["ready"])
         self.assertFalse(any("/check-runs" in p for p in self.calls))
+        self.enabled = True
+        self.assertTrue(self.inspect()["ready"])
+        self.assertFalse(any("/actions/workflows" in p for p in self.calls))
         self.mock.stop()
         with patch.object(live, "reader", return_value=lambda p="": self.get(p)
                           if p != "/actions/permissions" else None):

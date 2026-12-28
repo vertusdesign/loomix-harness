@@ -41,7 +41,9 @@ A minimal private project can add this field.
 }
 ~~~
 
-Use `host` for a mandatory native qualification system. Use `clean` when qualification requires a committed Git checkout free of other files including ignored output outside .loom/local. Isolate it in a new worktree, verify HEAD and source inventory, recycle only owned disposable state and keep private inputs outside Git. Native systems that bind exact file inventories or separate evidence in their own way can keep their existing isolation checks. Declare supported or conditional targets in `platforms`. This list alone proves no coverage. Gate any mandatory second platform in the native adapter or require an external check. For server changes, run the relevant portable cases against just the approved code in a local Linux environment. A missing local target stays open. Keep real desktop and GUI tests on the appropriate system.
+Use `host` for a mandatory native qualification system. Use `clean` when qualification requires a committed Git checkout free of extra files. The private .loom/local cache and ignored task.json, incoming.json and design.json under .loom may accompany it. The three metadata files remain bound to the candidate. Isolate the checkout in a new worktree, verify HEAD and source inventory and keep private inputs outside Git. Native systems with their own source manifests can retain their isolation checks.
+
+Declare supported or conditional targets in `platforms`. This list alone proves no coverage. Gate any mandatory second platform in the native adapter or require an external check. For server changes, run the relevant portable cases against just the approved code in a local Linux environment. A missing local target stays open. Keep real desktop and GUI tests on the appropriate system.
 
 For distinct hosted checks choose hybrid or ci-required. For example, use these fields within the project configuration, replacing all example values including the verified application ID.
 
@@ -68,6 +70,8 @@ Use the following command immediately before and after an authorized single-bran
 ~~~text
 loomix actions --sync --github example/project --branch main
 ~~~
+
+For the unbound public Loomix source use `loomix actions --audit --profile hybrid` and `loomix actions --sync --profile hybrid --github vertusdesign/loomix-harness --branch main`. Repeat the latter after transfer. For ci-required, arrange a permitted pre-merge run on the exact SHA. A check that runs only after pushing to the destination cannot supply pre-transfer evidence. Reconcile that policy before transferring.
 
 This is a GET-only inspection through trusted gh on github.com. Exit 1 indicates unresolved controls. Exit 2 means invalid input or failed inspection. Require `ready` plus actual delivery authority, the right push URL, a matching live base and the exact accepted SHA. Push only this ref without force, tags or mirror options. Recheck `confirmed` afterwards. For delivery-managed projects with execution and a GitHub target, `finish --verified FULL_SHA --github example/project --branch main` runs the same live check. A caller's claimed SHA cannot complete it. For a local destination keep the existing native procedure.
 

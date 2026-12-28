@@ -200,11 +200,11 @@ def observe(root, cfg, name, branch, free_digest, out):
             sets = {sha: snapshot(root, sha, get) for sha in sorted(set(tips.values()))}
             out["branches"] = {ref: dict(revision=sha, workflows=sets[sha]) for ref, sha in tips.items()}
             if enabled:
-                workflows = pages(get, "/actions/workflows", "workflows")
-                out["workflow_states"] = {row["path"]: row["state"] for row in workflows}
                 auto = [row for group in [local, *sets.values()] for row in group.values()
                         if row["trigger"] != "manual"]
                 if auto and old != head:
+                    workflows = pages(get, "/actions/workflows", "workflows")
+                    out["workflow_states"] = {row["path"]: row["state"] for row in workflows}
                     scope = ws.digest([name, branch, head, tips, local, sets, out["workflow_states"]])
                     out["cost_scope"] = scope
                     if any(not x["runners"] or "review" in x["runners"] for x in auto):
