@@ -192,12 +192,20 @@ class Turns(test_combine.CompositionFixture):
             with workspace.lease(self.other):
                 self.queue.update("cancel")
 
-        with patch("turns.time.sleep", side_effect=wake):
+        # POSIX subprocess waits also call time.sleep while Git owns the checkout
+        # lease. Only the queue's wait loop should invoke our simulated peer.
+        system_sleep = time.sleep
+        with patch.object(turns, "time", wraps=time) as clock:
+            clock.sleep.side_effect = wake
+            self.assertIs(time.sleep, system_sleep)
             self.assertTrue(self.other_turn("wait", "--job", "second")["can_take"])
+            clock.sleep.assert_called_once_with(1)
         self.other_turn("take", "--job", "second")
         lanes.Queue(self.other).reserve()
-        with patch("turns.time.sleep", side_effect=AssertionError):
+        with patch.object(turns, "time", wraps=time) as clock:
+            clock.sleep.side_effect = AssertionError
             self.assertTrue(self.other_turn("wait", "--job", "second")["holding"])
+            clock.sleep.assert_not_called()
 
     def test_reject_external_filters_for_managed_trees(self):
         self.cli("area", "open", "--job", "demo")
