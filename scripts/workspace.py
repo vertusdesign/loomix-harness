@@ -253,6 +253,8 @@ def inventory(root, content=True, *, include_ignored=False, stats=None, exclusio
                 if common and os.path.lexists(p / ".git") and _peer(base / name, common):
                     need(not protected and not indexed(name), "Nested worktree overlaps a project input")
                     need(not include_ignored, "Use a clean integration tree without nested worktrees")
+                    if exclusions is not None:
+                        exclusions.add(name)
                     omitted += 1
                     continue
                 walk(p, excluded)

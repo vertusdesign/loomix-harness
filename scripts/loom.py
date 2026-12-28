@@ -355,7 +355,8 @@ def main():
             import turns
             result = turns.wait_on(a.root.resolve(strict=True), a, lease)
         elif (
-            (a.command == "lite" and not (a.run or a.anchor is not None or a.approve is not None))
+            (a.command == "lite" and not (a.run or a.anchor is not None or a.advance
+                                          or a.anchor_from is not None or a.approve is not None))
             or (a.command == "design" and not a.record)
             or a.command in ("setup", "models")
             or a.command in LOCAL

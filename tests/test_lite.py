@@ -256,8 +256,34 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
         self.cli("lite", "--anchor", self.git("rev-parse", "HEAD"), code=2)
         self.cli("lite", "--advance", code=2)
         self.assertEqual(self.cli("lite")["base"], self.base)
+        self.ui.write_bytes(b"first")
+        self.git("add", ".")
+        self.ui.write_bytes(b"third")
+        partial = self.cli("lite")
+        self.git("commit", "-qm", "Restore first while editing")
+        self.assertEqual(self.cli("lite")["diff"], partial["diff"])
         self.git("update-index", "--assume-unchanged", "Sources/App/UI/Title.swift")
         self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+
+    def test_distinct_translations_use_bounded_batch_reads(self):
+        paths = sorted(self.root.rglob("*.strings"))
+        for index, path in enumerate(paths):
+            path.write_bytes(("language %d" % index).encode())
+        self.git("commit", "-qam", "Distinct translations")
+        for path in paths:
+            path.write_bytes(b"updated")
+        with patch.object(lite, "git", wraps=lite.git) as calls:
+            item = self.cli("lite")
+            self.assertEqual(item["files"], 24)
+            self.assertEqual(sum(call.args[1] == "cat-file" for call in calls.call_args_list), 2)
+        original = lite.git
+
+        def truncated(root, *args, **kwargs):
+            data = original(root, *args, **kwargs)
+            return data[:-1] if args == ("cat-file", "--batch") else data
+
+        with patch.object(lite, "git", side_effect=truncated):
+            self.assertEqual(self.cli("lite", code=1)["tier"], "full")
 
     def test_new_tracked_path_removed_from_index(self):
         path = "Sources/App/UI/New.swift"
@@ -289,6 +315,13 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
         source.write_bytes(b"pending")
         self.cli("lite", "--anchor-from", str(main), code=2)
         source.write_bytes(b'Text("Ready")')
+        with ws.lease(other):
+            for args in (("--anchor-from", str(main)), ("--advance",)):
+                self.assertIn("busy", self.cli("lite", *args, code=2))
+        self.assertFalse(lite._load(other, lite.BASE))
+        lanes.git(main, "update-index", "--assume-unchanged", "Sources/App/UI/Title.swift")
+        self.cli("lite", "--anchor-from", str(main), code=2)
+        lanes.git(main, "update-index", "--no-assume-unchanged", "Sources/App/UI/Title.swift")
         result = self.cli("lite", "--anchor-from", str(main))
         self.assertEqual(result["base"], self.base)
         self.assertFalse(result["release_evidence"])
@@ -306,10 +339,29 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
         self.assertEqual(lite._check(self.root, dict(lite=watch), "docs"), "exit-zero")
         self.assertFalse((self.root / "scripts/__pycache__").exists())
 
+    def test_peers_do_not_hide_inputs_or_bypass_mapped_work(self):
+        self.ui.write_bytes(b"changed")
+        self.file(".git/info/exclude", ".claude/\n")
+        extra = self.file(".claude/worktrees/tool.swift", "removeItem()")
+        self.assertIn("ignored", self.cli("lite", code=1)["reasons"][0])
+        extra.unlink()
+        self.git("worktree", "add", "-q", "--detach", "Sources/App/UI/Example", self.base)
+        self.assertIn("ignored", self.cli("lite", code=1)["reasons"][0])
+
+    def test_intent_to_add_is_incomplete(self):
+        self.file("Sources/App/UI/Next.swift", "new")
+        self.git("add", "-N", "Sources/App/UI/Next.swift")
+        self.assertIn("intent-to-add", self.cli("lite", code=1)["reasons"][0])
+
     def test_executable_docs_and_hidden_binary_resources(self):
         self.file("README.md", "Run rm -rf output")
         self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+        self.file("README.md", "DROP\nTABLE example")
+        self.assertEqual(self.cli("lite", code=1)["tier"], "full")
         self.file("README.md", "safe prose")
+        self.ui.write_bytes(b'let sql = """\nDROP\nTABLE example\n"""')
+        self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+        self.ui.write_bytes(b"ordinary")
         label = next(self.root.rglob("*.strings"))
         label.write_bytes(b"\xff")
         self.git("add", ".")

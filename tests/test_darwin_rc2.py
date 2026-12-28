@@ -143,8 +143,8 @@ class SwiftTests(unittest.TestCase):
         self.invoke(swift=report(True, True), log=XCTEST + "Test run with 0 tests passed after 0.1 seconds.", count=1)
 
     def test_status_words_in_app_output_and_test_names(self):
-        self.invoke(log=XCTEST + '◇ Test "Cancelled upload is retried" started.\nframe skipped\n'
-                    + '✔ Test "Cancelled upload is retried" passed after 0.010 seconds.\n' + SWIFT, count=2)
+        self.invoke(log=XCTEST + '◇ Test "Example: cancelled upload is retried" started.\nApp: skipped unused frame\nframe skipped\n'
+                    + '✔ Test "Example: cancelled upload is retried" passed after 0.010 seconds.\n' + SWIFT, count=2)
         for row in ('↷ Test "upload" skipped: no devices', 'Test Suite "Example" cancelled.',
                     '↷ Suite Example skipped.', 'Test verify() passed with 1 known issue.',
                     'Example.swift:3: Test skipped: memory', '\x1b[31mTest verify() failed.\x1b[0m'):
@@ -250,7 +250,10 @@ final class Example: XCTestCase {
     }
 }
 
-@Test func verify() { #expect(2 + 2 == 4) }
+@Test("Example: cancelled upload is retried") func verify() {
+    print("App: skipped unused frame")
+    #expect(2 + 2 == 4)
+}
 """, encoding="utf8")
             for skip in ("0", "1"):
                 run = subprocess.run([sys.executable, "-I", "-B", "-S", str(SCRIPTS / "adapter.py"), "swift"],

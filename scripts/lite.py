@@ -170,7 +170,9 @@ def anchor(root, commit, *, sibling=None, advance=False):
              and source.get("checkout") == ws.checkout(peer) and source.get("engine") == ws.engine()
              and source.get("config") == ws.digest(cfg) and source.get("tree") == tree
              and source.get("files") == files and _tree(peer, True) == tree
-             and ws.inventory(peer) == files and not flow.active(peer),
+             and all(line.startswith("H ") for line in git(peer, "ls-files", "-v", "-z").split("\0") if line)
+             and ws.inventory(peer) == files and not flow.active(peer)
+             and not ws.safe(peer, ws.CACHE + "relay.json").exists(),
              "Use a clean sibling pinned to this exact baseline")
     if advance:
         need(gate.evidence(root, plan, cfg, "verify")["status"] == "verified",
@@ -210,6 +212,47 @@ def _matches(name, pattern):
     return all(fnmatchcase(part, pat) for part, pat in zip(path, glob))
 
 
+def _versions(root, base, changes, pending):
+    """Read each distinct prior version once per preview. Bound the complete response first."""
+    ids = {name: ([base["tree"][name][1]] if name in base["tree"] else []) + pending.get(name, [])
+           for name in changes}
+    unique = sorted({oid for row in ids.values() for oid in row})
+    if not unique:
+        return {name: [] for name in changes}
+    need(all(OID.fullmatch(oid) for oid in unique), "Check the lite anchor")
+    request = ("\n".join(unique) + "\n").encode("ascii")
+    headers = git(root, "cat-file", "--batch-check", payload=request, raw=True).splitlines()
+    sizes = []
+    if len(headers) != len(unique):
+        return None
+    for key, header in zip(unique, headers):
+        fields = header.split()
+        if (len(fields) != 3 or fields[:2] != [key.encode(), b"blob"]
+                or not fields[2].isdigit() or int(fields[2]) > 2 * 1024**2):
+            return None
+        sizes.append(int(fields[2]))
+    if sum(sizes) > 32 * 1024**2:
+        return None
+    stream = git(root, "cat-file", "--batch", payload=request, raw=True)
+    position, texts = 0, {}
+    for key, header, size in zip(unique, headers, sizes):
+        start = position + len(header) + 1
+        end = start + size
+        if stream[position:start] != header + b"\n" or stream[end:end + 1] != b"\n":
+            return None
+        raw = stream[start:end]
+        if b"\0" in raw:
+            return None
+        try:
+            texts[key] = raw.decode("utf-8-sig")
+        except UnicodeError:
+            return None
+        position = end + 1
+    if position != len(stream):
+        return None
+    return {name: [texts[oid] for oid in row] for name, row in ids.items()}
+
+
 def _classify(root, cfg, base, files, changes, pending):
     from escalation import assess
     spec = cfg["lite"]
@@ -217,6 +260,9 @@ def _classify(root, cfg, base, files, changes, pending):
     lines = 0
     reasons, checks, code = [], [], []
     ranks = [0]
+    history = _versions(root, base, changes, pending)
+    if history is None:
+        return "full", ["large, binary or unconfirmed Git inputs"], []
 
     def raise_to(tier, reason):
         ranks.append(TIERS.index(tier))
@@ -253,18 +299,7 @@ def _classify(root, cfg, base, files, changes, pending):
             code.append(name)
             if len(code) > 20:
                 return "full", ["large scope"], []
-        versions = []
-        for oid in ([base["tree"][name][1]] if name in before else []) + pending.get(name, []):
-            need(OID.fullmatch(oid), "Check the lite anchor")
-            if int(git(root, "cat-file", "-s", oid)) > 2 * 1024**2:
-                return "full", ["large prior input: " + name], []
-            raw = git(root, "cat-file", "blob", oid, raw=True)
-            if b"\0" in raw:
-                return "full", ["binary prior input: " + name], []
-            try:
-                versions.append(raw.decode("utf-8-sig"))
-            except UnicodeError:
-                return "full", ["unsupported prior encoding: " + name], []
+        versions = history[name]
         if name not in before:
             versions.insert(0, "")
         prior = versions[0].splitlines()
@@ -273,18 +308,22 @@ def _classify(root, cfg, base, files, changes, pending):
             delta = Counter(current)
             delta.subtract(prior)
             edits = [line for line, n in delta.items() if n]
-            if resource:
-                # Allow descriptive mentions. Keep executable examples and permission changes guarded.
-                if any(EXECUTABLE.search(line) for line in edits):
-                    return "full", ["sensitive example: " + name], []
-                continue
-            if DANGER.search(version) or DANGER.search(versions[0]):
+            signal = EXECUTABLE if resource else DANGER
+            if signal.search(version) or signal.search(versions[0]):
                 if len(prior) + len(current) > 6000:
                     return "full", ["large sensitive input: " + name], []
-                for op, i, j, k, end in SequenceMatcher(None, prior, current).get_opcodes():
-                    if op != "equal" and any(DANGER.search(line) for line in prior[i:j] + current[k:end]):
-                        return "full", ["sensitive operation: " + name], []
-                raise_to("standard", "sensitive file: " + name)
+                # Each protected occurrence must be inside an unchanged block on both sides.
+                # Joining each changed hunk alone would miss an operation spanning its boundary.
+                blocks = SequenceMatcher(None, prior, current).get_matching_blocks()
+                unchanged = sum(sum(1 for _ in signal.finditer("\n".join(prior[i:i + size])))
+                                for i, _, size in blocks)
+                if any(sum(1 for _ in signal.finditer("\n".join(side))) != unchanged
+                       for side in (prior, current)):
+                    return "full", ["sensitive operation: " + name], []
+                if not resource:
+                    raise_to("standard", "sensitive file: " + name)
+            if resource:
+                continue
             lines += sum(abs(n) for n in delta.values())
             if lines > 400 or (not edits and prior != current):
                 raise_to("standard", "large or reordered edit")
@@ -314,7 +353,13 @@ def _hidden(root, name, spec):
         return not path.is_dir() or any(_hidden(root, ".claude/" + p.name, spec) for p in path.iterdir())
     if name == ".claude/settings.local.json":
         return not path.is_file()
-    if name == ".claude/worktrees" or name in OUTPUTS:
+    if name == ".claude/worktrees":
+        return not path.is_dir() or any(_hidden(root, name + "/" + p.name, spec) for p in path.iterdir())
+    if path.parent == root / ".claude/worktrees":
+        from relay import git_dirs
+        common, _ = git_dirs(root, observe=True)
+        return not path.is_dir() or not ws._peer(path, common)
+    if name in OUTPUTS:
         return not path.is_dir()
     for pattern in spec.get("ignored", []):
         if pattern == name + "/**":
@@ -325,8 +370,8 @@ def _hidden(root, name, spec):
 
 
 def _history(root, anchor, head, changed, files):
-    """Collect every distinct off-disk blob in a short linear history, oldest first."""
-    seen, pending = set(), {}
+    """Collect off-disk versions in a short linear history, oldest first."""
+    total, pending = 0, {}
     if head == anchor:
         return pending
     rows = git(root, "rev-list", "--parents", "--max-count=33", anchor + ".." + head).splitlines()
@@ -350,10 +395,8 @@ def _history(root, anchor, head, changed, files):
                     or (status == "M" and old != ":" + mode) or mode not in ("100644", "100755")
                     or not OID.fullmatch(oid)):
                 return None
-            if (name, oid) in seen:
-                continue
-            seen.add((name, oid))
-            if len(seen) > 512:
+            total += 1
+            if total > 512:
                 return None
             if not _blob(root, name, [mode, oid]):
                 pending.setdefault(name, []).append(oid)
@@ -407,6 +450,10 @@ def preview(root, cfg, risks=(), level=None, files=None, exclusions=None):
     if len(changed) > 512 or any(not row.startswith("H ") for row in
                                  git(root, "ls-files", "-v", "-z").split("\0") if row):
         return full("large change or hidden index flags")
+    if index.keys() - tree.keys() and git(root, "diff", "--ita-invisible-in-index", "--name-only",
+                                          "--no-renames", "--no-ext-diff", "--no-textconv",
+                                          "--diff-filter=A", "-z", "--", raw=True):
+        return full("intent-to-add index entry")
     pending = _history(root, base["commit"], head, set(changed), files)
     if pending is None:
         return full("hidden or deleted committed input, mode change or complex history")
