@@ -161,6 +161,7 @@ class Transfer(unittest.TestCase):
 
     def test_not_done_in_a_feature_tree(self):
         f = self.f
+        f.cfg.pop("execution", None)  # Pre-4.9.5 caller-observation contract.
         f.cfg["completion"] = {"github": "example/project"}
         f.store()
         f.git("commit", "-qam", "configure delivery")

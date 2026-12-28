@@ -523,6 +523,13 @@ loomix plan</code></pre>
           <p>Read <code>references/workflow.md</code> before starting a managed change. Run the plan again after changes. A plan lists intended checks. It cannot prove they passed.</p>
         </details>
         <details>
+          <summary>Choose where checks run</summary>
+          <p>Use local-only when GitHub stores code and all checks stay on your systems. Disable Actions for the repository. Local-first allows selected extra diagnostics. Hybrid adds distinct coverage such as a second operating system. CI-required waits for mandatory external evidence.</p>
+          <pre><code>loomix actions --audit
+loomix actions --sync --github OWNER/REPO --branch main</code></pre>
+          <p>The first command works offline. The second reads live settings using GitHub CLI. Verify the destination and review cost before a transfer. Neither command pushes code or starts jobs. Read <code>references/execution.md</code> for the evidence rules.</p>
+        </details>
+        <details>
           <summary>Check a model decision and spending</summary>
           <p>In the isolated copy, use the first two read-only commands to inspect model status and usage. The third asks for a decision about a technical reviewer with architecture skills.</p>
           <pre><code>loomix models status
@@ -550,7 +557,7 @@ loomix models choose --role technical --skill architecture</code></pre>
   </div>
 </main>
 <footer class="frame">
-  <span>Loomix Harness 4.7 &nbsp;·&nbsp; Offline user guide</span>
+  <span>Loomix Harness 4.9.5 &nbsp;·&nbsp; Offline user guide</span>
   <a href="#top">Back to the top <span aria-hidden="true">&nbsp;↑</span></a>
 </footer>
 </body>

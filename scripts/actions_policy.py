@@ -9,6 +9,13 @@ def units(value):
 
 def register(sub):
     cmd = sub.add_parser("actions", allow_abbrev=False, help="Plan optional GitHub Actions without spending")
+    group = cmd.add_mutually_exclusive_group()
+    group.add_argument("--audit", action="store_true", help="Inspect workflow files and local branch tips")
+    group.add_argument("--sync", action="store_true", help="Read live GitHub settings and check this exact revision")
+    cmd.add_argument("--github")
+    cmd.add_argument("--branch")
+    cmd.add_argument("--free-digest", help="Reviewed public workflow cost scope on this revision")
+    cmd.add_argument("--profile", choices=("local-only", "local-first", "hybrid", "ci-required"))
     cmd.add_argument("--visibility", choices=("unknown", "public", "private"), default="unknown")
     cmd.add_argument("--trigger", choices=("unknown", "none", "auto", "manual"), default="unknown")
     cmd.add_argument("--state", default="unavailable",
@@ -23,6 +30,18 @@ def register(sub):
 
 
 def command(root, a):
+    import workspace as ws
+    import execution
+    cfg = ws.config(root) if ws.safe(root, ws.CONFIG).exists() else {}
+    if a.audit or a.sync:
+        ws.need(not (a.required or a.equivalent or a.standard or a.zero_budget or a.editorial
+                     or a.remaining is not None or a.maximum is not None or a.visibility != "unknown"
+                     or a.trigger != "unknown" or a.state != "unavailable"), "Do not mix simulation and observations")
+        if a.profile:
+            ws.need("execution" not in cfg, "Cannot override the bound policy")
+            cfg["execution"] = dict(profile=a.profile)
+        return execution.inspect(root, cfg, a)
+    ws.need(not (a.github or a.branch or a.free_digest or a.profile), "Select --sync or --audit")
     public = a.standard and a.visibility == "public"
     included = (a.standard and a.visibility == "private" and a.trigger == "manual"
                 and a.zero_budget and a.maximum is not None and a.remaining is not None
@@ -42,6 +61,10 @@ def command(root, a):
             route = "manual-included"
 
     obligation = "optional"
+    if cfg.get("execution", {}).get("profile") == "local-only":
+        route = "local"
+        if a.trigger == "auto":
+            guard = "prevent-dispatch"
     if a.required:
         obligation = "verify-evidence" if a.state == "passed" else "open"
     next_step = {"failed": "investigate", "running": "observe", "unknown": "reconcile",

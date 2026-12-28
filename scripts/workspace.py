@@ -11,7 +11,7 @@ from pathlib import Path
 
 from profiles import CATALOG, LEVELS, discover, obligations
 
-VERSION = "4.9.1"
+VERSION = "4.9.5"
 HOME = Path(__file__).resolve().parents[1]
 IGNORE = {
     ".git",
@@ -237,7 +237,7 @@ def file_lock(lock):
         yield stream
 
 
-def init(root, profiles, goal, floor):
+def init(root, profiles, goal, floor, execution=None):
     need(all(p in CATALOG for p in profiles), "Unknown profile")
     need(not safe(root, ".loom").exists(), "Already configured or reserved .loom directory")
     target = binding(root)
@@ -257,6 +257,10 @@ def init(root, profiles, goal, floor):
     )
     names = sorted(set(current) | {target})
     cfg = dict(DEFAULT, goal=goal, profiles=sorted(set(profiles)), floor=floor or "standard")
+    if execution is not None:
+        from execution import validate
+        cfg["execution"] = execution
+        validate(cfg)
     if any(n.startswith("tests/test") and n.count("/") == 1 and n.endswith(".py") for n in names):
         cfg["checks"] = [
             dict(
@@ -298,13 +302,16 @@ def config(root):
     cfg = read(root, CONFIG)
     need(
         type(cfg) is dict
-        and set(DEFAULT) <= set(cfg) <= set(DEFAULT) | {"preflight", "reports", "engineering", "delivery", "admission", "resources", "completion"}
+        and set(DEFAULT) <= set(cfg) <= set(DEFAULT) | {"preflight", "reports", "engineering", "delivery", "admission", "resources", "completion", "execution"}
         and type(cfg["goal"]) is str
         and cfg["floor"] in LEVELS
         and all(type(cfg[k]) is list for k in ("profiles", "checks", "models", "artifacts"))
         and all(p in CATALOG for p in cfg["profiles"]),
         "Invalid project schema",
     )
+    if "execution" in cfg:
+        import execution
+        execution.validate(cfg)
     if "engineering" in cfg:
         from assurance import validate_policy
         validate_policy(cfg["engineering"])
@@ -412,6 +419,12 @@ def _plan(root, requested, files, cfg):
     )
     from flow import attach
 
+    if "execution" in cfg or any(n.startswith(".github/workflows/") for n in files):
+        import execution
+        result["execution"] = execution.summary(root, cfg)
+        host = cfg.get("execution", {}).get("host")
+        if host and host != execution.HOST:
+            gaps.append("native system required: " + host)
     if "engineering" in cfg:
         from assurance import gates
         gates(root, files, cfg["engineering"], result)

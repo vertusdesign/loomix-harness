@@ -10,6 +10,8 @@ Loomix Harness, formerly Loom Lite, gives coding agents a repeatable way to unde
 
 ## What's new in 4.9
 
+- **Choose where checks run.** Version 4.9.5 adds [four execution profiles](references/execution.md). Preserve local checks, avoid redundant diagnostics and verify live repository settings before GitHub delivery.
+
 - **Keep your place in the queue.** In 4.9.1 a ready task can wait through changes to the destination branch and hand its place to another checkout. See [integration turns and safe work areas](references/turns.md). Projects with a native integration queue keep that coordinator until they adopt the shared protocol.
 
 - **Explain a repeat run.** Ask “Why does the message test run after a plugin permission change?” See the [dependency chain](references/dependency-graph.md) and [native adapter guide](references/incremental.md). A reviewed native runner can reuse individual results after a successful shadow comparison. Existing installations keep their checks. See the [measured case study](references/ltk-adoption.md).
@@ -26,7 +28,7 @@ Tell your agent what you want in ordinary language. “Compare our plans for a s
 
 ## GitHub Actions
 
-Run `loomix actions` before GitHub delivery. The [cost policy](references/delivery.md#github-actions) defaults to local checks, requires evidence before optional hosted jobs and never authorizes spending. Standard public jobs remain available. Private workflows need protection against automatic dispatch, including on a push. Local acceptance and independent review still apply.
+Run `loomix actions --audit` locally. Before and after an authorized transfer, use `loomix actions --sync --github OWNER/REPO --branch BRANCH`. This reads GitHub settings through gh without dispatching or paying for jobs. Follow the [cost policy](references/delivery.md#github-actions). This public project uses hybrid coverage for independent platform and host checks. Private projects can keep Actions disabled and use GitHub for Git alone.
 
 ## Finishing a change in 4.8.1
 

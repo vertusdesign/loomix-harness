@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.9.5 · Choose where checks run
+
+- Use local-only, local-first, hybrid or ci-required during setup, planning, upgrade and delivery. Preserve native obligations and prevent an active task from silently changing profiles.
+- Inspect workflow triggers across branches. Check the live destination, current cost controls and app-bound evidence at the exact revision. Keep optional outages separate from unresolved mandatory checks.
+- Require a specific local operating system or a clean committed checkout when the project calls for it. See [execution profiles](references/execution.md).
+
 ## 4.9.1 · Keep your place when the branch moves
 
 - Hold a task's place across destination changes and coordinated worktree handoffs. Keep candidate reservations and approvals specific to the version under review. Give older jobs precedence after a bounded period.

@@ -106,6 +106,8 @@ def run(root, p, cfg, trust, qualify, *, selected=None, reason="auto", source=No
             stamp = precheck.frozen(root, p, cfg, starting=True)
     if qualify:
         need(not p["missing"], "Complete missing obligations in plan")
+        from execution import qualify as verify_checkout
+        verify_checkout(root, cfg)
     if reason == "regression":
         need(qualify, "Use qualify for a periodic regression")
     shadow = {}

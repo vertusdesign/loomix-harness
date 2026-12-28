@@ -15,6 +15,7 @@ def register(sub):
     cmd.add_argument("--github", help="Observed GitHub owner/repository")
     cmd.add_argument("--branch")
     cmd.add_argument("--observed", help="Live remote revision from an authorized read")
+    cmd.add_argument("--free-digest", help="Review digest for the exact public GitHub transfer")
 
 
 def validate(cfg, files):
@@ -47,7 +48,9 @@ def retain(book, cfg, files):
     if "github" in prior:
         need(prior["github"] == policy.get("github") and prior["branch"] == cfg.get("delivery"),
              "Retain the approved repository and branch")
-    book["completion"] = dict(policy, branch=cfg.get("delivery"))
+    if prior.get("execution"):
+        need(prior["execution"] == cfg.get("execution"), "Retain the reviewed execution policy")
+    book["completion"] = dict(policy, branch=cfg.get("delivery"), execution=cfg.get("execution"))
 
 
 def documentation(root, plan, files, cfg, baseline):
@@ -103,13 +106,16 @@ def command(root, a):
     before = queue.revisions()
     gate.evidence(root, p, cfg, "verify")
     head, dest = before
-    github = cfg.get("completion", {}).get("github")
+    policy = cfg.get("execution", {})
+    github = cfg.get("completion", {}).get("github", policy.get("github"))
+    live = None
     need(not lanes.git(root, "status", "--porcelain=v1", "--untracked-files=normal"),
          "Inspect the worktree and commit the exact reviewed changes")
     supplied = any(value is not None for value in remote)
     if supplied:
-        need(github and a.github == github and a.branch == branch and a.observed
-             and lanes.OID.fullmatch(a.observed) and len(a.observed) == len(head),
+        need(github and a.github == github and a.branch == branch and
+             ((policy and a.observed is None) or (a.observed and lanes.OID.fullmatch(a.observed)
+                                                  and len(a.observed) == len(head))),
              "Check the exact observed repository, branch and revision")
     need(a.verified is None or a.verified == head == dest, "Verify the actual promoted destination")
     if head != dest:
@@ -118,11 +124,23 @@ def command(root, a):
         step = "verify-destination"
     elif github and not supplied:
         step = "check-github"
+    elif policy and github:
+        import execution
+        from github_read import observe
+        live = observe(root, cfg, github, branch, a.free_digest, execution.summary(root, cfg))
+        if a.observed and a.observed != live["remote"]:
+            step = "reconcile-remote"
+        elif live["confirmed"]:
+            step = "done"
+        else:
+            step = "sync-if-authorized" if live["ready"] else "inspect-github"
     elif github and a.observed != head:
         step = "reconcile-remote"
+    elif policy.get("profile") == "ci-required" or any(x.get("required") for x in policy.get("hosted", [])):
+        step = "bind-required-checks"
     else:
         step = "done"
     need(queue.revisions() == before, "Destination drift. Reconcile before continuing")
     return dict(next=step, candidate=p["candidate"], revision=head, branch=branch,
-                complete=step == "done", admission=False, network=False, github=github,
-                remote_observation="caller" if supplied else None)
+                complete=step == "done", admission=False, network=bool(live), github=github, execution=live,
+                remote_observation="github" if live else "caller" if supplied else None)

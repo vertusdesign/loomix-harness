@@ -70,9 +70,11 @@ Reviewers inspect that finding and the diff. Use the new candidate for review. A
 
 For a project using `delivery`, `loomix finish` checks the seal and local Git revisions. Its next step is `promote` or `verify-destination`. After a successful native destination check pass `--verified FULL_COMMIT`. With `completion.github` also supply `--github example/project --branch main --observed LIVE_COMMIT` after reading that branch directly. Reconcile mismatches. A native process that produces a separate receipt commit uses its own final revision protocol. Do not pass a different commit as verified.
 
-The checker reads local state. It never fetches, pushes, merges or authorizes an effect. Observations are caller statements, not authenticated receipts. Read `complete` and `next`. Exit zero by itself only means the inspection ran. Keep external verification at the host. No client can guarantee that a model will continue after an interruption. Restore the last valid task state and follow the next available step.
+The legacy checker uses caller observations. When an execution profile and GitHub destination are configured, supplying the exact repository and branch after local verification requests a fresh read through gh. See [execution profiles](execution.md). Neither mode pushes, merges or grants authority. Read `complete` and `next`. Exit zero by itself only means the inspection ran.
 
 ## GitHub Actions
+
+Use [the live sync check](execution.md#github-transfer) for the actual transfer. The observations below cover the offline simulator.
 
 Treat a push, pull request, tag, schedule and retry as possible launches. Before setting up or changing delivery, inspect the actual repository, workflow triggers, required checks, runners, storage and billing protection. Include reusable workflows and older branches. Repeat when any fact changes. Never assume that authorization to sync permits paid use. Require a separate explicit owner decision covering the exact account, repository, scope, cap and duration for any paid exception. The planner has no paid mode.
 

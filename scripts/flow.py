@@ -585,7 +585,7 @@ def command(root, a):
         if cmd == "e1":
             if "mode" in b:
                 need(MODES.index(t["mode"]) >= MODES.index(b["mode"]), "Do not lower mode")
-            if "completion" in cfg or "completion" in b:
+            if "completion" in cfg or "completion" in b or "execution" in cfg:
                 import completion
                 completion.retain(b, cfg, files)
             if b.get("E1") == e:

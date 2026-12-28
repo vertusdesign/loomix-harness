@@ -100,7 +100,7 @@ def report(root, a):
     return {"status": data["evidence"]["status"], "report": CACHE + "report.html"}
 
 
-def sync(root, command, apply):
+def sync(root, command, apply, github=None, branch=None):
     cfg = config(root)
     before = read(root, LOCK)
     now = view(project_names(inventory(root, False)))
@@ -111,6 +111,8 @@ def sync(root, command, apply):
     else:
         after = now
     diff = dict(command=command, previous=before, proposed=after, changed=before != after)
+    import execution
+    diff["execution"] = execution.setup(root, cfg, github, branch)
     removed = set(before["discovery"]["signals"]) - set(after["discovery"]["signals"]) - set(cfg["profiles"])
     diff.update(removed_profiles=sorted(removed), preserved=["project.json", "project rules", "adapters"])
     if apply and before != after:
@@ -153,9 +155,14 @@ def execute(a):
         )
     if cmd == "init":
         from harness import welcome
-        return dict(init(root, a.profile, a.goal, a.level), setup=welcome())
+        import execution
+        policy = dict(profile=a.execution)
+        if a.github or a.branch:
+            policy.update(github=a.github, branch=a.branch)
+        result = init(root, a.profile, a.goal, a.level, policy)
+        return dict(result, setup=welcome(), execution=execution.setup(root, config(root), a.github, a.branch))
     if cmd in ("adapt", "upgrade", "rollback"):
-        return sync(root, cmd, a.apply)
+        return sync(root, cmd, a.apply, a.github, a.branch)
     if cmd in ACTIONS:
         import flow
 
@@ -292,7 +299,12 @@ def _parser(selected):
             c.add_argument("--role", choices=["product", "technical"], default="product")
         if cmd == "init":
             c.add_argument("--profile", action="append", choices=sorted(CATALOG), default=[])
+            import execution
+            c.add_argument("--execution", choices=execution.PROFILES, default="local-first")
             c.add_argument("--goal", default="")
+        if cmd in ("init", "adapt", "upgrade", "rollback"):
+            c.add_argument("--github")
+            c.add_argument("--branch")
         if cmd in ("adapt", "upgrade", "rollback"):
             c.add_argument("--apply", action="store_true")
         elif cmd not in ("inspect", "release"):
@@ -387,6 +399,8 @@ def main():
             else:
                 print(json.dumps(result, indent=2, ensure_ascii=False))
             if a.command in ATTENTION and result["attention"]:
+                return 1
+            if a.command == "actions" and a.sync and not result["ready"]:
                 return 1
             if a.command in ("benchmark", "performance") and result.get("complete") is False:
                 return 1

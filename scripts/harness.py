@@ -103,10 +103,14 @@ def setup(root, a):
     if not (a.defaults or a.policy or a.ceilings):
         need(not a.apply and not a.approve, "Choose defaults or an explicit policy first")
         answer = dict(welcome(), host=host, modes=list(mp.MODES))
+        import execution
+        answer["execution"] = execution.summary(root, ws.config(root) if ws.safe(root, ws.CONFIG).exists() else {})
+        answer["execution_options"] = execution.PROFILES
         if a.guided:
             answer["questions"] = [
                 "What are you building, for whom, on which platforms and in which languages?",
                 "Which checks, privacy rules and release approvals must stay in place?",
+                "Which platforms need distinct evidence? Choose local-only, local-first, hybrid or ci-required.",
                 "Choose economy, balanced, quality or manual. Which tasks need independent experts?",
                 "Which verified agents, exact models, effort levels and providers may access this project?",
                 "Which accounts share quota, when does it reset and what reserve should remain?",
