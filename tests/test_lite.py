@@ -97,21 +97,224 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
         self.assertEqual(self.run_local(self.cli("lite"), 1)["failed"], "l10n")
         self.cli("lite", "--gate", code=1)
 
-    def test_commit_is_not_a_reset_and_staging_is_bound(self):
+    def test_commit_keeps_result_for_same_bytes_and_is_not_a_reset(self):
         self.ui.write_bytes(b"new")
         self.git("add", ".")
         item = self.cli("lite")
         self.run_local(item)
         self.git("commit", "-qm", "Label")
-        self.assertEqual(self.cli("lite", "--gate", code=1)["status"], "missing")
-        self.assertEqual(self.cli("lite")["base"], self.base)
-        self.run_local(item, 2)
+        self.assertEqual(self.cli("lite", "--gate")["status"], "passed")
+        after = self.cli("lite")
+        self.assertEqual((after["base"], after["diff"]), (self.base, item["diff"]))
+        self.assertNotEqual(after["head"], self.base)
         self.ui.write_bytes(b"changed")
-        self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+        self.assertEqual(self.cli("lite", "--gate", code=1)["status"], "missing")
+        self.run_local(item, 2)
+        self.cli("lite", "--anchor", self.base, code=2)
+
+    def test_repeat_edit_after_commit_or_staging_stays_local(self):
+        self.ui.write_bytes(b"new")
+        self.git("commit", "-qam", "Label")
+        self.ui.write_bytes(b"changed")
+        self.assertEqual(self.cli("route", "change")["mode"], "LITE")
+        item = self.cli("lite")
         self.git("add", ".")
         self.ui.write_bytes(b"partial")
+        staged = self.cli("lite")
+        self.assertEqual(staged["tier"], "lite")
+        self.assertNotEqual(staged["diff"], item["diff"])
+        self.run_local(staged)
+        # A different staged version is another input even with the same file on disk.
+        self.git("add", ".")
+        self.assertEqual(self.cli("lite", "--gate", code=1)["status"], "missing")
+
+    def test_committed_or_staged_danger_stays_visible(self):
+        def restore():
+            self.git("reset", "-q", "--hard", self.base)
+
+        for body, tier, code in ((b"removeItem()", "full", 1), (b"URLSession.shared", "standard", 0)):
+            for store in (("commit", "-qam", "Hidden"), ("add", ".")):
+                with self.subTest(body=body, store=store[0]):
+                    self.ui.write_bytes(body)
+                    self.git(*store)
+                    self.ui.write_bytes(b"harmless")
+                    self.assertEqual(self.cli("lite", code=code)["tier"], tier)
+                    restore()
+        original = self.ui.read_bytes()
+        for store in (("commit", "-qam", "Hidden"), ("add", ".")):
+            self.ui.write_bytes(b"removeItem()")
+            self.git(*store)
+            self.ui.write_bytes(original)
+            self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+            restore()
+
+    def test_review_survives_commit_but_not_edit(self):
+        self.ui.write_bytes(b"URLSession.shared")
+        item = self.cli("lite")
+        run = self.run_local(item, 1)
+        self.cli("--session", "review", "lite", "--approve", run["run"], "--trust", item["diff"],
+                 "--finding", "Checked the failure state and retry")
+        self.git("commit", "-qam", "Request")
+        self.assertEqual(self.cli("lite", "--gate")["status"], "passed")
+        self.ui.write_bytes(b"URLSession.shared()")
+        self.assertEqual(self.cli("lite", "--gate", code=1)["status"], "missing")
+
+    def test_danger_follows_the_edit_not_the_whole_file(self):
+        lines = ["func clean() { removeItem() }", "let padding = 8", "let label = 1"]
+        self.ui.write_text("\n".join(lines), encoding="utf8")
+        self.file("README.md", "Uses ScreenCaptureKit and Keychain.")
+        self.git("add", ".")
+        self.cli("adapt", "--apply")
+        self.git("add", ".")
+        self.git("commit", "-qm", "Existing code")
+        self.cli("lite", "--anchor", self.git("rev-parse", "HEAD"))
+        self.file("README.md", "Uses ScreenCaptureKit and the Keychain.")
+        self.assertEqual(self.cli("lite")["tier"], "lite")
+        self.ui.write_text("\n".join([lines[0], "let padding = 9", lines[2]]), encoding="utf8")
+        near = self.cli("lite")
+        self.assertEqual(near["tier"], "standard")
+        self.assertIn("sensitive file", near["reasons"][0])
+        for body in (lines[1:], [lines[0].replace("()", "(path)"), *lines[1:]]):
+            self.ui.write_text("\n".join(body), encoding="utf8")
+            self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+
+    def test_debug_uses_the_local_diff(self):
+        self.assertEqual(self.cli("route", "debug")["mode"], "PREVIEW")
+        self.ui.write_bytes(b"fixed")
+        self.assertEqual(self.cli("route", "debug")["mode"], "LITE")
+        self.assertEqual(self.cli("route", "debug", "--risk", "data")["mode"], "FULL")
+        self.file("Sources/App/UI/CaptureController.swift", "fixed()")
+        self.assertEqual(self.cli("route", "debug")["mode"], "FULL")
+
+    def test_browser_tests_elsewhere_do_not_disable_local_checks(self):
+        self.file("site/playwright.config.ts", "export default {}")
+        self.git("add", ".")
+        self.cli("adapt", "--apply")
+        self.git("add", ".")
+        self.git("commit", "-qm", "Site tests")
+        self.cli("lite", "--anchor", self.git("rev-parse", "HEAD"))
+        self.assertEqual(self.cli("lite")["status"], "clean")
+        self.ui.write_bytes(b"change")
+        self.assertEqual(self.cli("route", "change")["mode"], "LITE")
+        self.file("Sources/App/UI/browser_panel.swift", "new")
+        self.assertIn("stronger mandatory", self.cli("lite", code=1)["reasons"][0])
+
+    def test_claude_folder_is_local_state(self):
+        self.file(".git/info/exclude", ".claude/\n")
+        self.file(".claude/settings.local.json", "{}")
+        self.ui.write_bytes(b"change")
+        self.assertEqual(self.cli("lite")["tier"], "lite")
+        self.git("worktree", "add", "-q", ".claude/worktrees/peer", "-b", "peer")
+        self.assertEqual(self.cli("lite")["tier"], "lite")
+        self.file(".git/info/exclude", ".claude/worktrees/\n.claude/settings.local.json\n")
+        self.assertEqual(self.cli("lite")["tier"], "lite")
+        self.file(".git/info/exclude", ".claude/\n")
+        self.file(".claude/tool.swift", "removeItem()")
+        self.assertIn("ignored", self.cli("lite", code=1)["reasons"][0])
+
+    def test_reviewed_ignored_names_are_exact_and_bound(self):
+        self.file(".git/info/exclude", "local.properties\nbuild-number\napp/build/\nSecrets.swift\n")
+        for name in ("local.properties", "build-number", "app/build/out.bin"):
+            self.file(name, "generated")
+        self.ui.write_bytes(b"change")
+        self.assertIn("ignored", self.cli("lite", code=1)["reasons"][0])
+        self.ui.write_bytes(b'Text("Ready")')
+        cfg = ws.config(self.root)
+        cfg["lite"]["ignored"] = ["local.properties", "build-number", "app/build/**"]
+        ws.save(self.root, ws.CONFIG, cfg)
+        self.assertIn("policy changed", self.cli("lite", code=1)["reasons"][0])
+        self.git("commit", "-qam", "Reviewed names")
+        self.cli("lite", "--anchor", self.git("rev-parse", "HEAD"))
+        self.ui.write_bytes(b"change")
+        self.assertEqual(self.cli("lite")["tier"], "lite")
+        self.file("Sources/App/UI/Secrets.swift", "let key = 1")
+        self.assertIn("ignored", self.cli("lite", code=1)["reasons"][0])
+        for bad in ("**", "*/**", "/etc", "../x", "", 7):
+            cfg["lite"]["ignored"] = [bad]
+            ws.save(self.root, ws.CONFIG, cfg)
+            self.assertIn("lite.areas", self.cli("lite", code=2))
+
+    def test_invisible_history_including_a_restored_deletion(self):
+        for data in (b"removeItem()", b"\xff", b"X\0Y", None):
+            with self.subTest(data=data):
+                self.ui.unlink() if data is None else self.ui.write_bytes(data)
+                self.git("commit", "-qam", "Intermediate")
+                self.ui.write_bytes(b"final")
+                self.git("add", ".")
+                self.git("commit", "-qm", "Later version")
+                self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+                self.git("reset", "-q", "--hard", self.base)
+
+    def test_repeated_commits_preserve_the_same_checked_input(self):
+        self.ui.write_bytes(b"first")
+        self.git("commit", "-qam", "First")
+        self.ui.write_bytes(b"second")
+        item = self.cli("lite")
+        self.run_local(item)
+        self.git("commit", "-qam", "Second")
+        self.assertEqual(self.cli("lite", "--gate")["status"], "passed")
+        self.cli("lite", "--anchor", self.git("rev-parse", "HEAD"), code=2)
+        self.cli("lite", "--advance", code=2)
+        self.assertEqual(self.cli("lite")["base"], self.base)
+        self.git("update-index", "--assume-unchanged", "Sources/App/UI/Title.swift")
         self.assertEqual(self.cli("lite", code=1)["tier"], "full")
-        self.cli("lite", "--anchor", self.base, code=2)
+
+    def test_new_tracked_path_removed_from_index(self):
+        path = "Sources/App/UI/New.swift"
+        self.file(path, "new")
+        self.git("add", path)
+        self.git("commit", "-qm", "Added")
+        self.git("rm", "--cached", path)
+        self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+
+    def test_ignored_scope_cannot_hide_inputs_or_a_mapped_tree(self):
+        cfg = ws.config(self.root)
+        for bad in ("a*/**", "app/**/build/**", "x:/temp", "./dist/**", ".env", "scripts/build/**",
+                    "Sources/App/UI/**", "app/build", "app//build/**", "private.swift"):
+            cfg["lite"]["ignored"] = [bad]
+            with self.assertRaises(ValueError):
+                lite.validate(cfg)
+        self.file("app/build/data", "ignored")
+        spec = dict(areas=[dict(paths=["app/*/data"])], ignored=["app/build/**"])
+        self.assertTrue(lite._hidden(self.root, "app/build", spec))
+        self.file(".claude/settings.local.json/tool.swift", "hidden")
+        self.assertTrue(lite._hidden(self.root, ".claude", spec))
+
+    def test_new_worktree_gets_only_a_fresh_baseline(self):
+        main = self.root
+        other = self.root.parent / "peer"
+        self.git("worktree", "add", "-q", "--detach", str(other), self.base)
+        self.root = other
+        source = main / "Sources/App/UI/Title.swift"
+        source.write_bytes(b"pending")
+        self.cli("lite", "--anchor-from", str(main), code=2)
+        source.write_bytes(b'Text("Ready")')
+        result = self.cli("lite", "--anchor-from", str(main))
+        self.assertEqual(result["base"], self.base)
+        self.assertFalse(result["release_evidence"])
+        self.assertNotEqual(lite._load(other, lite.BASE)["epoch"], lite._load(main, lite.BASE)["epoch"])
+        self.assertFalse(lite._load(other, lite.LAST))
+        self.cli("lite", "--anchor-from", str(main), code=2)
+
+    def test_maps_are_offered_and_wff_docs_can_import_a_sibling(self):
+        item = self.cli("setup", "--guided")
+        self.assertTrue(item["lite_configured"])
+        self.assertIn("examples/lite-wff.json", item["lite_maps"])
+        self.file("scripts/helper.py", "VALUE = 42\n")
+        self.file("scripts/check_documentation.py", "import helper\nassert helper.VALUE == 42\n")
+        watch = json.loads((HOME / "examples" / "lite-wff.json").read_text("utf8"))
+        self.assertEqual(lite._check(self.root, dict(lite=watch), "docs"), "exit-zero")
+        self.assertFalse((self.root / "scripts/__pycache__").exists())
+
+    def test_executable_docs_and_hidden_binary_resources(self):
+        self.file("README.md", "Run rm -rf output")
+        self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+        self.file("README.md", "safe prose")
+        label = next(self.root.rglob("*.strings"))
+        label.write_bytes(b"\xff")
+        self.git("add", ".")
+        label.write_bytes(b"translated")
+        self.assertEqual(self.cli("lite", code=1)["tier"], "full")
 
     def test_strict_rules_and_new_paths(self):
         self.file("Sources/App/UI/Header.swift", "struct Header {}")

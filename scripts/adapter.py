@@ -254,13 +254,44 @@ def _junit(path, *, swift=None):
     return count
 
 
-def _swift(report):
+def _build_jobs(ceiling):
+    if ceiling == 1:
+        return 1
+    # Isolated adapter runs have no sibling imports on sys.path.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        import resources
+        capacity = resources.ready(Path.cwd(), {})["available_workers"]
+    finally:
+        sys.path.pop(0)
+    return max(1, min(ceiling, capacity))
+
+
+def _swift_incomplete(log):
+    # Strip terminal colors before checking XCTest summaries and Swift Testing events.
+    clean = re.sub(rb"\x1b\[[0-9;]*m", b"", log)
+    for line in clean.splitlines():
+        if re.match(rb"^\s*Executed \d+ tests?\b", line):
+            if re.search(rb"\b(?:skipped|cancelled|expected failures?)\b", line, re.I):
+                return True
+        if re.search(rb"(?:^\s*|:\s*)(?:Test )?(?:skipped|cancelled|known issue|expected failure)\b", line, re.I):
+            return True
+        if not re.match(rb"^\s*(?:[^\w\s]+\s*)?(?:Test|Suite)\b", line):
+            continue
+        # Names are free text. Result words after the name are significant.
+        event = re.sub(rb"'[^']*'|\"[^\"]*\"", b"NAME", line)
+        if re.search(rb"\b(?:skipped|cancelled|failed|known issues?|expected failures?)\b", event, re.I):
+            return True
+    return False
+
+
+def _swift(report, ceiling=1):
     if "_SWIFTPM_SKIP_TESTS_LIST" in os.environ:
         raise ValueError("Remove the SwiftPM skip override")
     # Parallel mode emits XCTest XML. Verbose mode exposes XCTSkip, which
     # SwiftPM can otherwise record as a passing case in that XML.
     command = ["swift", "test", "--enable-xctest", "--enable-swift-testing",
-               "--parallel", "--num-workers", "1", "--jobs", "1", "--verbose",
+               "--parallel", "--num-workers", "1", "--jobs", str(_build_jobs(ceiling)), "--verbose",
                "--xunit-output", str(report)]
     with tempfile.TemporaryFile() as stream:
         subprocess.run(command, check=True, stdin=subprocess.DEVNULL,
@@ -268,8 +299,7 @@ def _swift(report):
         stream.seek(0)
         limit = 16 * 1024 * 1024
         log = stream.read(limit + 1)
-    incomplete = rb"\b(skipped|cancelled|known issues?|expected failures?)\b|^.{0,8}(Test|Suite) [^\r\n]* failed\b"
-    if len(log) > limit or re.search(incomplete, log, re.I | re.M):
+    if len(log) > limit or _swift_incomplete(log):
         raise ValueError("Incomplete Swift run")
     xctest = _junit(report, swift="xctest")
     testing = _junit(report.with_name("report-swift-testing.xml"), swift="swift-testing")
@@ -294,8 +324,9 @@ def _run(argv):
             command = [sys.executable, "-I", "-B", "-X", "pycache_prefix=" + temp,
                        "-c", worker,
                        str(Path(__file__).resolve()), args.start, args.pattern, str(report)]
-        elif argv == ["swift"]:
-            return _swift(Path(temp) / "report.xml")
+        elif argv == ["swift"] or (len(argv) == 3 and argv[:2] == ["swift", "--build-jobs"]
+                                   and argv[2] in ("1", "2", "3", "4")):
+            return _swift(Path(temp) / "report.xml", int(argv[-1]) if len(argv) == 3 else 1)
         elif argv[:2] == ["junit", "--"] and any("{xml}" in a for a in argv[3:]):
             report = Path(temp) / "report.xml"
             command = [a.replace("{xml}", str(report)) for a in argv[2:]]

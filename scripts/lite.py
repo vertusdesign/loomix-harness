@@ -2,9 +2,10 @@
 
 from fnmatch import fnmatchcase
 from collections import Counter
+from difflib import SequenceMatcher
 from hashlib import new as hasher
 import os
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 import re
 import secrets
 import subprocess
@@ -14,7 +15,7 @@ import time
 import flow
 import gate
 from lanes import git, OID
-from profiles import RULES
+from profiles import RULES, discover
 import workspace as ws
 from workspace import need
 
@@ -24,11 +25,14 @@ TIERS = ("lite", "standard", "full")
 GUARDED = {"package.swift", "package.resolved", "makefile", "gnumakefile", "dockerfile", "androidmanifest.xml",
            "project.pbxproj", "gradlew", "podfile", "package.json", "pyproject.toml",
            "cargo.toml", "info.plist", "cmakelists.txt", "requirements.txt", "gemfile"}
+OUTPUTS = {".build", ".gradle", "build", "dist", "DerivedData"}
 RESOURCES = {".strings", ".stringsdict", ".xcstrings", ".po", ".txt", ".md", ".rst"}
 DANGER = re.compile(r"removeItem|unlink\s*\(|rmtree|rm\s+-rf|drop\s+table|deleteRecursively|"
                     r"SecItem|Keychain|codesign|entitlement|signingConfig|keystore|migrat|"
                     r"schemaVersion|requestAccess|CGRequest|AXIsProcessTrusted|uses-permission|"
                     r"NS\w+UsageDescription|ScreenCaptureKit|SCStream|Process\s*\(|Runtime\.getRuntime", re.I)
+EXECUTABLE = re.compile(r"\b(?:rm\s+-[a-z]*[rf]|drop\s+table|codesign|uses-permission)\b|"
+                        r"(?:removeItem|unlink|rmtree|deleteRecursively|requestAccess|Process)\s*\(", re.I)
 REVIEW = re.compile(r"URLSession|https?://|NWConnection|OkHttp|\bactor\b|DispatchQueue|"
                     r"@unchecked\s+Sendable|Task\.detached|NSLock|\bsynchronized\b", re.I)
 
@@ -37,6 +41,9 @@ def register(sub):
     p = sub.add_parser("lite", allow_abbrev=False, help="Preview reviewed local checks for the working tree")
     group = p.add_mutually_exclusive_group()
     group.add_argument("--anchor", metavar="COMMIT", help="Pin the reviewed clean starting commit by full ID")
+    group.add_argument("--anchor-from", metavar="CHECKOUT", type=Path,
+                       help="Start a fresh worktree at the identical reviewed sibling baseline")
+    group.add_argument("--advance", action="store_true", help="Move the baseline after verifying the current seal")
     group.add_argument("--run", action="store_true")
     group.add_argument("--approve", metavar="RUN", help="Record a separate session's local STANDARD review")
     group.add_argument("--gate", action="store_true")
@@ -49,7 +56,7 @@ def register(sub):
 def validate(cfg):
     spec = cfg["lite"]
     error = "Check lite.areas and lite.checks in .loom/project.json against references/lite.md"
-    need(type(spec) is dict and {"areas"} <= spec.keys() <= {"areas", "checks", "timeout_seconds"}
+    need(type(spec) is dict and {"areas"} <= spec.keys() <= {"areas", "checks", "timeout_seconds", "ignored"}
          and type(spec["areas"]) is list and 0 < len(spec["areas"]) <= 128, error)
     names = {c["id"] for c in cfg["checks"]}
     extra = spec.get("checks", {})
@@ -58,6 +65,22 @@ def validate(cfg):
         need(re.fullmatch("[a-z0-9_-]{1,64}", key) and type(args) is list and args
              and all(type(s) is str and s.strip() and "\0" not in s for s in args)
              and not args[0].lower().endswith((".cmd", ".bat")), error)
+    ignored = spec.get("ignored", [])
+    need(type(ignored) is list and len(ignored) <= 64, error)
+    for pattern in ignored:
+        need(type(pattern) is str, error)
+        path = pattern.removesuffix("/**")
+        need(all(re.fullmatch(r"[\w.-]+", part) and not part.endswith(".")
+                 for part in path.split("/")) and not set(path.lower().split("/")) & {
+                     ".git", ".loom", ".claude", "tools", "scripts", "test", "tests", "ci", "gradle",
+                     "src", "sources", "resources", "secrets", "buildsrc"}, error)
+        # A subtree exemption is for a named disposable output directory only.
+        leaf = path.split("/")[-1]
+        if pattern != path:
+            need(leaf in OUTPUTS, error)
+        else:
+            need(leaf == "local.properties" or re.fullmatch(r"[\w.-]*build[-_.]?number", leaf, re.I), error)
+    need(len(set(ignored)) == len(ignored), error)
     limit = spec.get("timeout_seconds", 300)
     need(type(limit) is int and 1 <= limit <= 3600, error)
     for area in spec["areas"]:
@@ -124,7 +147,7 @@ def _identity(root):
     return git(root, "rev-parse", "--verify", "HEAD^{commit}")
 
 
-def anchor(root, commit):
+def anchor(root, commit, *, sibling=None, advance=False):
     need(OID.fullmatch(commit) and _identity(root) == commit, "Use the full reviewed HEAD commit for --anchor")
     files = {}
     plan, cfg = ws.plan(root, snapshot=files)
@@ -134,6 +157,30 @@ def anchor(root, commit):
          and tree == _tree(root, True) and set(tree) == set(files)
          and all(line.startswith("H ") for line in git(root, "ls-files", "-v", "-z").split("\0") if line)
          and _identity(root) == commit, "Anchor a reviewed, clean and fully tracked checkout without a managed task")
+    existing = _load(root, BASE)
+    if sibling is not None:
+        from relay import git_dirs
+        need(not existing and sibling.is_absolute() and not str(sibling).startswith(("//", "\\\\")),
+             "Use a fresh checkout and a local absolute sibling path")
+        peer = sibling.resolve(strict=True)
+        common, _ = git_dirs(root, observe=True)
+        git_dirs(peer, expected=common)
+        source = _load(peer, BASE)
+        need(peer != root and _identity(peer) == commit and source.get("commit") == commit
+             and source.get("checkout") == ws.checkout(peer) and source.get("engine") == ws.engine()
+             and source.get("config") == ws.digest(cfg) and source.get("tree") == tree
+             and source.get("files") == files and _tree(peer, True) == tree
+             and ws.inventory(peer) == files and not flow.active(peer),
+             "Use a clean sibling pinned to this exact baseline")
+    if advance:
+        need(gate.evidence(root, plan, cfg, "verify")["status"] == "verified",
+             "Verify the exact managed candidate first")
+        need(_identity(root) == commit and ws.inventory(root) == files and _tree(root, True) == tree,
+             "Checkout changed during verification")
+    elif existing and existing.get("commit") != commit:
+        need(existing.get("config") != ws.digest(cfg) or existing.get("engine") != ws.engine()
+             or existing.get("files", {}).get(ws.LOCK) != files.get(ws.LOCK),
+             "Keep the existing baseline during edits. Use lite --advance after managed verification")
     record = dict(checkout=ws.checkout(root), engine=ws.engine(), commit=commit, files=files, tree=tree,
                   epoch=secrets.token_hex(16), config=ws.digest(cfg))
     _store(root, LAST, {})
@@ -147,7 +194,8 @@ def _protected(path):
             or p.name.endswith((".entitlements", ".plist", ".gradle", ".gradle.kts", ".lock",
                                 ".sh", ".ps1", ".cmd", ".bat", ".xcconfig", ".sql", ".pem", ".key"))
             or set(p.parts) & {"tests", "test", "scripts", "tools", "gradle", "ci", "buildsrc"}
-            or "capturecontroller" in p.name or "recorder" in p.parts or "capture" in p.parts)
+            or "capturecontroller" in p.name
+            or set(p.parts) & {"capture", "recorder"})
 
 
 def _matches(name, pattern):
@@ -162,7 +210,7 @@ def _matches(name, pattern):
     return all(fnmatchcase(part, pat) for part, pat in zip(path, glob))
 
 
-def _classify(root, cfg, base, files, changes):
+def _classify(root, cfg, base, files, changes, pending):
     from escalation import assess
     spec = cfg["lite"]
     before = base["files"]
@@ -198,32 +246,49 @@ def _classify(root, cfg, base, files, changes):
             text = data.decode("utf-8-sig")
         except UnicodeError:
             return "full", ["unsupported encoding: " + name], []
-        if DANGER.search(text):
-            return "full", ["sensitive operation: " + name], []
         catalog = path.name.lower() == "strings.xml" and any(
             part.startswith("values") for part in name.split("/"))
-        if suffix not in RESOURCES and not catalog:
+        resource = suffix in RESOURCES or catalog
+        if not resource:
             code.append(name)
             if len(code) > 20:
                 return "full", ["large scope"], []
-            prior = ""
-            if name in before:
-                oid = base["tree"][name][1]
-                need(OID.fullmatch(oid), "Check the lite anchor")
-                if int(git(root, "cat-file", "-s", oid)) > 2 * 1024**2:
-                    return "full", ["large prior input"], []
-                original = git(root, "cat-file", "blob", oid, raw=True)
-                prior = original.decode("utf-8-sig", "replace")
-                if b"\0" in original or DANGER.search(prior):
-                    return "full", ["sensitive prior input: " + name], []
-            delta = Counter(text.splitlines())
-            delta.subtract(prior.splitlines())
+        versions = []
+        for oid in ([base["tree"][name][1]] if name in before else []) + pending.get(name, []):
+            need(OID.fullmatch(oid), "Check the lite anchor")
+            if int(git(root, "cat-file", "-s", oid)) > 2 * 1024**2:
+                return "full", ["large prior input: " + name], []
+            raw = git(root, "cat-file", "blob", oid, raw=True)
+            if b"\0" in raw:
+                return "full", ["binary prior input: " + name], []
+            try:
+                versions.append(raw.decode("utf-8-sig"))
+            except UnicodeError:
+                return "full", ["unsupported prior encoding: " + name], []
+        if name not in before:
+            versions.insert(0, "")
+        prior = versions[0].splitlines()
+        for version in versions[1:] + [text]:
+            current = version.splitlines()
+            delta = Counter(current)
+            delta.subtract(prior)
+            edits = [line for line, n in delta.items() if n]
+            if resource:
+                # Allow descriptive mentions. Keep executable examples and permission changes guarded.
+                if any(EXECUTABLE.search(line) for line in edits):
+                    return "full", ["sensitive example: " + name], []
+                continue
+            if DANGER.search(version) or DANGER.search(versions[0]):
+                if len(prior) + len(current) > 6000:
+                    return "full", ["large sensitive input: " + name], []
+                for op, i, j, k, end in SequenceMatcher(None, prior, current).get_opcodes():
+                    if op != "equal" and any(DANGER.search(line) for line in prior[i:j] + current[k:end]):
+                        return "full", ["sensitive operation: " + name], []
+                raise_to("standard", "sensitive file: " + name)
             lines += sum(abs(n) for n in delta.values())
-            if lines > 400 or (not any(delta.values()) and prior.splitlines() != text.splitlines()):
+            if lines > 400 or (not edits and prior != current):
                 raise_to("standard", "large or reordered edit")
-            if REVIEW.search(prior):
-                raise_to("standard", "prior review signal: " + name)
-            if REVIEW.search(text) or suffix in {".xml", ".json"}:
+            if REVIEW.search(versions[0]) or REVIEW.search(version) or suffix in {".xml", ".json"}:
                 raise_to("standard", "review signal: " + name)
     signals = set(assess(changed=code)["reasons"])
     if signals - {"wide-change"} or len(code) > 20:
@@ -233,19 +298,67 @@ def _classify(root, cfg, base, files, changes):
     return TIERS[max(ranks)], reasons, list(dict.fromkeys(checks))
 
 
-def _hidden(name, spec):
-    if PurePosixPath(name).name.casefold() == ".ds_store" or name == ".claude/settings.local.json":
-        return False
-    # A sibling outside the path map can still be compiled into the same product.
-    # Only tolerate conventional top-level build output outside the map.
-    if name not in (".build", ".gradle", "build", "dist", "DerivedData"):
+def _hidden(root, name, spec):
+    path = root / name
+    if ws.link(path.lstat()):
         return True
+    if PurePosixPath(name).name.casefold() == ".ds_store":
+        return not path.is_file()
+    # A pruned directory could itself contain a mapped path.
     for area in spec["areas"]:
         for pattern in area["paths"]:
-            # A pruned directory could contain a mapped file.
-            if _matches(name, pattern) or _matches(name, "/".join(pattern.split("/")[:len(name.split("/"))])):
+            prefix = "/".join(pattern.split("/")[:len(name.split("/"))])
+            if any(_matches(name.casefold(), pat.casefold()) for pat in (pattern, prefix)):
                 return True
-    return False
+    if name == ".claude":
+        return not path.is_dir() or any(_hidden(root, ".claude/" + p.name, spec) for p in path.iterdir())
+    if name == ".claude/settings.local.json":
+        return not path.is_file()
+    if name == ".claude/worktrees" or name in OUTPUTS:
+        return not path.is_dir()
+    for pattern in spec.get("ignored", []):
+        if pattern == name + "/**":
+            return not path.is_dir()
+        if pattern == name:
+            return not path.is_file()
+    return True
+
+
+def _history(root, anchor, head, changed, files):
+    """Collect every distinct off-disk blob in a short linear history, oldest first."""
+    seen, pending = set(), {}
+    if head == anchor:
+        return pending
+    rows = git(root, "rev-list", "--parents", "--max-count=33", anchor + ".." + head).splitlines()
+    previous = anchor
+    if len(rows) > 32:
+        return None
+    for row in reversed(rows):
+        parts = row.split()
+        if len(parts) != 2 or parts[1] != previous or not OID.fullmatch(parts[0]):
+            return None
+        current = parts[0]
+        raw = git(root, "diff", "--raw", "-z", "--no-abbrev", "--no-ext-diff", "--no-textconv",
+                  "--no-renames", previous, current, "--", raw=True)
+        fields = raw.decode("utf8").split("\0")
+        if fields.pop() or len(fields) % 2:
+            return None
+        for desc, name in zip(fields[::2], fields[1::2]):
+            old, mode, _, oid, status = desc.split()
+            if (name not in changed or name not in files or status not in ("A", "M")
+                    or (status == "A" and mode != "100644")
+                    or (status == "M" and old != ":" + mode) or mode not in ("100644", "100755")
+                    or not OID.fullmatch(oid)):
+                return None
+            if (name, oid) in seen:
+                continue
+            seen.add((name, oid))
+            if len(seen) > 512:
+                return None
+            if not _blob(root, name, [mode, oid]):
+                pending.setdefault(name, []).append(oid)
+        previous = current
+    return pending if previous == head else None
 
 
 def preview(root, cfg, risks=(), level=None, files=None, exclusions=None):
@@ -271,7 +384,7 @@ def preview(root, cfg, risks=(), level=None, files=None, exclusions=None):
     if files is None:
         exclusions = set()
         files = ws.inventory(root, exclusions=exclusions)
-    if exclusions is None or any(_hidden(n, cfg["lite"]) for n in exclusions):
+    if exclusions is None or any(_hidden(root, n, cfg["lite"]) for n in exclusions):
         return full("ignored inputs overlap mapped areas or check infrastructure")
     current = ws.view(ws.project_names(files))
     lock = ws.read(root, ws.LOCK)
@@ -280,35 +393,41 @@ def preview(root, cfg, risks=(), level=None, files=None, exclusions=None):
     profiles, floor, _ = ws.policy(current["discovery"], cfg, level)
     if (floor in ("critical", "release") or cfg["floor"] == "strict" or cfg["models"]
             or set(profiles) & {"native", "backend", "persistence", "data", "stateful", "automation"}
-            or cfg.get("engineering") or set(current["discovery"]["hints"]) & {"browser", "sqlite", "telegram"}):
+            or cfg.get("engineering")):
         return full("project has stronger mandatory controls")
     prior = base["files"]
     changed = sorted(n for n in prior.keys() | files.keys() if prior.get(n) != files.get(n))
+    if (set(current["discovery"]["hints"]) & {"sqlite", "telegram"}
+            or changed and set(discover(changed)["hints"]) & {"browser", "sqlite", "telegram"}):
+        return full("change has stronger mandatory controls")
     tree, index = _tree(root), _tree(root, True)
     if (set(tree) - files.keys() or set(index) - files.keys() or prior.keys() - index.keys()
-            or prior.keys() - tree.keys()):
+            or prior.keys() - tree.keys() or tree.keys() - index.keys()):
         return full("deleted or hidden tracked input")
+    if len(changed) > 512 or any(not row.startswith("H ") for row in
+                                 git(root, "ls-files", "-v", "-z").split("\0") if row):
+        return full("large change or hidden index flags")
+    pending = _history(root, base["commit"], head, set(changed), files)
+    if pending is None:
+        return full("hidden or deleted committed input, mode change or complex history")
     for name in index:
         if ((name in prior and index[name][0] != base["tree"][name][0])
                 or (name not in prior and index[name][0] != "100644")):
             return full("file type or executable bit changed")
-        if index[name] != tree.get(name) and (name not in changed or not _blob(root, name, index[name])):
-            return full("partial staging or index mismatch")
+        if index[name] != tree.get(name) and not _blob(root, name, index[name]):
+            if name not in changed:
+                return full("partial staging or index mismatch")
+            pending.setdefault(name, []).append(index[name][1])
         if name in tree and index[name][0] != tree[name][0]:
             return full("staged mode change")
-    committed = git(root, "diff", "--no-ext-diff", "--no-textconv", "--no-renames",
-                    "--name-only", "-z", base["commit"], head, "--", raw=True)
-    affected = set(committed.decode("utf8").split("\0")) - {""}
-    if (affected - set(changed) or any(name not in tree or not _blob(root, name, tree[name])
-                                      for name in affected)):
-        return full("a committed change is hidden by working edits")
     if not changed:
         return dict(tier="clean", status="clean", checks=[], reasons=[], release_evidence=False,
                     next="Preview again after editing")
-    tier, reasons, checks = _classify(root, cfg, base, files, changed)
+    tier, reasons, checks = _classify(root, cfg, base, files, changed, pending)
     if tier == "full":
         return full(reasons[0])
-    token = ws.digest([base, head, index, files, cfg, os.name, sys.version, sys.executable])
+    # Bind the inspected bytes, not the commit. Committing the same files keeps their result.
+    token = ws.digest([base, pending, files, cfg, os.name, sys.version, sys.executable])
     return dict(status="preview", base=base["commit"], head=head, tier=tier, files=len(changed),
                 reasons=reasons, checks=checks, diff=token, release_evidence=False,
                 next="Review the diff and checks, then run lite --run --trust " + token)
@@ -371,6 +490,8 @@ def command(root, a):
     cfg = ws.config(root)
     need("lite" in cfg, "Review references/lite.md and configure lite in .loom/project.json first")
     need(not a.finding or a.approve, "Use --finding only with --approve RUN")
+    if a.anchor_from is not None or a.advance:
+        return anchor(root, _identity(root), sibling=a.anchor_from, advance=a.advance)
     if a.anchor is not None:
         return anchor(root, a.anchor)
     item = preview(root, cfg, a.risk, a.level)

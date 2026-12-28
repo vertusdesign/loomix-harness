@@ -416,7 +416,7 @@ def command(root, a):
     route_view = []
 
     def project(now):
-        if (not now and set(a.intent) & BUILD and set(a.intent) <= {"change", "ui", "feature", "localization", "translate"}
+        if (not now and set(a.intent) & BUILD and set(a.intent) <= {"change", "debug", "ui", "feature", "localization", "translate"}
                 and not a.risk and not a.level):
             cfg = ws.config(root)
             if "lite" in cfg:

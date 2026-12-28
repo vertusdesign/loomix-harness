@@ -142,6 +142,39 @@ class SwiftTests(unittest.TestCase):
         self.invoke(xctest=report(empty=True), log=SWIFT, count=1)
         self.invoke(swift=report(True, True), log=XCTEST + "Test run with 0 tests passed after 0.1 seconds.", count=1)
 
+    def test_status_words_in_app_output_and_test_names(self):
+        self.invoke(log=XCTEST + '◇ Test "Cancelled upload is retried" started.\nframe skipped\n'
+                    + '✔ Test "Cancelled upload is retried" passed after 0.010 seconds.\n' + SWIFT, count=2)
+        for row in ('↷ Test "upload" skipped: no devices', 'Test Suite "Example" cancelled.',
+                    '↷ Suite Example skipped.', 'Test verify() passed with 1 known issue.',
+                    'Example.swift:3: Test skipped: memory', '\x1b[31mTest verify() failed.\x1b[0m'):
+            with self.subTest(row=row):
+                self.invoke(log=XCTEST + row + "\n" + SWIFT)
+
+    def test_swift_build_jobs_respect_both_limits(self):
+        for capacity, expected in ((0, 1), (2, 2), (4, 3)):
+            with patch.object(resources, "ready", return_value={"available_workers": capacity}):
+                self.assertEqual(adapter._build_jobs(3), expected)
+        for value in ("0", "5", "-1", "1.5"):
+            self.assertEqual(adapter.main(["swift", "--build-jobs", value]), 1)
+
+    def test_class_teardown_skip_blocks_full_and_selected_python(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "tests").mkdir()
+            file = root / "tests/test_example.py"
+            for skip in (False, True):
+                file.write_text("import unittest\nclass Example(unittest.TestCase):\n"
+                                "    def test_one(self): pass\n    @classmethod\n"
+                                "    def tearDownClass(cls): " + ("raise unittest.SkipTest('late')" if skip else "pass"))
+                for args in (["unittest", "--start", "tests"], ["cases"]):
+                    packet = json.dumps({"cases": ["test_example.Example.test_one"]}).encode()
+                    proc = subprocess.run([sys.executable, "-I", "-B", str(Path(adapter.__file__).resolve()), *args],
+                                          cwd=root, input=packet, capture_output=True)
+                    self.assertEqual(proc.returncode, int(skip), proc)
+                    if skip:
+                        self.assertEqual(proc.stdout, b"")
+
     def test_neither_engine_can_hide_incomplete_evidence(self):
         for testing in (False, True):
             good = report(testing)

@@ -2,7 +2,7 @@
 name: loomix-harness
 description: "Apply automatically in Loomix-bound projects. Route engineering, testing, releases, Design Harness, Loomix Design, UX research, localization, design systems, reviews, intake, writing, business decisions, market and competitor research, finance, KPIs, marketing, browser, video, motion design and interactive media. Guide setup and route specialists across approved Orca providers within budget."
 metadata:
-  version: "5.0.0-rc.2"
+  version: "5.0.0-rc.3"
 ---
 
 # Loomix Harness
@@ -45,7 +45,7 @@ Verify the root, scope, project and nested rules including provider overrides. P
 
 **Control feedback time.** Use [delivery](references/delivery.md) on changes. Inspect changed inputs and consumers. Run cheap probes first. Follow [admission](references/admission.md) before any expensive run. Check `admit plan` and `admit status`. Collect all required independent `admit review` findings before freezing. Use [worker limits](references/resources.md) and [combine](references/combine.md) compatible offers before qualification. Compare elapsed time with the target. Investigate the first failure before repeating. Check the shared destination even for disjoint tasks. Keep a single owner through promotion. Respect native queue and resume rules. Run full admission for integration risk, release and any stronger project requirement.
 
-**Local iteration.** When a project opts into [local checks](references/routing.md#local-iteration), use `route change --with-plan --read` before and after small edits. PREVIEW requires another assessment once the diff exists. Follow [LITE or STANDARD](references/lite.md) only within the approved scope. Never reset an anchor to clear pending work. Continue into managed acceptance for delivery, native obligations, shared effects or uncertainty. Observe long checks in the background where supported.
+**Local iteration.** When a project opts into [local checks](references/routing.md#local-iteration), use `route change --with-plan --read` before and after small edits. PREVIEW requires another assessment once the diff exists. Follow [LITE or STANDARD](references/lite.md) only within the approved scope. For local debugging check the same map. Keep reviewed ignored outputs separate from source inputs. Never reset an anchor to clear pending work. Continue into managed acceptance for delivery, native obligations, shared effects or uncertainty. Observe long checks in the background where supported.
 
 **Bound changes.** Run plan before and after changes. For substantive work follow [workflow](references/workflow.md) by stage and [acceptance](references/acceptance.md). Preserve active gates. Default FULL. FAST needs proven local scope. MICRO requires one reversible mechanical edit. Keep project risk floors. Record requirements, E1, recipient I1 and W1 before implementation. For FAST/FULL obtain two independent plans and feasibility review. Delegate disjoint work only, never recursively. Bind UI evidence before E1. Review adapters before isolated execution. Use [preflight](references/preflight.md) while iterating and challenge the integrated diff before full qualification. Require fresh independent product and technical reviews after fixes (product for MICRO). Never self-approve. Retain native gates. At strict or higher use independent test design and review. Missing evidence blocks acceptance. Seal and verify the exact candidate. Record optional polish with `admit defer`. Reopen frozen work only for a documented substantive cause. Limit launches to the verified policy above.
 

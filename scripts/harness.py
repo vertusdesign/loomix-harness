@@ -11,7 +11,9 @@ from workspace import need
 
 
 def welcome():
-    return dict(default="current-session-only", options=["defaults", "guided"],
+    return dict(lite_maps=["examples/lite-macos.json", "examples/lite-wff.json"],
+                local_checks="Review the map, commands and ignored inputs before enabling local iteration.",
+                default="current-session-only", options=["defaults", "guided"],
                 message="Loomix can use project-aware defaults or guide you through setup. "
                         "Continue with defaults or run loomix setup --guided. "
                         "No new provider or automatic spend is enabled by default.")
@@ -104,7 +106,9 @@ def setup(root, a):
         need(not a.apply and not a.approve, "Choose defaults or an explicit policy first")
         answer = dict(welcome(), host=host, modes=list(mp.MODES))
         import execution
-        answer["execution"] = execution.summary(root, ws.config(root) if ws.safe(root, ws.CONFIG).exists() else {})
+        cfg = ws.config(root) if ws.safe(root, ws.CONFIG).exists() else {}
+        answer["lite_configured"] = "lite" in cfg
+        answer["execution"] = execution.summary(root, cfg)
         answer["execution_options"] = execution.PROFILES
         if a.guided:
             answer["questions"] = [

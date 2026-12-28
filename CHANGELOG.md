@@ -1,5 +1,13 @@
 # Changelog
 
+## 5.0.0-rc.3 · Keep useful local results through a commit
+
+- Apply the reviewed map to debugging and repeated edits. An untouched Playwright configuration elsewhere no longer forces full local checks. A changed browser signal, protected operation or explicit risk still escalates.
+- Bind the local result to inspected inputs. Inspect staged content and up to 32 linear commits, including intermediate deletions. Recheck edits and require full handling of merges and ambiguous history. Local results cannot authorize delivery.
+- Offer maps during setup, constrain ignored output names, confirm a clean sibling baseline on request and support advancing after verification. See [local setup](references/routing.md#local-iteration).
+- Distinguish Swift engine results from ordinary application output. Optionally cap build parallelism by capacity. Keep one XCTest worker. Allow the example watch face documentation check to import a trusted sibling module.
+- Credit goes to the owner and Claude Code for the second macOS review, proposed routing patch and nine regression scenarios. RC3 adds stricter exclusions, history checks, worktree controls and further negative tests.
+
 ## 5.0.0-rc.2 · Check a local change
 
 - Map routine edits to local checks across strict platform profiles. Pin a reviewed baseline, preserve the diff through commits and require a separate session for STANDARD review. Existing projects keep their managed gates. See [setup and recovery](references/routing.md#local-iteration).

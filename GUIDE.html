@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-OzkwkruCZ8fgyNOucWzgtMZDxTJCdl82LK4z7Z9Jk9I='; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Loomix Harness 5.0 RC2 · User guide</title>
+  <title>Loomix Harness 5.0 RC3 · User guide</title>
   <style>
 :root {
   color-scheme: light;
@@ -236,7 +236,7 @@ footer { border-top: 1px solid var(--ink); color: var(--muted); }
     <svg aria-hidden="true" focusable="false" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4.5">
       <path d="M7 4v18a11 11 0 0 0 11 11h18M16 4v15a5 5 0 0 0 5 5h15M25 4v9a2 2 0 0 0 2 2h9"/>
     </svg>
-    User guide <span class="version">5.0 RC2</span>
+    User guide <span class="version">5.0 RC3</span>
   </div>
   <nav class="shortcuts" aria-label="Shortcuts">
     <a href="#examples">Examples</a>
@@ -449,7 +449,7 @@ loomix business --input examples/market-entry.json</code></pre>
         <details>
           <summary>How does the team verify an exact version?</summary>
           <p><strong>Just editing a label?</strong> In a project with an approved local map, ask the agent to check the change against the reviewed starting point. LITE can run translation checks and a debug build together. STANDARD adds a second reviewer for changes such as a watch face scene. A clean preview needs a second look after editing.</p>
-          <p>Commit the result and the comparison still includes your edits. Changing permissions, signing or a protected area takes the full route. Before delivery the agent must still meet the project’s acceptance requirements.</p>
+          <p>Committing the same files keeps your local result. Editing again requires a new check. Loomix also inspects staged changes and earlier steps in a short chain of commits. A small bug fix can use this path too. Changing permissions, signing or a protected area takes the full route. Before delivery the agent must still meet the project’s acceptance requirements.</p>
           <p>The team records the requirements, checks and planned work. A single reversible mechanical edit may qualify for <strong>MICRO</strong>. A proven local change may fit <strong>FAST</strong>. Shared behavior, new state or uncertainty calls for <strong>FULL</strong>.</p>
           <p>For FAST and FULL, get two independent plans and a separate feasibility review before edits. Start with the affected behavior. Check the test environment before expensive runs. If a check times out, diagnose that group first.</p>
           <p><strong>“I only changed the title color. What needs to run again?”</strong> Check the contrast, render every affected view and compare the pixels with an independent reference. Run the tests that read that color. A title-formatting test in the same file can keep its earlier result when a reviewed map shows that it is independent.</p>
@@ -572,7 +572,7 @@ loomix models choose --role technical --skill architecture</code></pre>
   </div>
 </main>
 <footer class="frame">
-  <span>Loomix Harness 5.0 RC2 &nbsp;·&nbsp; Offline user guide</span>
+  <span>Loomix Harness 5.0 RC3 &nbsp;·&nbsp; Offline user guide</span>
   <a href="#top">Back to the top <span aria-hidden="true">&nbsp;↑</span></a>
 </footer>
 </body>

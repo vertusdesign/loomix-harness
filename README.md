@@ -1,4 +1,4 @@
-# Loomix Harness 5.0 RC2
+# Loomix Harness 5.0 RC3
 
 **Keep everyday work simple. Bring in a second opinion when the decision warrants it.**
 
@@ -8,11 +8,11 @@ Loomix Harness, formerly Loom Lite, gives coding agents a repeatable way to unde
 
 **First visit?** Open [GUIDE.html](GUIDE.html) from the download in any modern browser. It works offline. Then tell your agent “Connect Loomix to this project, keep our current checks and show me what is missing.” Choose defaults to keep working or guided setup to decide how much the agent may do.
 
-## What changes in RC2
+## What changes in RC3
 
-A label and its translations can travel together. With a [reviewed path map](references/routing.md#local-iteration), Loomix picks local checks from the actual changes. A watch face scene can require an independent second look. Editing capture permissions or signing settings takes the full route. The project's release checks still apply.
+Fix a label, run the translation check and commit. If the checked files are identical, that commit preserves the local result. Edit again and Loomix checks the new version. A small bug fix can use the same [reviewed path map](references/routing.md#local-iteration). A change to capture permissions, signing or an unknown dependency still takes the full route.
 
-Start with the [macOS](references/macos.md) or [Wear OS](references/wff.md) examples. RC2 also reads [native translation catalogs](references/localization.md#read-native-catalogs), checks both Swift test engines and offers an optional [Claude Code reminder](references/agents.md#claude-code-local-checks). The package identifier is `5.0.0-rc.2`.
+Start with the [macOS](references/macos.md) or [Wear OS](references/wff.md) examples offered by setup. A fresh worktree can confirm an identical starting point with a sibling checkout. It gets its own checks and reviews. See [local iteration](references/lite.md) for the limits and the optional [Claude Code reminder](references/agents.md#claude-code-local-checks). Package version `5.0.0-rc.3`.
 
 ## Business decisions in 5.0
 
