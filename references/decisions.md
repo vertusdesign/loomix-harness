@@ -30,6 +30,8 @@ Define one external outcome, baseline, comparison window, cost ceiling and quali
 
 Compare observations with the baseline and previous trial. Revert on a guardrail failure, hold for weak evidence, keep a verified improvement within scope and seek the required authority before expanding rollout. Record the result in an existing approved report. Do not start another cycle, rewrite agent rules or retain a private history automatically.
 
+For an acquisition or retention decision use [business-experiment](business.md#test-a-business-change) to predefine the causal question, practical threshold and harm boundary. Check [the financial scenarios](business-models.md) before recommending expansion.
+
 ## Find a missing capability
 
 Identify the missing outcome and check installed tools, routes and native project checks first. Prefer the smallest local solution. If external search is necessary, use a generic public description. Report the exact source, maintainer, revision, license, platform needs, maintenance, costs and data flows. Popularity and audit badges do not establish trust.

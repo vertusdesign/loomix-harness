@@ -12,6 +12,8 @@ Try `loomix bills --input examples/bills.json` from the installed kit. For an ac
 
 Return the scenario table, a recommendation, the assumption that would reverse it and a reversible validation plan. Test stated preferences against observed behavior where possible. Include retention and customer harm as guardrails. Price changes need separate authority.
 
+For supplier margins, elasticity, conjoint research or renewal experiments combine [pricing-analysis and financial-analysis](business.md). Keep customer bills separate from contribution.
+
 ## Content strategy
 
 Name the audience's decision at each stage from discovery to using the product. Inventory existing pages and their purpose before proposing new ones. Group real questions from approved research, search or support by intent. Remove personal details. Use a single primary destination for duplicate needs unless audiences or locales require distinct answers.

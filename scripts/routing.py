@@ -12,6 +12,14 @@ TEXT = {"write", "proofread", "translate"}
 BUILD = {"bulk", "change", "debug", "feature", "ui"}
 # Related methods share a file, but only explicit intents select its sections.
 FOCUSED = {
+    "business-analysis": ("business", "Choose a business model"),
+    "market-research": ("business", "Measure demand"),
+    "competitive-analysis": ("business", "Compare alternatives"),
+    "marketing-analytics": ("business", "Evaluate acquisition"),
+    "financial-analysis": ("business", "Test profit and liquidity"),
+    "pricing-analysis": ("business", "Test willingness to pay"),
+    "business-experiment": ("business", "Test a business change"),
+    "kpi-design": ("business", "Define and diagnose metrics"),
     "motion-design": ("motion", "Direct movement"),
     "figma-motion": ("motion", "Animate in Figma"),
     "interactive-presentation": ("motion", "Build an interactive presentation"),
@@ -131,6 +139,10 @@ def _guides(use, intents, active, sensitive, supplied):
     for intent in intents & FOCUSED.keys():
         method, title = FOCUSED[intent]
         sections.setdefault(method, set()).add(title)
+    for intent, extra in (("pricing-analysis", "pricing"), ("business-experiment", "experiment")):
+        if intent in intents and "business" in use:
+            method, title = FOCUSED[extra]
+            sections.setdefault(method, set()).add(title)
     if "admission" in use and "admission" not in intents:
         sections["admission"] = {"Finish one change", "When work stops"}
     if "workflow" in use:
@@ -221,6 +233,10 @@ def _select(a, d, cfg, active, bound):
         for intent in dict.fromkeys(a.intent):
             for method in ("writing",) if intent in TEXT else METHODS.get(intent, ()):
                 add(method, intent)
+        if "pricing-analysis" in intents:
+            add("market", "pricing-analysis")
+        if "business-experiment" in intents:
+            add("decisions", "business-experiment")
         if "social-post" in intents:
             add("writing", "published-copy")
         if intents & {"translate"} or "localization" in profiles and "ui" in intents:
@@ -240,9 +256,12 @@ def _select(a, d, cfg, active, bound):
                     tools.append(tool)
             if "motion" in reasons:
                 tools.append("motion")
-            if "pricing" in intents:
+            if "business" in reasons:
+                tools.append("business")
+            if intents & {"pricing", "pricing-analysis"}:
                 tools.append("bills")
-            if intents & {"ux-research", "ux-audit", "service-design", "design-audit"}:
+            if intents & {"ux-research", "ux-audit", "service-design", "design-audit",
+                          "market-research", "competitive-analysis", "business-experiment"}:
                 tools.append("study")
             if intents & {"localization", "translate"}:
                 tools.append("localization")
@@ -252,11 +271,12 @@ def _select(a, d, cfg, active, bound):
                 tools.append("impact")
             if "writing" in reasons:
                 tools.append("prose")
-        if intents & (BUILD | {"research", "architecture", "refactor", "security", "audit",
+        if "business" in reasons or intents & (BUILD | {"research", "architecture", "refactor", "security", "audit",
                                 "optimize", "infrastructure", "data-architecture", "capacity",
                                 "release", "resume", "models", "switch"}) or active or risks:
             from escalation import assess
-            assessment = assess(level=level, profiles=profiles, risks=risks, intents=intents,
+            assessment = assess(skill="research" if "business" in reasons else None,
+                                level=level, profiles=profiles, risks=risks, intents=intents,
                                 prior=active.get("escalation"), engineering=cfg.get("engineering", {}))
             if assessment["risk"] in ("specialist", "critical") and (active or building):
                 mode, why = "FULL", "specialist"

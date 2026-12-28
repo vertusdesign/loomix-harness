@@ -28,7 +28,10 @@ class Engineering(unittest.TestCase):
         version = ws.VERSION
         self.assertIn('  version: "' + version + '"', (HOME / "SKILL.md").read_text("utf8").split("---")[1])
         self.assertIn("## " + version + " ", (HOME / "CHANGELOG.md").read_text("utf8"))
-        major = "Loomix Harness " + version.rsplit(".", 1)[0]
+        core, _, suffix = version.partition("-")
+        major = "Loomix Harness " + core.rsplit(".", 1)[0]
+        if suffix.startswith("rc."):
+            major += " RC" + suffix[3:]
         for file in ("GUIDE.html", "README.md"):
             self.assertIn(major, (HOME / file).read_text("utf8"))
 

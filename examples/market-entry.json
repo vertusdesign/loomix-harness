@@ -1,0 +1,109 @@
+{
+  "currency": "USD",
+  "period": "pilot-year",
+  "sources": {
+    "demo": {
+      "as_of": "2026-01-01",
+      "basis": "synthetic"
+    }
+  },
+  "scenarios": [
+    {
+      "id": "overlap",
+      "models": {
+        "market": {
+          "source": "demo",
+          "inputs": {
+            "segments": [
+              {
+                "id": "studio",
+                "buyers": 1000,
+                "eligible": 400,
+                "reachable": 200,
+                "win_bps": 2000,
+                "annual_price": 12000
+              },
+              {
+                "id": "agency",
+                "buyers": 500,
+                "eligible": 300,
+                "reachable": 100,
+                "win_bps": 1000,
+                "annual_price": 24000
+              }
+            ],
+            "disjoint": false,
+            "capacity": 25,
+            "top_down": 25000000
+          }
+        }
+      }
+    },
+    {
+      "id": "deduplicated",
+      "models": {
+        "market": {
+          "source": "demo",
+          "inputs": {
+            "segments": [
+              {
+                "id": "studio",
+                "buyers": 1000,
+                "eligible": 400,
+                "reachable": 200,
+                "win_bps": 2000,
+                "annual_price": 12000
+              },
+              {
+                "id": "agency",
+                "buyers": 500,
+                "eligible": 300,
+                "reachable": 100,
+                "win_bps": 1000,
+                "annual_price": 24000
+              }
+            ],
+            "disjoint": true,
+            "capacity": 25,
+            "top_down": 25000000
+          }
+        },
+        "alternatives": {
+          "source": "demo",
+          "inputs": {
+            "options": [
+              {
+                "id": "manual",
+                "annual_cost": 18000,
+                "switching": 0,
+                "verified_fit": true
+              },
+              {
+                "id": "ours",
+                "annual_cost": 12000,
+                "switching": 3000,
+                "verified_fit": true
+              },
+              {
+                "id": "bundle",
+                "annual_cost": null,
+                "switching": 2000,
+                "verified_fit": null
+              }
+            ]
+          }
+        },
+        "pricing": {
+          "source": "demo",
+          "inputs": {
+            "old_price": 12000,
+            "new_price": 15000,
+            "old_units": 100,
+            "new_units": 75,
+            "unit_variable": 5000
+          }
+        }
+      }
+    }
+  ]
+}

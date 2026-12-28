@@ -1,0 +1,209 @@
+{
+  "currency": "USD",
+  "period": "pilot-year",
+  "sources": {
+    "demo": {
+      "as_of": "2026-01-01",
+      "basis": "synthetic"
+    }
+  },
+  "scenarios": [
+    {
+      "id": "hold",
+      "models": {
+        "cash": {
+          "source": "demo",
+          "inputs": {
+            "opening": 130000,
+            "reserve": 10000,
+            "monthly_bps": 100,
+            "flows": [
+              0,
+              0,
+              0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "base",
+      "models": {
+        "campaign": {
+          "source": "demo",
+          "inputs": {
+            "ads": 100000,
+            "marketing": 100000,
+            "attributed": 500000,
+            "incremental": 200000,
+            "contribution_bps": 3000
+          }
+        },
+        "cash": {
+          "source": "demo",
+          "inputs": {
+            "opening": 130000,
+            "reserve": 10000,
+            "monthly_bps": 100,
+            "flows": [
+              -100000,
+              0,
+              60000
+            ]
+          }
+        },
+        "experiment": {
+          "source": "demo",
+          "inputs": {
+            "control": 1000,
+            "treated": 1000,
+            "control_wins": 100,
+            "treated_wins": 120,
+            "randomized": true,
+            "complete": true,
+            "harm": false,
+            "min_lift_bps": 150
+          }
+        }
+      }
+    },
+    {
+      "id": "upside",
+      "models": {
+        "campaign": {
+          "source": "demo",
+          "inputs": {
+            "ads": 100000,
+            "marketing": 100000,
+            "attributed": 500000,
+            "incremental": 400000,
+            "contribution_bps": 3000
+          }
+        },
+        "cash": {
+          "source": "demo",
+          "inputs": {
+            "opening": 130000,
+            "reserve": 10000,
+            "monthly_bps": 100,
+            "flows": [
+              -100000,
+              0,
+              120000
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "delayed",
+      "models": {
+        "campaign": {
+          "source": "demo",
+          "inputs": {
+            "ads": 100000,
+            "marketing": 100000,
+            "attributed": 500000,
+            "incremental": 400000,
+            "contribution_bps": 3000
+          }
+        },
+        "cash": {
+          "source": "demo",
+          "inputs": {
+            "opening": 130000,
+            "reserve": 10000,
+            "monthly_bps": 100,
+            "flows": [
+              -100000,
+              -40000,
+              160000
+            ]
+          }
+        },
+        "operating": {
+          "source": "demo",
+          "inputs": {
+            "units": 40,
+            "price": 10000,
+            "unit_cogs": 6000,
+            "unit_other_variable": 1000,
+            "fixed": 100000,
+            "current_assets": 150000,
+            "current_liabilities": 30000
+          }
+        }
+      }
+    },
+    {
+      "id": "unmeasured",
+      "models": {
+        "campaign": {
+          "source": "demo",
+          "inputs": {
+            "ads": 100000,
+            "marketing": 100000,
+            "attributed": 500000,
+            "incremental": null,
+            "contribution_bps": 3000
+          }
+        }
+      }
+    },
+    {
+      "id": "cohort",
+      "models": {
+        "acquisition": {
+          "source": "demo",
+          "inputs": {
+            "acquisition_cost": 100000,
+            "new_customers": 20,
+            "monthly_bps": 100,
+            "observed": [
+              40000,
+              30000
+            ],
+            "forecast": [
+              40000,
+              20000
+            ]
+          }
+        },
+        "recurring": {
+          "source": "demo",
+          "inputs": {
+            "opening_mrr": 100000,
+            "lost": 10000,
+            "expansion": 20000,
+            "contraction": 5000,
+            "new_mrr": 30000,
+            "opening_customers": 50,
+            "churned": 5,
+            "added": 20
+          }
+        },
+        "diagnostics": {
+          "source": "demo",
+          "inputs": {
+            "segments": [
+              {
+                "id": "team",
+                "before": 800,
+                "converted_before": 400,
+                "after": 200,
+                "converted_after": 110
+              },
+              {
+                "id": "solo",
+                "before": 200,
+                "converted_before": 20,
+                "after": 800,
+                "converted_after": 120
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

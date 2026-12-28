@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.0.0-rc.1 · Business decisions
+
+- Combine business strategy, market research, competitor analysis, marketing, finance, pricing, experiments and KPI design with existing research and delivery methods.
+- Check approved aggregates locally. Compare alternatives under explicit assumptions, distinguish attributed sales from incremental profit and inspect liquidity over time. See [worked examples](references/business-models.md).
+- Install the guides and synthetic cases with the kit. Existing project checks and execution profiles stay in force. This is release candidate 1.
+
 ## 4.10.0 · Motion Design & Interactive Media
 
 - Select direction, Figma animation, interactive demos, programmed graphics, narration or rendering independently. Use project tokens, the target device and approved tools to guide production.

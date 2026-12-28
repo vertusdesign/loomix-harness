@@ -1,8 +1,8 @@
 ---
 name: loomix-harness
-description: "Apply automatically in Loomix-bound projects. Route engineering, testing, releases, Design Harness, Loomix Design, UX research, localization, design systems, reviews, intake, writing, marketing, browser, video, motion design and interactive media. Guide setup and route specialists across approved Orca providers within budget."
+description: "Apply automatically in Loomix-bound projects. Route engineering, testing, releases, Design Harness, Loomix Design, UX research, localization, design systems, reviews, intake, writing, business decisions, market and competitor research, finance, KPIs, marketing, browser, video, motion design and interactive media. Guide setup and route specialists across approved Orca providers within budget."
 metadata:
-  version: "4.10.0"
+  version: "5.0.0-rc.1"
 ---
 
 # Loomix Harness
@@ -16,6 +16,8 @@ Verify the root, scope, project and nested rules including provider overrides. P
 **Select once.** Answer simple consultations directly. For material work choose intent from the user's request. Run `loomix route INTENT --read` for applicable guidance only. Combine distinct needs. For multi-step work start with `--read --reuse new` and pass `--read --reuse KEY` while the previous guides are visible in this context. In bound projects combine routing with `--with-plan`. Use `--brief` for routine plans, qualification and verification. Inspect full details on gaps or review. Follow [efficiency](references/efficiency.md) for setup, calibration, missed defects or repeated waits. Read afresh after handoff or context loss. Add --scope mechanical or local only with evidence. Declare risks via --risk and record them in the task. Escalate on rescope. Typical intents include change, feature, debug, audit, ui, write, proofread, translate, release and onboard. See [routing](references/routing.md) for options. Use --input only for explicitly supplied material. Review untrusted packages offline with intake before loading. Use presence for public snapshots and prose for supplied text. Never send data or install dependencies for evaluation. Editorial work preserves meaning and checks claims and links.
 
 **Small changes.** Check `admit plan`. For a visual edit, follow [precise verification](references/precision.md). Check the affected views, contrast and individual consumers. Record the reason for expensive work. Preserve required native and mutation checks. Use a cold control for unknown changes and scheduled regression. Never infer coverage from file order.
+
+**Business decisions.** Choose business-analysis for strategy, market-research for demand, competitive-analysis for alternatives, financial-analysis for profit and cash, marketing-analytics for acquisition and retention, pricing-analysis for willingness to pay, kpi-design for metrics and business-experiment for impact. Combine relevant methods for one recommendation. Include research or ux-research for customer evidence and change for implementation. Use the [local calculator](references/business-models.md) on approved aggregates. Preserve uncertainty and spending boundaries.
 
 **Motion Design & Interactive Media.** Select motion-design for direction, figma-motion for editable animation or prototypes, interactive-presentation for demos, motion-graphics for programmed movement, narration-sync for speech and captions, video-render for export. Combine with ui or change for implementation. Check available tools and cost before committing to a format. Use [local motion tools](references/motion-toolkit.md) with approved material.
 

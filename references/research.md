@@ -33,6 +33,10 @@ Example task for a watch: “Your timer is no longer needed. Show what you would
 3. For metrics define numerator, eligible denominator and observation window. Report unassisted completions, assisted completions, failures and abandonment separately. Specify time start and stop, include failed attempts in a separate distribution and give sample sizes. For comparisons show baseline, absolute change, uncertainty and practical threshold. Review selection, seasonality, instrumentation and delayed effects. Do not report a standardized score after changing its instrument.
 4. Deliver the decision and alternatives, traceable findings, evidence against, implications, priority, owner, next test and guardrail. Include protocol, sample, exclusions and limitations in an appendix. For an audit use the [finding template](accessibility.md). Stop when additional research cannot change the decision or identify what evidence is still required.
 
+## Business evidence
+
+For market sizing, competitor evidence, KPIs and causal claims select the corresponding [business methods](business.md). Reconcile survey intent with purchase behavior. Separate attributed sales, incremental contribution and cash timing. The [scenario examples](business-models.md) use synthetic inputs.
+
 ## Optional traceability check
 
 Copy the [synthetic summary](../examples/study.json) shape. Use opaque unique IDs and one origin unit per independent participant or dataset. Allowed methods are interview, usability, survey, analytics, experiment, diary, observation, review, desk, service and accessibility. Use review for expert accessibility inspections and accessibility for observed sessions with users. Use observation, interpretation or hypothesis and low, medium or high confidence. Keep source references traceable in an authorized location. Store no raw participant data in the input.
