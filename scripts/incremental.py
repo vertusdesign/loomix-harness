@@ -109,12 +109,22 @@ class Engine:
     def _state(self, db):
         return self.store.get(db, self.policy_key) or dict(count=0, blocked=False, calibrated={}, pending={})
 
-    def _receipt(self, address, key, name, unit):
+    def _epoch(self, db, key):
+        return self.store.get(db, ["failure", self.rule, key]) or 0
+
+    def _current_epochs(self, db, report):
+        # Recheck under the transaction that issues, consumes or publishes the report.
+        for name in report["objects"]:
+            row = report["plan"]["units"][name]
+            need(row["epoch"] == self._epoch(db, row["key"]),
+                 "A later native check failed for " + name + ". Repeat affected work")
+
+    def _receipt(self, address, key, name, unit, epoch):
         if not address:
             return None
         receipt = self.store.load(address)
         if (receipt and receipt["rule"] == self.rule and receipt["unit"] == name and receipt["key"] == key
-                and 0 <= time.time() - receipt["finished"] <= self.max_age
+                and receipt.get("epoch") == epoch and 0 <= time.time() - receipt["finished"] <= self.max_age
                 and _outcome(receipt["result"], unit)):
             return receipt
         return None
@@ -151,14 +161,17 @@ class Engine:
         maps_ready = (not (set(full) - {"no baseline"}) and graph.fingerprint(s["graph"]) == self.pin
                       and not s["graph"].get("unknown"))
         plans = {}
+        keys = {n: digest([scope, n, v["key"]]) for n, v in analysis["units"].items()}
+        with self.store.write() as db:
+            epochs = {n: self._epoch(db, key) for n, key in keys.items()}
         for name, item in analysis["units"].items():
             unit = units[name]
-            key = digest([scope, name, item["key"]])
+            key, epoch = keys[name], epochs[name]
             reasons = list(dict.fromkeys(full + item["reasons"]))
             if unit["fresh"] or not unit["isolated"] or item["unknown"]:
                 reasons.append("fresh, opaque or unresolved boundary")
             prior = previous and previous["objects"].get(name)
-            proof = self._receipt(prior, key, name, unit)
+            proof = self._receipt(prior, key, name, unit, epoch)
             if not proof:
                 reasons.append("no matching, intact and current native proof")
             possible = not reasons and proof and proof["run"] != run
@@ -170,7 +183,7 @@ class Engine:
                 if int(digest([run, name])[:12], 16) % self.sample == 0:
                     reasons.append("control sample")
             resume = checkpoint.get(name)
-            saved = self._receipt(resume, key, name, unit)
+            saved = self._receipt(resume, key, name, unit, epoch)
             status = "executed"
             source = None
             independent = maps_ready and unit["isolated"] and not item["unknown"]
@@ -182,7 +195,7 @@ class Engine:
                 status, source = "inherited", prior
                 reasons = ["accepted origin, calibrated isolation and identical inputs"]
             cost = previous and previous["seconds"].get(name)
-            plans[name] = dict(key=key, independent=independent, status=status, object=source, predicted=predicted,
+            plans[name] = dict(key=key, epoch=epoch, independent=independent, status=status, object=source, predicted=predicted,
                                compare=prior if predicted else None, unknown=item["unknown"],
                                monitor=predicted or control["calibrated"].get(name) == key,
                                closure=item["closure"], reasons=list(dict.fromkeys(reasons)),
@@ -215,6 +228,11 @@ class Engine:
 
     def _control(self, plan, name, action):
         with self.store.write() as db:
+            if action in ("miss", "failed"):
+                key = plan["units"][name]["key"]
+                self.store.set(db, ["failure", self.rule, key], self._epoch(db, key) + 1)
+                if action == "failed":
+                    return
             data = self._state(db)
             pending = set(data["pending"].get(plan["run"], []))
             if action == "begin":
@@ -231,7 +249,11 @@ class Engine:
 
     def _save(self, plan, name, s, result, elapsed):
         row = plan["units"][name]
-        proof = dict(rule=self.rule, version=VERSION, unit=name, key=row["key"], run=plan["run"],
+        # The identical-input lease is still held. A fresh run after a queued failure
+        # can recover this unit, but cannot restore older receipts.
+        with self.store.write() as db:
+            row["epoch"] = self._epoch(db, row["key"])
+        proof = dict(rule=self.rule, version=VERSION, unit=name, key=row["key"], epoch=row["epoch"], run=plan["run"],
                      generation=plan["generation"],
                      binding=plan["binding"], origin=s["candidate"], base=s["base"], policy=s["policy"],
                      environment=s["environment"], definition=s["graph"]["units"][name],
@@ -349,7 +371,7 @@ class Engine:
                             failed.append(name)
                             if comparison:
                                 misses.append(name)
-                                self._control(plan, name, "miss")
+                            self._control(plan, name, "miss" if comparison else "failed")
                             continue
                         objects[name] = self._save(plan, name, s, result, after - before)
                         if comparison:
@@ -357,8 +379,7 @@ class Engine:
                                 matched.append(name)
                             self._control(plan, name, "match")
                     except BaseException:
-                        if comparison:
-                            self._control(plan, name, "miss")
+                        self._control(plan, name, "miss" if comparison else "failed")
                         raise
             self._current(plan)
             counts = {k: sum(r["status"] == k and (n in objects or n in failed)
@@ -378,6 +399,7 @@ class Engine:
                 self._inspect(report, s, partial=early)
                 with self.store.write() as db:
                     state = self._state(db)
+                    self._current_epochs(db, report)
                     self._valid_generation(plan, state)
                     self.store.set(db, ["prepared" if early else "issued", token], digest(report))
             return report
@@ -396,7 +418,7 @@ class Engine:
         durations = {}
         for name, address in report["objects"].items():
             row = p["units"][name]
-            proof = self._receipt(address, row["key"], name, s["graph"]["units"][name])
+            proof = self._receipt(address, row["key"], name, s["graph"]["units"][name], row["epoch"])
             need(proof and (row["status"] == "inherited" and row["object"] == address
                             or proof["run"] == p["run"] and proof["binding"] == p["binding"]),
                  "Missing, invalid or expired native evidence")
@@ -409,6 +431,7 @@ class Engine:
         self._inspect(report, s)
         with self.store.write() as db:
             current = self.store.get(db, ["accepted", self.rule])
+            self._current_epochs(db, report)
             state = self._state(db)
             if current and current["origin"] == digest(report):
                 state["count"] = report["plan"]["generation"]
@@ -428,6 +451,7 @@ class Engine:
         plan = report["plan"]
         with self.store.write() as db:
             state = self._state(db)
+            self._current_epochs(db, report)
             self._valid_generation(plan, state)
             need(state["count"] == plan["generation"] and not state["pending"]
                  and self.store.get(db, ["issued", plan["run"]]) == identity,
@@ -447,6 +471,7 @@ class Engine:
         identity = digest(report)
         plan = report["plan"]
         with self.store.write() as db:
+            self._current_epochs(db, report)
             need(not report["complete"] and report["objects"]
                  and self.store.get(db, ["prepared", plan["run"]]) == identity,
                  "Only controller-issued computations may be staged")
@@ -458,6 +483,7 @@ class Engine:
         durations = self._inspect(report, s, partial=True)
         with self.store.write() as db:
             state = self._state(db)
+            self._current_epochs(db, report)
             need(not state["blocked"] and not state["pending"] and state["count"] == plan["generation"],
                  "Refresh the source computations")
             self.store.set(db, ["staged", self.rule, identity],

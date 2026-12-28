@@ -521,6 +521,7 @@ def command(root, a):
         return start(root, a)
     need(active(root), "Use start to create a managed task")
     t = read(root, TASK)
+    exclusions = set() if cmd == "status" else None
     if cmd == "status" and "relay" in t:
         import relay
 
@@ -544,13 +545,14 @@ def command(root, a):
             )
         else:
             result = dict(
-                status(root, t, s["book"], inventory(root), config(root), a), relay=summary
+                status(root, t, s["book"], inventory(root, exclusions=exclusions),
+                       config(root), a, exclusions), relay=summary
             )
         if getattr(a, "brief", False):
             return brief(t, s["book"], result, a, s, pending)
         return result
     b = book(root, t)
-    files = inventory(root)
+    files = inventory(root, exclusions=exclusions)
     cfg = config(root)
     if cmd == "archive":
         path = CACHE + "archive/" + identifier(t["id"]) + ".json"
@@ -577,7 +579,7 @@ def command(root, a):
         b.pop("pause")
         b["resumed"] = a.reason
     elif cmd == "status":
-        result = status(root, t, b, files, cfg, a)
+        result = status(root, t, b, files, cfg, a, exclusions)
         return brief(t, b, result, a) if getattr(a, "brief", False) else result
     else:
         need(not b.get("pause"), "Paused")
@@ -670,8 +672,8 @@ def command(root, a):
     return {"recorded": cmd, "task": t["id"]}
 
 
-def status(root, t, b, files, cfg, a):
-    from gate import evidence
+def status(root, t, b, files, cfg, a, exclusions):
+    from gate import evidence, original
     from workspace import _plan
 
     state, step = "INTAKE", "e1"
@@ -712,7 +714,7 @@ def status(root, t, b, files, cfg, a):
                 routing = hasattr(a, "route_view")
                 if routing:
                     route_lock = read(root, LOCK)
-                p, _ = _plan(root, a.level, files, cfg)
+                p, _ = _plan(root, a.level, files, cfg, exclusions=exclusions)
                 if routing:
                     a.route_view.append((p, cfg, route_lock))
                 key = p["candidate"]
@@ -749,6 +751,7 @@ def status(root, t, b, files, cfg, a):
                     if step == "qualify" and safe(root, path).exists():
                         obj = read(root, path)
                         if obj["status"] in ("qualified", "reviewing", "reviewed", "sealed"):
+                            original(obj, "qualified")
                             state, step = "DUAL_REVIEW", "review"
                             result["pending"] = sorted(
                                 set(reviewers(t)) - set(obj.get("reviews", {}))
@@ -803,7 +806,7 @@ def guard(files, t, cfg):
 
 
 def checkpoint(root, p, cfg, candidate):
-    from gate import validate, verify_reports
+    from gate import original, validate, verify_reports
 
     need(
         "task" in p and p["task"]["two_pass"] and p["candidate"] == candidate,
@@ -819,6 +822,7 @@ def checkpoint(root, p, cfg, candidate):
         and set(p["missing"]) <= {"TWO_PASS checkpoint and presentation change"},
         "Complete first pass tests",
     )
+    original(obj, "tested")
     validate(obj["record"], p, cfg)
     verify_reports(root, cfg, obj["record"])
     r = obj["record"]

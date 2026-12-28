@@ -15,7 +15,7 @@ import check_inputs
 import flow
 import gate
 from lanes import git, OID
-from profiles import RULES, discover
+from profiles import LANG, MARKERS, RULES, discover
 import worker
 import workspace as ws
 from workspace import need
@@ -25,7 +25,9 @@ LAST = ws.CACHE + "lite-run.json"
 TIERS = ("lite", "standard", "full")
 GUARDED = {"package.swift", "package.resolved", "makefile", "gnumakefile", "dockerfile", "androidmanifest.xml",
            "project.pbxproj", "gradlew", "podfile", "package.json", "pyproject.toml",
-           "cargo.toml", "info.plist", "cmakelists.txt", "requirements.txt", "gemfile"}
+           "cargo.toml", "info.plist", "cmakelists.txt", "requirements.txt", "gemfile",
+           "go.sum", "go.work", "go.work.sum", "package-lock.json", "npm-shrinkwrap.json",
+           "pnpm-lock.yaml", "gradle.properties", "gradle-wrapper.properties", "libs.versions.toml"}
 OUTPUTS = {".build", ".gradle", "build", "dist", "DerivedData"}
 EDITOR_STATE = (".idea/workspace.xml", ".kotlin/sessions/*.salive",
                 ".swiftpm/xcode/package.xcworkspace/xcuserdata/*.xcuserdatad/UserInterfaceState.xcuserstate")
@@ -37,10 +39,11 @@ OPERATIONS = (r"removeItem|trashItem|moveItem|copyItem|replaceItemAt|createFile|
               r"requestAccess|CGRequestScreenCaptureAccess|CGWindowListCreateImage(?:FromArray)?|"
               r"CGDisplayCreateImage(?:ForRect)?|captureScreenshot|captureImage|startCapture|createScreenCaptureIntent|"
               r"openURL|startActivity|sendBroadcast|uploadTask|launchApplication")
-CALLS = (r"(?:unlink|Process|ProcessBuilder|FileOutputStream|"
+CALLS = (r"(?:unlink(?:at)?|Process|ProcessBuilder|FileOutputStream|"
+         r"\.\s*(?:delete|write|upload|uploadFile|uploadData|writeToFile|writeToURL)|"
          r"(?:NSWorkspace|UIApplication)\s*\.\s*shared\s*\.\s*open|"
-         r"NSPasteboard\s*\.\s*general\s*\.\s*(?:clearContents|writeObjects|setString)|"
-         r"os\s*\.\s*(?:remove|rename|replace))\s*\(|\.write\s*\(\s*to\s*:")
+         r"NSPasteboard\s*\.\s*general\s*\.\s*(?:clearContents|writeObjects|setString|setData|setPropertyList)|"
+         r"os\s*\.\s*(?:remove|rename|replace))\s*\(")
 EXECUTABLE = re.compile(r"\b(?:rm\s+-[a-z]*[rf]|drop\s+table|codesign|uses-permission)\b|"
                         r"(?:" + OPERATIONS + r")\s*\(|" + CALLS, re.I)
 DANGER = re.compile(OPERATIONS + "|" + CALLS + r"|rm\s+-(?:rf|[a-z]*[rf]\b)|drop\s+table|"
@@ -209,7 +212,10 @@ def anchor(root, commit, *, sibling=None, advance=False):
 
 def _protected(path):
     p = PurePosixPath(path.lower())
-    return (p.name in GUARDED | RULES or any(part.startswith(".") for part in p.parts)
+    # A recursive prose or translation area must not turn a program into a label.
+    program = p.suffix in LANG and p.suffix not in {".html", ".css"}
+    return (p.name in GUARDED | RULES | MARKERS or any(part.startswith(".") for part in p.parts)
+            or program and set(p.parts[:-1]) & {"docs", "locales", "l10n", "i18n"}
             or p.name.endswith((".entitlements", ".plist", ".gradle", ".gradle.kts", ".lock",
                                 ".sh", ".ps1", ".cmd", ".bat", ".xcconfig", ".sql", ".pem", ".key"))
             or set(p.parts) & {"tests", "test", "scripts", "tools", "gradle", "ci", "buildsrc"}
@@ -364,6 +370,8 @@ def _classify(root, cfg, base, files, changes, pending):
                     raise_to("standard", "sensitive file: " + name)
             if resource:
                 continue
+            # Measure adjacent transitions. Recounting an unchanged block against
+            # the anchor at every commit inflates an otherwise small change.
             delta = Counter(current)
             delta.subtract(prior)
             edits = sum(abs(n) for n in delta.values())
@@ -372,6 +380,7 @@ def _classify(root, cfg, base, files, changes, pending):
                 raise_to("standard", "large or reordered edit")
             if review or REVIEW.search(version):
                 raise_to("standard", "review signal: " + name)
+            prior = current
     signals = set(assess(changed=code)["reasons"])
     if signals - {"wide-change"} or len(code) > 20:
         return "full", sorted(signals) or ["large scope"], []
@@ -445,7 +454,7 @@ def _history(root, base, head, tree):
     fields = raw.decode("utf8").split("\0")
     if fields.pop() or len(fields) > len(commits) + 2 * 512:
         return None
-    expected, headers, pending, disk = base["tree"].copy(), [], {}, {}
+    expected, headers, pending = base["tree"].copy(), [], {}
     stream = iter(fields)
     for record in stream:
         if OID.fullmatch(record):
@@ -461,10 +470,7 @@ def _history(root, base, head, tree):
                 or (status == "M" and (old != ":" + mode or expected.get(name) != [mode, before]))):
             return None
         expected[name] = [mode, oid]
-        if name not in disk:
-            disk[name] = _blob_ids(root, name, oid)
-        if oid not in disk[name]:
-            pending.setdefault(name, []).append(oid)
+        pending.setdefault(name, []).append(oid)
     return pending if headers == commits and expected == tree else None
 
 
@@ -525,10 +531,18 @@ def preview(root, cfg, risks=(), level=None, files=None, exclusions=None, *, cur
                 or (name not in prior and index[name][0] != "100644")):
             return full("file type or executable bit changed")
         mode, oid = index[name]
-        if index[name] != tree.get(name) and (mode == "120000" or oid not in _blob_ids(root, name, oid)):
-            if name not in changed:
-                return full("partial staging or index mismatch")
+        staged = index[name] != tree.get(name)
+        if staged:
             pending.setdefault(name, []).append(oid)
+        # Drop only the final duplicate of the working file. A previous matching
+        # blob followed by a different one is a real transition, including a revert.
+        if name in pending:
+            if mode != "120000" and oid in _blob_ids(root, name, oid):
+                pending[name].pop()
+                if not pending[name]:
+                    del pending[name]
+            elif staged and name not in changed:
+                return full("partial staging or index mismatch")
         if name in tree and index[name][0] != tree[name][0]:
             return full("staged mode change")
     # A reverted edit leaves the files as they were, but its committed version is still inspected.
@@ -543,6 +557,10 @@ def preview(root, cfg, risks=(), level=None, files=None, exclusions=None, *, cur
     tier, reasons, checks = _classify(root, cfg, base, files, changed, pending)
     if tier == "full":
         return full(reasons[0])
+    try:
+        check_inputs.discovery(root, cfg, files, exclusions, selected=checks)
+    except ValueError as error:
+        return full(str(error))
     # Bind the inspected bytes, not the commit. Committing the same files keeps their result.
     token = ws.digest([base, pending, files, cfg, check_inputs.fingerprint(root, cfg, checks)])
     return dict(status="preview", base=base["commit"], head=head, tier=tier, files=len(changed),

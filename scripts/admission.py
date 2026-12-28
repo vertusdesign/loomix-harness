@@ -280,8 +280,20 @@ def command(root, a):
     state, step = progress(root, p, cfg)
     data = read(root, p)
     obj = current(root, p)
+    final_pending = None
+    if p["missing"] and state not in ("CHANGES_REQUESTED", "REOPEN"):
+        state = "INCOMPLETE"
+        step = "status" if "task" in p else "plan"
+        if p["missing"] == ["documentation review"]:
+            step = "plan and finish --docs"
     if step == "qualify" and obj.get("status") in DONE:
         state, step = obj["status"], "review" if p["review"] and obj["status"] != "reviewed" else "seal"
+        if "task" in p:
+            final_pending = sorted(set(p["task"]["reviewers"]) - set(obj.get("reviews", {})))
+            if final_pending:
+                step = "review"
+        else:
+            final_pending = ["independent"] if p["review"] and "review" not in obj else []
         if state == "sealed":
             import gate
             gate.evidence(root, p, cfg, "verify")
@@ -296,4 +308,4 @@ def command(root, a):
     if advice and step == "qualify":
         step = "inspect-attempt"
     return dict(state=state, next=step, recovery=advice, candidate=p["candidate"], missing=p["missing"],
-                pending=sorted(set(roles(p, cfg)) - set(reviewed)), admission=False)
+                pending=sorted(set(roles(p, cfg)) - set(reviewed)), final_pending=final_pending, admission=False)

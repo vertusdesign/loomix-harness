@@ -12,7 +12,7 @@ from pathlib import Path
 
 from profiles import CATALOG, LEVELS, discover, obligations
 
-VERSION = "5.0.0-rc.5"
+VERSION = "5.0.0-rc.6"
 HOME = Path(__file__).resolve().parents[1]
 IGNORE = {
     ".git",
@@ -434,17 +434,18 @@ def policy(discovery, cfg, requested=None):
 
 def plan(root, requested=None, *, snapshot=None, report_omitted=False):
     stats = {}
-    files = inventory(root, stats=stats)
+    exclusions = set()
+    files = inventory(root, stats=stats, exclusions=exclusions)
     if snapshot is not None:
         snapshot.update(files)
-    result, cfg = _plan(root, requested, files, config(root))
+    result, cfg = _plan(root, requested, files, config(root), exclusions=exclusions)
     # Generated paths can appear during checks. Keep this count out of equality checks and seals.
     if report_omitted:
         result.update(stats)
     return result, cfg
 
 
-def _plan(root, requested, files, cfg, *, current=None):
+def _plan(root, requested, files, cfg, *, current=None, exclusions=()):
     """One in-memory view. Do not retain inputs between commands."""
     lock = read(root, LOCK)
     expected = current if current is not None else view(project_names(files))
@@ -519,6 +520,7 @@ def _plan(root, requested, files, cfg, *, current=None):
     if level == "release" and not cfg["artifacts"]:
         gaps.append("release artifacts")
     import check_inputs
+    check_inputs.discovery(root, cfg, files, exclusions)
     inputs = check_inputs.measure(root, cfg)
     result = dict(
         inputs=inputs,

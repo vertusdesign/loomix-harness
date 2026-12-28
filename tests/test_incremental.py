@@ -194,6 +194,44 @@ class Protocol(unittest.TestCase):
                 self.e.accept(report, lambda r: True)
         self.assertTrue(self.e.plan("attempt", "enabled")["full"])
 
+    def test_cold_failure_replaces_older_success_even_across_restart(self):
+        before = self.e.run("before", self.execute, "full")
+        self.assertTrue(self.e.verify(before))
+        failed = self.e.run("new", lambda n: dict(self.execute(n), unstable=n == "bundle"), "full")
+        self.assertEqual(failed["failed"], ["bundle"])
+        restarted = self.engine()
+        with self.assertRaises(ValueError):
+            restarted.verify(before)
+        with self.assertRaises(ValueError):
+            restarted.accept(before, lambda _: True)
+        recovery = restarted.run("retry", self.execute, "full")
+        self.assertTrue(restarted.verify(recovery))
+        with self.assertRaises(ValueError):
+            restarted.verify(before)
+
+    def test_failed_rerun_fences_only_the_conflicting_resume_key(self):
+        early = self.e.run("prepare", self.execute, early=True)
+        self.assertEqual(len(early["objects"]), 3)
+        self.e.run("broken", lambda n: dict(self.execute(n), complete=n != "deploy"), "full")
+        with self.assertRaises(ValueError):
+            self.engine().certify(early, lambda _: True)
+        self.calls.clear()
+        retried = self.engine().run("prepare", self.execute)
+        self.assertEqual(self.calls, ["deploy", "bundle"])
+        self.assertEqual(retried["counts"]["resumed"], 2)
+        self.assertTrue(self.e.verify(retried))
+
+    def test_cold_failure_during_native_acceptance_invalidates_origin(self):
+        before = self.e.run("qualified", self.execute, "full")
+
+        def race(_):
+            self.e.run("failure", lambda n: dict(self.execute(n), complete=n != "bundle"), "full")
+            return True
+
+        with self.assertRaises(ValueError):
+            self.e.accept(before, race)
+        self.assertIn("no baseline", self.e.plan("again")["full"])
+
     def test_expiry_and_no_implicit_enable(self):
         out = self.e.run("base", self.execute)
         self.e.accept(out, lambda _: True)

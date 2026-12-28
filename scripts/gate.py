@@ -8,6 +8,7 @@ import subprocess
 import admission as precheck
 import check_inputs
 import worker
+from execution import qualify as verify_checkout
 
 from models import generate
 from workspace import CACHE, HOME, digest, need, parse, plan, read, safe, save
@@ -109,7 +110,6 @@ def run(root, p, cfg, trust, qualify, *, selected=None, reason="auto", source=No
             stamp = precheck.frozen(root, p, cfg, starting=True)
     if qualify:
         need(not p["missing"], "Complete missing obligations in plan")
-        from execution import qualify as verify_checkout
         verify_checkout(root, cfg)
     if reason == "regression":
         need(qualify, "Use qualify for a periodic regression")
@@ -241,6 +241,7 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket,
                 if diagnostics:
                     diagnostics.finish(record)
             if qualify:
+                verify_checkout(root, cfg)
                 if stamp:
                     need(precheck.frozen(root, p, cfg) == stamp, "Freeze changed")
                 if parts:
@@ -258,8 +259,14 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket,
     status = "qualified" if qualify else "tested" if selected is None else "preflight-passed"
     attempt.finish(status)
     if selected is None:
-        save(root, path, dict(status=status, record=record))
+        save(root, path, dict(status=status, record=record, proof=digest([status, record])))
     return dict(status=status, **record)
+
+
+def original(obj, purpose):
+    """Detect damage before review or sealing, including a relabelled diagnostic."""
+    need(obj.get("proof") == digest([purpose, obj["record"]]),
+         "Original check evidence changed. Repeat the run")
 
 
 def verify_reports(root, cfg, record):
@@ -275,6 +282,8 @@ def evidence(root, p, cfg, command, candidate=None, reviewer=None, finding=None,
     need(not p["missing"] and safe(root, path).is_file(), "No complete evidence. Run qualify")
     obj = read(root, path)
     need(obj["status"] in ("qualified", "reviewing", "reviewed", "sealed"), "Rerun qualify")
+    original(obj, "qualified")
+    verify_checkout(root, cfg)
     validate(obj["record"], p, cfg)
     if precheck.roles(p, cfg):
         frozen = precheck.frozen(root, p, cfg, promoted=command in ("verify", "release"))

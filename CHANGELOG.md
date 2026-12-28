@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.0.0-rc.6 · Predictable checks and trustworthy results
+
+- Count consecutive edits once per transition. Allow proofreading, visual and accessibility guidance alongside mapped UI work. Recognize additional file operations and build inputs that need stronger checks.
+- Show missing obligations before pre-review and distinguish pending final reviewers in `admit status`.
+- Verify actual Python test and fixture completion, discovery inputs, unique cases and fresh JUnit report files. Check the original run type and contents before consuming results. Recheck required clean checkouts at completion.
+- Invalidate older native proofs when a later run contradicts them. Retain unrelated resumable results. See [result states](references/admission.md#read-the-result) and [incremental recovery](references/incremental.md#when-a-later-run-disagrees).
+
 ## 5.0.0-rc.5 · Faster local feedback and stronger proof
 
 - Integrated [Claude Code's PR #1](https://github.com/vertusdesign/loomix-harness/pull/1) for local iteration, including Wear OS project structure, repeated edits, reverted changes and development tools. Narrowed editor exclusions to reviewed local state. Build settings, sensitive effects and uncertain histories still escalate.

@@ -23,6 +23,18 @@ class Lifecycle(test_preflight.Fixture):
                         "--finding", "Checked a stale save against the requirements.",
                         "--decision", choice, "--role", role, fail=fail)
 
+    def test_status_distinguishes_final_reviews_from_pre_review(self):
+        self.setup_task()
+        key = self.qualify()
+        status = self.cli("admit", "status")
+        self.assertEqual(status["pending"], [])
+        self.assertEqual(status["final_pending"], ["product", "technical"])
+        self.review(key)
+        self.assertEqual(self.cli("admit", "status")["final_pending"], ["technical"])
+        self.review(key, "qa", "technical")
+        self.assertEqual(self.cli("admit", "status")["final_pending"], [])
+        self.assertEqual(self.cli("admit", "status")["next"], "seal")
+
     def test_both_reviewers_before_first_work(self):
         self.setup_task()
         for actor in ("OWNER", "Maker", "one", "three"):

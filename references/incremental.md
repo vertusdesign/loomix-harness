@@ -37,6 +37,12 @@ Use trusted installed Python modules from the distribution's `scripts` directory
 
 No mandatory unit may disappear. Malformed inventories, inconsistent maps or missing trusted state require the original full procedure. Restore the native inventory and its checks before any decision. An isolated missing, stale or corrupted object requires fresh execution. The default proof age limit is 86,400 seconds. Shorten it for volatile evidence. Quarantine the controller if the protected journal, clock, isolation or provenance is suspect.
 
+## When a later run disagrees
+
+The controller records failures by reviewed rule and exact unit input key, including failures on the first full run with no calibrated baseline. A failed, incomplete or unstable result or an exception from a running check advances that key's failure counter. A receipt from before that failure no longer validates. The controller compares counters when resuming and again inside the transactions that issue, stage, verify and accept results. A later success supplies new evidence and cannot restore an older report.
+
+For example, a failed fresh bundle check prevents acceptance of a previous four-group report. If a deployment check failed after three groups were prepared, resume the same attempt to recompute deployment and the always-fresh bundle. The two unaffected isolated groups can still resume. A missed control comparison also quarantines the optimization rule. Keep the independent full run and review procedure for recovery.
+
 ## Roll out in stages
 
 - **Shadow** is the default. First establish an accepted baseline. On the next representative change predict reuse and execute the entire reference once. Compare actual ordered terminal outcomes with the accepted proofs. Record differences and the measured computation time of successful predicted matches. Only matched, accepted shadow keys become eligible. Rehearse the [control set](incremental-measurements.md), including branch interactions, before enabling reuse.

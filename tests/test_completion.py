@@ -24,7 +24,7 @@ class Managed(unittest.TestCase):
         for i in (2, 3):
             self.case.source.write_text("state=" + str(i))
             with patch.object(ws, "inventory", wraps=ws.inventory) as scan, \
-                    patch.object(flow, "inventory", side_effect=lambda *a: ws.inventory(*a)):
+                    patch.object(flow, "inventory", side_effect=lambda *a, **kw: ws.inventory(*a, **kw)):
                 info = self.cli("route", "resume", "--with-plan")
                 self.assertEqual(scan.call_count, 1)
             self.assertEqual(info["status"]["candidate"], info["plan"]["candidate"])
@@ -40,11 +40,15 @@ class Managed(unittest.TestCase):
         p = self.cli("plan")
         self.assertEqual(p["documentation"]["pending"], ["request.txt"])
         self.assertIn("documentation review", p["missing"])
+        status = self.cli("admit", "status")
+        self.assertEqual(status["next"], "plan and finish --docs")
+        self.assertEqual(status["state"], "INCOMPLETE")
         reason = "Compared Save safely to the current adapter and failure cases"
         self.cli("finish", "--candidate", p["candidate"], "--docs", "other.txt", "--reason", reason, fail=True)
         self.cli("finish", "--candidate", p["candidate"], "--docs", "request.txt", "--reason", reason)
         q = self.cli("plan")
         self.assertNotIn("documentation review", q["missing"])
+        self.assertEqual(self.cli("admit", "status")["next"], "admit review")
         self.assertNotEqual(q["candidate"], p["candidate"])
         self.case.source.write_text("state=4")
         self.assertIn("documentation review", self.cli("plan")["missing"])

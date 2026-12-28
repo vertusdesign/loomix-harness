@@ -22,7 +22,11 @@ For [selected cases](precision.md#test-adapter-protocol) use the documented `cas
 
 Use assertions and let each test and setup or teardown hook return `None`. Returning `False` fails the check. Generator functions, async generators and unfinished awaitables returned by tests or fixtures cannot pass. If an ordinary test declares `async def setUp`, move the asynchronous work to `asyncSetUp` on `IsolatedAsyncioTestCase`. A synchronous wrapper around an asynchronous test is unsupported. Use a dedicated adapter for custom dispatch, dynamically generated tests or third-party runners.
 
+The adapter checks that setup, each selected test and teardown actually complete. Use standard dispatch or delegate to it. Duplicate case identities, bypassed hooks, unfinished cleanups and observed unawaited coroutine warnings invalidate the run. Keep Python helpers and matching tests in the reviewed discovery tree. An ignored test or module under that root can change what runs. Move generated code elsewhere or explicitly include and review it. Keep unrelated ignored outputs outside the scan when practical.
+
 ## Generic JUnit XML
+
+Use a fresh regular report with a single filesystem link. Keep any independently supplied expected case file inside the reviewed checkout. Avoid hard links to old reports.
 
 Configure a reviewed executable after `--`. The adapter replaces `{xml}` in the arguments with a fresh report path. The tool must finish successfully and write that report. In this example replace `project-tests` and its option with the actual offline runner and report option.
 

@@ -12,6 +12,19 @@ A reviewed isolated unit can opt in to `"isolated_tests": ["tests/test_panel.py"
 
 After the first full run, a change to that file forces all its direct and transitive consumers to run. Inspect `changed_test_consumers` in `admit plan`. Independent units can retain matching proofs, including when a mapped module and its test change together. New files, unknown inputs, changed policy, critical scope, environment resets and mandatory controls keep the cold path. The absence of this setting preserves the previous rules. A project-specific native gate must prove its own dependencies independently.
 
+## Read the result
+
+| Observation | Meaning | Next action |
+|---|---|---|
+| PREVIEW | No final diff yet | Inspect the edited checkout again |
+| LITE or STANDARD passed | The local map ran, including a separate review for STANDARD | Apply the project's remaining obligations |
+| INCOMPLETE | Mandatory evidence is missing | Follow `next` and inspect `missing` before asking for approval |
+| `pending` empty | All required pre-reviews are present or none apply | Check readiness and qualify |
+| `final_pending` | Null before qualification. A list names outstanding final review roles once results exist | Collect actual reviews, then seal |
+| `verified` | The current plan, required reports, reviews and seal agree | Confirm native delivery, destination and authorized remote state separately |
+
+Use `admit status` to choose the next action. It never grants admission. Run `verify` against the actual candidate. If a saved run type or result changes before review, checkpoint or seal, inspect the original output and repeat the affected run. A diagnostic cannot be relabelled as qualification. The local digest detects damage and depends on trusted storage. It cannot authenticate an untrusted writer. With `execution.clean` enabled, keep the required checkout clean throughout execution and consumption of the results.
+
 ## Finish one change
 
 1. Follow [workflow](workflow.md). Inspect `loomix plan`, run targeted [preflight](preflight.md) and check `loomix admit plan`. Compare the change with the original task and its downstream consumers. If the estimate looks broad, inspect the reason. Correct the dependency model separately if it is incomplete. Never shrink the map to force a quick result.

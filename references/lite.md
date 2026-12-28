@@ -15,7 +15,11 @@ Review file writes, moving items to the trash, screen capture, uploads and openi
 
 For ignored IDE state, only unmapped `.idea/workspace.xml`, `.kotlin/sessions/*.salive` and `.swiftpm/xcode/package.xcworkspace/xcuserdata/*.xcuserdatad/UserInterfaceState.xcuserstate` are treated as disposable files. Unexpected siblings such as Gradle settings, schemes, mirrors or `Package.resolved` require FULL. Keep the shortcut off if any excluded file affects the build.
 
+An accessibility, visual or proofreading guide can accompany a mapped UI edit. Run the requested observations separately. An explicit risk, a release or a stronger project requirement still controls the route. Review file deletion, writes, uploads and clipboard operations even in a view. A directory of translations or user documentation may also contain programs or build manifests. Keep those out of simple text maps.
+
 ## Repeated edits and worktrees
+
+The size estimate compares consecutive versions, so changing one line five times does not count an unchanged block five times. Staged reversals and earlier changes still count.
 
 Use `loomix route debug --with-plan --read` for a bug fix. Committing the checked files unchanged keeps a matching result. A different staged version or intermediate input can invalidate it. Loomix checks every transition in up to 32 linear commits, including reverted edits. Merges, longer histories and intermediate deletions require FULL. Commands run on the current files only. Earlier commits may still fail to build.
 

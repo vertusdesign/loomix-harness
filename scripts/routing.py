@@ -423,7 +423,8 @@ def command(root, a):
 
     def project(now):
         if (not now and set(a.intent) & BUILD and set(a.intent) <= {"change", "debug", "ui", "feature", "localization", "translate",
-                                                                   "render-audit", "ui-stress"}
+                                                                   "render-audit", "ui-stress", "accessibility",
+                                                                   "visual", "proofread"}
                 and not a.risk and not a.level):
             cfg = ws.config(root)
             if "lite" in cfg:
@@ -438,7 +439,8 @@ def command(root, a):
                 result = _select(a, current["discovery"], cfg, now, True, local)
                 if getattr(a, "with_plan", False):
                     if lock == current:
-                        result["plan"] = brief_plan(ws._plan(root, None, files, cfg, current=current)[0])
+                        plan, _ = ws._plan(root, None, files, cfg, current=current, exclusions=exclusions)
+                        result["plan"] = brief_plan(plan)
                     else:
                         result["full_plan_pending"] = "Review new paths with adapt before managed admission"
                 return result

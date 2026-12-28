@@ -5,6 +5,7 @@ import ast
 import contextlib
 import fnmatch
 import functools
+import gc
 import inspect
 import os
 import json
@@ -16,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import warnings
 import xml.etree.ElementTree as ET
 
 
@@ -25,6 +27,11 @@ class _Result(unittest.TestResult):
         self.passed = 0
         self.covered = set()
         self.failed_parents = set()
+        self.completed = set()
+
+    def startTest(self, test):
+        self.completed.clear()
+        super().startTest(test)
 
     def addSubTest(self, test, subtest, err):
         if err is not None:
@@ -32,14 +39,23 @@ class _Result(unittest.TestResult):
         super().addSubTest(test, subtest, err)
 
     def addSuccess(self, test):
-        super().addSuccess(test)
         cls = type(test)
+        # A custom dispatch path can claim success without running a body or hook.
+        methods = ["setUp", test._testMethodName, "tearDown"]
+        if isinstance(test, unittest.IsolatedAsyncioTestCase):
+            methods.extend(("asyncSetUp", "asyncTearDown"))
+        if test._cleanups or vars(test).get("_loomix_pending_cleanups") or any(
+                (id(test if name in vars(test) else cls), name) not in self.completed
+                for name in methods):
+            self.stop()
+            return
+        super().addSuccess(test)
         self.covered.add((Path(inspect.getfile(cls)).resolve(), cls.__qualname__,
                           test._testMethodName))
         self.passed += 1
 
 
-def _checked(function, *, allow_async=False, require_none=False):
+def _checked(function, *, allow_async=False, require_none=False, mark=None):
     """Check the declaration and the value actually returned, including by decorators."""
     asynchronous = inspect.iscoroutinefunction(function)
     original = inspect.unwrap(function)
@@ -56,6 +72,8 @@ def _checked(function, *, allow_async=False, require_none=False):
         if (inspect.isawaitable(value) or inspect.isasyncgen(value)
                 or (require_none and value is not None)):
             raise ValueError("Unexpected test or fixture result")
+        if mark is not None:
+            mark()
         return value
 
     if asynchronous:
@@ -70,6 +88,32 @@ def _checked(function, *, allow_async=False, require_none=False):
 
 
 @contextlib.contextmanager
+def _check_awaits():
+    """A wrapper may discard an unfinished coroutine and return None."""
+    pending = False
+    original = warnings.showwarning
+
+    def observe(message, category, *args, **kwargs):
+        nonlocal pending
+        if (issubclass(category, RuntimeWarning)
+                and re.match("coroutine .* was never awaited", str(message))):
+            pending = True
+            return
+        original(message, category, *args, **kwargs)
+
+    with warnings.catch_warnings():
+        warnings.filterwarnings("always", message="coroutine .* was never awaited", category=RuntimeWarning)
+        warnings.showwarning = observe
+        try:
+            yield
+            gc.collect()
+            if pending:
+                raise ValueError("Unawaited coroutine during testing")
+        finally:
+            warnings.showwarning = original
+
+
+@contextlib.contextmanager
 def _check_cleanups():
     # Register before discovery so even imports of addModuleCleanup use the guard.
     case = unittest.TestCase
@@ -80,7 +124,13 @@ def _check_cleanups():
 
     def add(test, function, /, *args, **kwargs):
         isolated = isinstance(test, isolated_case)
-        return cleanup(test, _checked(function, allow_async=isolated), *args, **kwargs)
+        # The runner pops callbacks before invoking them. An empty stack alone
+        # does not prove a custom dispatcher actually completed the callback.
+        pending = vars(test).setdefault("_loomix_pending_cleanups", set())
+        token = object()
+        checked = _checked(function, allow_async=isolated, mark=lambda: pending.remove(token))
+        pending.add(token)
+        return cleanup(test, checked, *args, **kwargs)
 
     def add_class(cls, function, /, *args, **kwargs):
         return class_cleanup.__func__(cls, _checked(function), *args, **kwargs)
@@ -107,7 +157,26 @@ class _Declarations(ast.NodeVisitor):
         self.classes = []
         self.methods = set()
 
+    def _direct_hooks(self, node, hooks):
+        seen = set()
+        for item in node.body:
+            if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if item.name in seen and item.name in hooks:
+                    raise ValueError("Shadowed fixture")
+                seen.add(item.name)
+            elif isinstance(item, ast.Assign) and isinstance(item.value, (ast.Lambda, ast.Name)):
+                for target in item.targets:
+                    if (isinstance(target, ast.Name) and target.id in seen
+                            and (target.id in hooks or target.id.startswith("test"))):
+                        raise ValueError("Replaced test or fixture")
+
+    def visit_Module(self, node):
+        self._direct_hooks(node, ("setUpModule", "tearDownModule"))
+        self.generic_visit(node)
+
     def visit_ClassDef(self, node):
+        self._direct_hooks(node, ("setUp", "tearDown", "asyncSetUp", "asyncTearDown",
+                                  "setUpClass", "tearDownClass"))
         self.classes.append(node.name)
         self.generic_visit(node)
         self.classes.pop()
@@ -157,10 +226,12 @@ def _case_list(suite):
             yield test
 
 
-def _load(start, pattern):
+def _load(start, pattern, result):
     """Check the entire discovered inventory, including cases outside a selection."""
     suite = unittest.defaultTestLoader.discover(start, pattern=pattern)
     seen = set()
+    identities = set()
+    case_ids = set()
 
     def guard(owner, name, *, isolated=False, body=False):
         key = (id(owner), name)
@@ -175,11 +246,18 @@ def _load(start, pattern):
         async_hook = name in ("asyncSetUp", "asyncTearDown")
         if async_hook and not (isolated and inspect.iscoroutinefunction(function)):
             raise ValueError("Unsupported async fixture")
-        checked = _checked(function, allow_async=isolated and (body or async_hook), require_none=True)
+        checked = _checked(function, allow_async=isolated and (body or async_hook), require_none=True,
+                           mark=lambda: result.completed.add(key))
         setattr(owner, name, type(raw)(checked) if descriptor else checked)
 
     for test in _case_list(suite):
         cls = type(test)
+        identity = (cls, test._testMethodName)
+        case_id = test.id()
+        if identity in identities or case_id in case_ids:
+            raise ValueError("Repeated test case")
+        identities.add(identity)
+        case_ids.add(case_id)
         module = sys.modules[cls.__module__]
         isolated = isinstance(test, unittest.IsolatedAsyncioTestCase)
         for name in ("setUpModule", "tearDownModule"):
@@ -208,9 +286,10 @@ def selected_tests(packet):
         raise ValueError("Expected ordered unique tests")
     sys.path.insert(0, str(Path.cwd()))
     with open(os.devnull, "w", encoding="utf8") as sink, contextlib.redirect_stdout(sink), \
-            contextlib.redirect_stderr(sink):
+            contextlib.redirect_stderr(sink), _check_awaits():
         required = _required("tests", "test*.py")
-        suite = _load("tests", "test*.py")
+        result = _Result()
+        suite = _load("tests", "test*.py", result)
         found, declarations = {}, {}
         for test in _case_list(suite):
             cls = type(test)
@@ -226,7 +305,6 @@ def selected_tests(packet):
             selected = sorted(found)
         wanted = set(selected)
         chosen = unittest.TestSuite(t for key, t in found.items() if key in wanted)
-        result = _Result()
         if tracing:
             with observation.observe(packet["observe"], result) as tracker:
                 chosen.run(result)
@@ -245,14 +323,15 @@ def selected_tests(packet):
     return response
 
 
+@_check_awaits()
 @_check_cleanups()
 def _discover(start, pattern, destination):
     # This process has no console and cannot accidentally print the protocol.
     sys.path.insert(0, str(Path.cwd()))
     required = _required(start, pattern)
-    suite = _load(start, pattern)
-    planned = suite.countTestCases()
     result = _Result()
+    suite = _load(start, pattern, result)
+    planned = suite.countTestCases()
     suite.run(result)
     if (not result.wasSuccessful() or result.skipped or result.expectedFailures
             or result.shouldStop or not result.passed or result.passed != planned
@@ -380,7 +459,7 @@ def _junit_cases(root):
 
 def _junit(path, *, swift=None, expected=None):
     info = path.lstat()
-    if (not stat.S_ISREG(info.st_mode) or (swift and info.st_nlink != 1)
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
             or info.st_size > 16 * 1024 * 1024):
         raise ValueError("Missing or oversized report")
     data = path.read_bytes()

@@ -1,6 +1,7 @@
 """Bind adapter results to local execution inputs without exporting their values."""
 
 import os
+from fnmatch import fnmatch
 from pathlib import Path
 import re
 import stat
@@ -15,6 +16,64 @@ DEFAULTS = ("SDKROOT DEVELOPER_DIR TOOLCHAINS MACOSX_DEPLOYMENT_TARGET IPHONEOS_
             "LANG LC_ALL LC_CTYPE TZ").split()
 PRIVATE = re.compile("SECRET|TOKEN|PASS|CREDENTIAL|COOKIE|AUTH|BEARER|PRIVATE|KEY|PROXY|DSN|URL", re.I)
 ERROR = "Check project check_inputs names, non-secret variables, tool names and relative input paths"
+
+
+def discovery(root, cfg, files, exclusions, *, selected=None):
+    """Discovery reads the filesystem, including files absent from the reviewed inventory."""
+    if selected is None:
+        commands = [c["argv"] for c in cfg["checks"] + cfg.get("preflight", {}).get("adapters", [])]
+    else:
+        local = {c["id"]: c["argv"] for c in cfg["checks"]}
+        local.update(cfg.get("lite", {}).get("checks", {}))
+        commands = [local[name] for name in selected]
+    for argv in commands:
+        adapter = ws.HOME / "scripts/adapter.py"
+        index = next((i for i, arg in enumerate(argv) if arg.lower().endswith("adapter.py")
+                      and Path(arg.replace("{loom}", str(ws.HOME))) == adapter), None)
+        if index is None:
+            continue
+        args = argv[index + 1:]
+        if args[:2] == ["junit", "--expected-cases"]:
+            ws.need(len(args) > 2 and Path(args[2]).as_posix() in files,
+                    "Keep the expected case inventory in the reviewed candidate")
+        if args[:1] != ["unittest"]:
+            continue
+        import argparse
+        parser = argparse.ArgumentParser(allow_abbrev=False, add_help=False, exit_on_error=False)
+        parser.add_argument("--start", action="append")
+        parser.add_argument("--pattern", action="append")
+        try:
+            options, extra = parser.parse_known_args(args[1:])
+        except argparse.ArgumentError:
+            raise ValueError("Check unittest discovery arguments") from None
+        ws.need(not extra and len(options.start or []) == 1 and len(options.pattern or []) <= 1,
+                "Check unittest discovery arguments")
+        folder = Path(options.start[0])
+        pattern = (options.pattern or ["test*.py"])[0]
+        ws.need(not folder.anchor and ".." not in folder.parts, "Keep unittest discovery in the checkout")
+        start = root / folder
+        ws.need(not folder.parts or any(f.startswith(folder.as_posix() + "/") for f in files),
+                "Include the unittest discovery directory in the candidate")
+        for name in exclusions:
+            path = root / name
+            if path == start or path in start.parents:
+                raise ValueError("Include the unittest discovery directory in the candidate")
+            if start not in path.parents:
+                continue
+            _check_omission(path, pattern)
+
+
+def _check_omission(path, pattern):
+    """Inspect names only and never traverse links, peer checkouts or private state."""
+    error = "Ignored input under unittest discovery. Move it out or include it in the candidate"
+    info = path.lstat()
+    ws.need(not ws.link(info), error)
+    if stat.S_ISDIR(info.st_mode):
+        ws.need(path.name.casefold() not in (".git", ".loom") and not os.path.lexists(path / ".git"), error)
+        for child in path.iterdir():
+            _check_omission(child, pattern)
+    else:
+        ws.need(not fnmatch(path.name, pattern) and path.suffix.lower() != ".py", error)
 
 
 def commands(cfg):

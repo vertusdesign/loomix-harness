@@ -267,7 +267,9 @@ def assess(root, task, a, state):
         # Use the same reopened issues, actual changed paths and exact candidate as status.
         book = state["book"] if state else flow.book(root, task)
         need(not book.get("pause"), "Resume after resolving the pause")
-        result = flow.status(root, task, book, ws.inventory(root), ws.config(root), a)
+        exclusions = set()
+        result = flow.status(root, task, book, ws.inventory(root, exclusions=exclusions),
+                             ws.config(root), a, exclusions)
         need(result["state"] not in ("BLOCKED", "STALE"), "Recheck current task and scope")
         prior = result["escalation"]
     name = getattr(a, "research", None)
