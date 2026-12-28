@@ -54,6 +54,8 @@ MODULES = {
     "admit": "admission",
     "calibrate": "calibration",
     "delivery": "delivery",
+    "turn": "turns",
+    "area": "workarea",
     "parallel": "parallel",
     "setup": "harness",
     "models": "harness",
@@ -332,7 +334,10 @@ def main():
     a = _parser(_selection(sys.argv[1:])).parse_args()
     try:
         need(__debug__, "Do not run with optimization")
-        if (
+        if a.command == "turn" and a.action == "wait":
+            import turns
+            result = turns.wait_on(a.root.resolve(strict=True), a, lease)
+        elif (
             (a.command == "design" and not a.record)
             or a.command in ("setup", "models")
             or a.command in LOCAL

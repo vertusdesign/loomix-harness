@@ -29,10 +29,12 @@ def validate(branch):
 def git(root, *args):
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
     env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0",
-               GIT_OPTIONAL_LOCKS="0", GIT_NO_REPLACE_OBJECTS="1")
+               GIT_OPTIONAL_LOCKS="0", GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1",
+               GIT_GRAFT_FILE=os.devnull, GIT_ALLOW_PROTOCOL="")
     try:
         return subprocess.check_output(
-            ["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull, *args],
+            ["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull,
+             "-c", "submodule.recurse=false", *args],
             cwd=root, env=env, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30
         ).decode("utf8").strip()
     except (OSError, subprocess.SubprocessError, UnicodeError):
@@ -138,6 +140,22 @@ class Queue:
             os.fsync(stream.fileno())
         Path(stream.name).replace(path)
 
+    def current(self, base, now):
+        """Fence any observed drift under the shared branch lock, including scheduler reads."""
+        path = self.folder / (self.key + ".json")
+        prior = self.read(path)
+        rows = [r for r in prior if r["expires"] > now and r["base"] == base]
+        if rows != prior:
+            self.save(path, rows)
+        return rows, prior
+
+    def unchanged(self, head, base):
+        """Fence even a transient destination move observed before returning a result."""
+        current = self.revisions()
+        if current[1] != base:
+            self.current(current[1], int(time.time()))
+        return current == (head, base)
+
     def update(self, action="status", include=(), expected=None, allow_promoted=False, before_reserve=None):
         require(action in ("status", "reserve", "cancel", "check"), "Invalid queue operation")
         require(not include or action == "reserve", "List source commits when reserving")
@@ -145,17 +163,23 @@ class Queue:
         with lock(self.folder, self.key):
             head, base = self.revisions()
             now = int(time.time())
-            prior = self.read(path)
-            rows = [r for r in prior if r["expires"] > now and r["base"] == base]
-            # Even a rejected check must fence an observed base change or expiry.
-            if rows != prior:
-                self.save(path, rows)
+            rows, prior = self.current(base, now)
             if (allow_promoted and action == "check" and expected is not None
                     and head == base == expected[0]):
                 return dict(promoted=True, admission=False)
             mine = next((r for r in rows if r["owner"] == self.owner), None)
             if action == "cancel":
                 rows = [r for r in rows if r["owner"] != self.owner]
+                if mine:
+                    # Revocation cannot depend on optional scheduling metadata.
+                    self.save(path, rows)
+                    if plain(self.folder / (self.key + ".turns.json")):
+                        try:
+                            import turns
+                        except ImportError:
+                            pass
+                        else:
+                            turns.cancelled(self)
                 mine = None
             if action == "reserve" and before_reserve:
                 before_reserve(self, head, now)
@@ -176,13 +200,22 @@ class Queue:
                 else:
                     require(len(rows) < 64, "Integration queue full")
                     mine = dict(owner=self.owner, head=head, base=base, ticket=secrets.token_hex(16))
-                    rows.append(mine)
-                mine["expires"] = now + TTL
                 last_head, last_base = self.revisions()
                 if (head, base) != (last_head, last_base):
                     self.save(path, [] if base != last_base else
                               [r for r in rows if r["owner"] != self.owner])
                     raise ValueError("Git changed during reservation")
+                # A pre-review turn survives base changes. It never replaces a ticket.
+                if plain(self.folder / (self.key + ".turns.json")):
+                    try:
+                        import turns
+                    except ImportError:
+                        require(mine in rows, "Use the shared Loomix scheduler for new reservations")
+                    else:
+                        turns.before_reserve(self, head, base, now, rows)
+                if mine not in rows:
+                    rows.append(mine)
+                mine["expires"] = now + TTL
             if action != "status":
                 self.save(path, rows)
             return dict(head=head, base=base, pending=len(rows), ticket=mine["ticket"] if mine else None, retired=len(prior) -

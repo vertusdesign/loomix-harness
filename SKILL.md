@@ -2,7 +2,7 @@
 name: loomix-harness
 description: "Apply automatically in Loomix-bound projects. Route engineering, testing, releases, Design Harness, Loomix Design, UX research, localization, design systems, team reviews, intake, writing, marketing, browser and video tasks. Guide setup and route specialists across approved Orca providers within budget."
 metadata:
-  version: "4.9.0"
+  version: "4.9.1"
 ---
 
 # Loomix Harness
@@ -26,6 +26,8 @@ Verify the root, scope, project and nested rules including provider overrides. P
 **Engineering.** Route architecture for material technology or boundary decisions, refactor for behavior preservation, security for protected operations, optimize for product performance, data-architecture for storage and infrastructure for hosting. Combine with change for implementation. Before selecting a database or host, test projected demand, recovery and cost against actual limits. Bind applicable [engineering evidence](references/assurance.md) before E1. Run model-trials for paired model comparisons. Keep unrelated methods unloaded.
 
 **Parallel work.** Before waiting, after interruptions and before integration, [distinguish live sessions from surviving jobs](references/teams.md#parallel-work). Check host evidence yourself. Respect the exact wait condition and exclusions. Recheck on host events or a bounded timer. Once the condition clears, continue independent work in a fresh tree even if verified isolated checks still run. Never require a user nudge. Keep uncertain effects, shared writes and integration on hold. Recheck ownership and the target under native safeguards.
+
+**Contended delivery.** Follow [integration turns](references/turns.md) automatically for competing work on a Loomix-managed destination, including documentation and maintenance. Join when locally ready, wait without repeating checks, take the turn before refreshing the base and requesting final reviews. Batch compatible approved offers when authorized. Preserve the native coordinator wherever it owns delivery. Use external task areas for temporary work. Close owned disposable trees after confirming all users have stopped.
 
 **Shared tasks.** When multiple features or sessions share a repository, enroll managed tasks through [relay](references/orca.md). Run `loomix coordinate` before W1 and when scopes change. Use consistent component and contract IDs. Follow [integration coordination](references/teams.md#shared-task-registry) before combining completed features. Verify the combined candidate through native qualification and independent review.
 

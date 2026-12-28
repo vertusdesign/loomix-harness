@@ -12,7 +12,7 @@ import lanes
 import workspace as ws
 
 
-class Compose(test_preflight.Fixture):
+class CompositionFixture(test_preflight.Fixture):
     git = test_delivery.Integration.git
 
     def setUp(self):
@@ -48,6 +48,8 @@ class Compose(test_preflight.Fixture):
         freeze(lambda *args: self.at(root, *args), self.at(root, "plan"))
         return self.at(root, "delivery", "ready", *options, fail=fail)
 
+
+class Compose(CompositionFixture):
     def test_rebuild_one_frozen_source_after_main_drift(self):
         self.cli("delivery", "rebuild", fail=True)
         freeze(self.cli, self.cli("plan"))

@@ -16,6 +16,8 @@ Review `preflight` before executing with `--trust HASH`. With early adapters, pr
 
 ## One destination, one owner
 
+When sessions compete, start with [integration turns](turns.md) before the following reservation procedure. Use the same coordinator for every writer. Keep the native queue when the project owns final transfer.
+
 For Git projects with an integration branch, add `"delivery":"main"` to `.loom/project.json`. Use a local branch name with letters, digits, slash, underscore or hyphen. Configure only one coordinator. If the native runner already owns this protocol, use its commands instead of nesting two reservations. Without this setting normal qualification remains unchanged. In a bound project, `delivery status --branch main` can also observe a native queue in the same Git repository.
 
 1. Check `parallel`, `coordinate` and `delivery status`. Isolated checks don't block editing. A queued candidate can invalidate a future admission even with no file overlaps. Observe unregistered writers independently.

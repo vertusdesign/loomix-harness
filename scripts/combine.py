@@ -288,6 +288,7 @@ def command(root, a, cfg, branch):
     with lanes.lock(queue.folder, queue.key):
         head, base = queue.revisions()
         now = int(time.time())
+        live, _ = queue.current(base, now)
         prior = load(path, queue.key)
         rows = [r for r in prior if r["issued"] <= now < r["expires"]]
         if rows != prior:
@@ -296,8 +297,6 @@ def command(root, a, cfg, branch):
             return dict(base=base, retired=len(prior) - len(rows), admission=False,
                         candidates=[dict(head=r["head"], base=r["base"], expires=r["expires"],
                                          mine=r["owner"] == ws.checkout(root)) for r in rows])
-        pending = queue.read(queue.folder / (queue.key + ".json"))
-        live = [r for r in pending if r["expires"] > now and r["base"] == base]
         if a.action == "rebuild":
             need(not any(r["head"] == head for r in live), "Cancel the current reservation first")
             result = rebuild_source(root, cfg, a.level, head, base)
@@ -315,7 +314,7 @@ def command(root, a, cfg, branch):
             need(not {r["head"] for r in rows} & {r["head"] for r in live},
                  "An offered revision already has a reservation")
             result = assemble(root, sorted(rows, key=lambda r: r["head"]), base, cfg)
-        need(queue.revisions() == (head, base) and all(r["expires"] > time.time() for r in rows),
+        need(queue.unchanged(head, base) and all(r["expires"] > time.time() for r in rows),
              "Git changed or an offer expired during composition")
         if a.action == "ready":
             save(path, queue.key, rows)

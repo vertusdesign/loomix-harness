@@ -1,0 +1,235 @@
+"""Exercise a real shared Git directory and isolated worktrees, without publishing."""
+
+from pathlib import Path
+import sys
+import time
+import os
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_combine
+import lanes
+import turns
+import workarea
+
+
+class Turns(test_combine.CompositionFixture):
+
+    def other_turn(self, *args, **kwargs):
+        return self.at(self.other, "turn", *args, **kwargs)
+
+    def test_four_base_changes_keep_position_but_retire_tickets(self):
+        self.cli("turn", "join", "--job", "tooltip")
+        self.cli("turn", "take", "--job", "tooltip")
+        self.other_turn("join", "--job", "later", "--urgent")
+        for i in range(4):
+            self.assertEqual(self.cli("turn", "status")["position"], 1)
+            pair = self.queue.reserve()
+            old = self.git("rev-parse", "main")
+            new = self.git("commit-tree", "main^{tree}", "-p", old, "-m", "docs")
+            self.git("update-ref", "refs/heads/main", new, old)
+            with self.assertRaises(ValueError):
+                self.queue.check(pair)
+            self.git("merge", "-q", "--no-edit", "main")
+            self.assertEqual(self.cli("turn", "status")["retries"], i + 1)
+        self.assertEqual(self.other_turn("status")["position"], 2)
+        final = self.queue.reserve()
+        self.git("update-ref", "refs/heads/main", final[0], final[1])
+        result = self.cli("turn", "finish", "--job", "tooltip")
+        self.assertFalse(result["admission"])
+        self.assertEqual(result["retries"], 4)
+        self.assertTrue(self.other_turn("status")["can_take"])
+
+    def test_fairness_window_expiry_and_legacy_gate(self):
+        now = int(time.time())
+        with patch("turns.time.time", return_value=now):
+            self.cli("turn", "join", "--job", "large", "--seconds", "3600")
+            self.other_turn("join", "--job", "small", "--seconds", "20")
+            self.assertEqual(self.cli("turn", "status")["position"], 2)
+            with self.assertRaises(ValueError):
+                self.queue.reserve()
+            self.other_turn("take", "--job", "small")
+            self.assertFalse(self.cli("turn", "status")["can_take"])
+        with patch("turns.time.time", return_value=now + turns.WINDOW + 1):
+            self.assertTrue(self.cli("turn", "status")["can_take"])
+            self.other_turn("join", "--job", "again", "--urgent")
+            self.other_turn("leave", "--job", "again")
+        with patch("turns.time.time", return_value=now + turns.MAX_AGE + 5):
+            # Simulate the large task waiting behind a long existing admission.
+            old = dict(joined=now, order=1)
+            new = dict(joined=now + turns.MAX_AGE, urgent=True, dependents=64,
+                       retries=4, estimate=1, risk="critical", order=2)
+            self.assertLess(turns.priority(old, time.time()), turns.priority(new, time.time()))
+
+    def test_pass_preserves_turn_and_never_passes_ticket(self):
+        other = lanes.Queue(self.other)
+        self.cli("turn", "join", "--job", "tool")
+        self.other_turn("join", "--job", "tool", fail=True)
+        self.other_turn("leave", "--job", "tool", fail=True)
+        self.cli("turn", "take", "--job", "tool")
+        ticket = self.queue.reserve()
+        self.cli("turn", "pass", "--job", "tool", "--to", other.owner, fail=True)
+        self.queue.update("cancel")
+        self.cli("turn", "pass", "--job", "tool", "--to", "0" * 64, fail=True)
+        self.cli("turn", "pass", "--job", "tool", "--to", other.owner)
+        self.assertIsNone(self.cli("turn", "status")["position"])
+        self.assertEqual(self.other_turn("status")["position"], 1)
+        with self.assertRaises(ValueError):
+            other.check(ticket)
+        with self.assertRaises(ValueError):
+            other.reserve()
+        self.git("merge", "--no-edit", ticket[0], root=self.other)
+        self.assertNotEqual(other.reserve()[2], ticket[2])
+
+    def test_drain_existing_reservation_and_yield(self):
+        pair = self.queue.reserve()
+        self.other_turn("join", "--job", "other")
+        self.other_turn("take", "--job", "other", fail=True)
+        self.queue.check(pair)
+        self.queue.update("cancel")
+        self.other_turn("take", "--job", "other")
+        self.cli("turn", "join", "--job", "urgent", "--urgent")
+        self.other_turn("yield", "--job", "other")
+        self.assertTrue(self.cli("turn", "status")["can_take"])
+        self.cli("turn", "leave", "--job", "urgent")
+        turns.path(self.queue).write_bytes(b"{}")
+        self.cli("turn", "status", fail=True)
+        self.cli("delivery", "status", fail=True)
+
+    def test_opt_in_batch_uses_only_compatible_frozen_offers(self):
+        self.ready(self.root, "--component", "left")
+        self.ready(self.other, "--component", "right")
+        self.cli("turn", "join", "--job", "paired")
+        result = self.cli("turn", "take", "--job", "paired", "--batch")
+        combined = result["batch"]
+        self.assertTrue(combined["prepared"])
+        self.assertFalse(combined["admission"])
+        self.assertEqual(self.git("rev-parse", "main"), self.initial)
+        self.assertEqual(self.git("show", combined["head"] + ":right file.txt"), "right")
+        self.assertEqual(len(combined["sources"]), 2)
+
+    def test_reject_conflicting_batch(self):
+        self.ready(self.root, "--contract", "shared")
+        self.ready(self.other, "--contract", "shared")
+        self.cli("turn", "join", "--job", "paired")
+        self.cli("turn", "take", "--job", "paired", "--batch", fail=True)
+        self.assertIsNone(self.cli("turn", "status")["window_until"])
+
+    def test_owned_trees_keep_ignored_or_unconfirmed_files(self):
+        opened = self.cli("area", "open", "--job", "demo")
+        self.assertNotIn(self.root, Path(opened["scratch"]).parents)
+        self.at(self.other, "area", "close", "--job", "demo", "--idle", fail=True)
+        self.cli("area", "tree", "--job", "demo", "--name", "../bad", fail=True)
+        safe = Path(self.cli("area", "tree", "--job", "demo", "--name", "one")["created"])
+        keep = Path(self.cli("area", "tree", "--job", "demo", "--name", "two")["created"])
+        self.assertEqual(self.cli("area", "close", "--job", "demo")["removed"], [])
+        with (self.root / ".git/info/exclude").open("a") as f:
+            f.write("\n*.private\n")
+        data = keep / "only.private"
+        data.write_bytes(b"unique")
+        self.assertFalse(self.git("status", "--porcelain", root=keep))
+        result = self.cli("area", "close", "--job", "demo", "--idle")
+        self.assertEqual(result["removed"], ["one"])
+        self.assertFalse(safe.exists())
+        self.assertIn(self.git("rev-parse", "HEAD"), (Path(opened["evidence"]) / "tree-one.json").read_text())
+        self.assertEqual(data.read_bytes(), b"unique")
+        self.assertEqual(result["retained"], ["two"])
+
+    def test_clean_status_cannot_hide_private_content(self):
+        self.cli("area", "open", "--job", "demo")
+        tree = Path(self.cli("area", "tree", "--job", "demo", "--name", "qa")["created"])
+        self.git("update-index", "--assume-unchanged", "base.txt", root=tree)
+        (tree / "base.txt").write_text("local")
+        self.assertFalse(self.git("status", "--porcelain", root=tree))
+        self.assertEqual(self.cli("area", "close", "--job", "demo", "--idle")["retained"], ["qa"])
+        self.assertEqual((tree / "base.txt").read_text(), "local")
+        self.assertRaises(ValueError, workarea.label, "nul")
+
+    def test_long_run_and_reverted_destination_cannot_revive_a_ticket(self):
+        self.cli("turn", "join", "--job", "long")
+        self.cli("turn", "take", "--job", "long")
+        pair = self.queue.reserve()
+        self.other_turn("join", "--job", "second")
+        with patch("turns.time.time", return_value=int(time.time()) + turns.WINDOW + 5):
+            self.git("update-ref", "refs/heads/main", self.git("rev-parse", "right"))
+            self.assertEqual(self.other_turn("status")["position"], 2)
+            self.git("update-ref", "refs/heads/main", pair[1])
+            with self.assertRaises(ValueError):
+                self.queue.check(pair)
+            self.assertEqual(self.cli("turn", "status")["position"], 1)
+
+    def test_cancel_expiry_and_empty_registry(self):
+        self.cli("turn", "join", "--job", "long")
+        self.cli("turn", "take", "--job", "long")
+        self.queue.reserve()
+        self.queue.update("cancel")
+        self.git("update-ref", "refs/heads/main", self.git("rev-parse", "right"))
+        with patch("turns.time.time", return_value=int(time.time()) + turns.WINDOW + 5):
+            self.assertNotIn("tasks", self.cli("delivery", "status"))
+        self.assertFalse(turns.path(self.queue).exists())
+
+    def test_second_read_and_candidate_list_fence_a_transient_change(self):
+        pair = self.queue.reserve()
+        other = self.git("rev-parse", "right")
+        with patch.object(lanes.Queue, "revisions", side_effect=[(other, pair[1]), (other, other)]):
+            self.other_turn("join", "--job", "concurrent", fail=True)
+        with self.assertRaises(ValueError):
+            self.queue.check(pair)
+        pair = self.queue.reserve()
+        self.git("update-ref", "refs/heads/main", other)
+        self.cli("delivery", "candidates")
+        self.git("update-ref", "refs/heads/main", pair[1])
+        with self.assertRaises(ValueError):
+            self.queue.check(pair)
+
+    def test_busy_owner_never_sleeps_and_waiter_releases_checkout(self):
+        import workspace
+        self.queue.reserve()
+        self.other_turn("join", "--job", "second")
+
+        def wake(seconds):
+            with workspace.lease(self.other):
+                self.queue.update("cancel")
+
+        with patch("turns.time.sleep", side_effect=wake):
+            self.assertTrue(self.other_turn("wait", "--job", "second")["can_take"])
+        self.other_turn("take", "--job", "second")
+        lanes.Queue(self.other).reserve()
+        with patch("turns.time.sleep", side_effect=AssertionError):
+            self.assertTrue(self.other_turn("wait", "--job", "second")["holding"])
+
+    def test_reject_external_filters_for_managed_trees(self):
+        self.cli("area", "open", "--job", "demo")
+        self.git("config", "filter.sample.smudge", "unused")
+        self.cli("area", "tree", "--job", "demo", "--name", "qa", fail=True)
+        self.assertEqual(self.cli("area", "status", "--job", "demo")["roles"], [])
+
+    def test_yield_gives_up_even_critical_priority(self):
+        self.cli("turn", "join", "--job", "urgent", "--urgent", "--risk", "critical")
+        self.cli("turn", "take", "--job", "urgent")
+        self.other_turn("join", "--job", "slow", "--risk", "local", "--seconds", "86400")
+        self.assertEqual(self.cli("turn", "yield", "--job", "urgent")["position"], 2)
+
+    def test_keep_metadata_and_reject_reused_task_name(self):
+        area = self.cli("area", "open", "--job", "finish")
+        self.cli("area", "close", "--job", "finish", "--idle")
+        self.cli("area", "open", "--job", "finish", fail=True)
+        self.assertFalse(Path(area["task"]).exists())
+        self.cli("area", "open", "--job", "demo")
+        tree = Path(self.cli("area", "tree", "--job", "demo", "--name", "qa")["created"])
+        admin = Path(self.git("rev-parse", "--absolute-git-dir", root=tree))
+        private = admin / "logs" / "only.private"
+        private.parent.mkdir(exist_ok=True)
+        private.write_bytes(b"only copy")
+        self.assertEqual(self.cli("area", "close", "--job", "demo", "--idle")["retained"], ["qa"])
+        self.assertEqual(private.read_bytes(), b"only copy")
+
+    @unittest.skipUnless(os.name == "nt", "NTFS stream")
+    def test_keep_alternate_stream(self):
+        self.cli("area", "open", "--job", "demo")
+        tree = Path(self.cli("area", "tree", "--job", "demo", "--name", "qa")["created"])
+        stream = tree / "base.txt:private"
+        stream.write_bytes(b"unique")
+        self.assertEqual(self.cli("area", "close", "--job", "demo", "--idle")["retained"], ["qa"])
+        self.assertEqual(stream.read_bytes(), b"unique")

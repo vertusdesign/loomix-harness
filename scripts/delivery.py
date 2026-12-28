@@ -36,6 +36,16 @@ def status(root, branch):
         result["offered"] = sorted(o["head"] for o in offers if o["issued"] <= now < o["expires"])
     if len(result["offered"]) >= 2:
         result["next"] = "delivery combine"
+    import turns
+    if lanes.plain(turns.path(queue)):
+        with lanes.lock(queue.folder, queue.key):
+            now = int(time.time())
+            _, base = queue.revisions()
+            live, _ = queue.current(base, now)
+            rows = turns.reconcile(queue, live, now, base)
+            if rows:
+                result["tasks"] = len(rows)
+                result["next"] = "turn status"
     return result
 
 

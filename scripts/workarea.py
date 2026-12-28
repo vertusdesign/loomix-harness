@@ -1,0 +1,222 @@
+"""Owner-scoped external workspaces. Preserve any content with uncertain recovery."""
+
+import os
+from functools import lru_cache
+from pathlib import Path
+import re
+import stat
+import sys
+
+import lanes
+from lanes import require
+import workspace as ws
+
+
+def register(sub):
+    p = sub.add_parser("area", allow_abbrev=False, help="Keep generated work outside product trees")
+    p.add_argument("action", choices=("open", "tree", "close", "status"))
+    p.add_argument("--job", required=True)
+    p.add_argument("--name", help="Role of a new detached tree")
+    p.add_argument("--idle", action="store_true", help="Owner verified all dependent processes have exited")
+
+
+def base(root):
+    common = Path(lanes.git(root, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+    require(common.name == ".git" and common.resolve(strict=True) == common, "Use standard linked Git trees")
+    lanes.plain(common, True)
+    parent = common.parent.parent
+    container = parent / ".local"
+    container.mkdir(mode=0o700, exist_ok=True)
+    require(container.resolve(strict=True) == container, "Unsafe local area")
+    folder = container / ("loomix-" + lanes.digest(common)[:24])
+    require(not (root == folder or folder in root.parents or root in folder.parents), "Use the parent checkout")
+    return folder
+
+
+def label(name):
+    require(name and re.fullmatch("[a-z][a-z0-9_-]{0,63}", name)
+            and name not in {"con", "aux", "nul", "prn"}
+            and not re.fullmatch("(?:com|lpt)[0-9]", name), "Use a short lowercase task or role ID")
+    return name
+
+
+def identity(tree):
+    info = tree.lstat()
+    require(stat.S_ISDIR(info.st_mode) and not ws.link(info) and info.st_ino, "Unverified workspace")
+    return ws.digest([str(tree), info.st_dev, info.st_ino])
+
+
+@lru_cache(maxsize=1)
+def streams():
+    import ctypes as c
+    from ctypes import wintypes as w
+
+    class Stream(c.Structure):
+        _fields_ = [("size", c.c_longlong), ("name", c.c_wchar * 296)]
+
+    kernel = c.WinDLL("kernel32", use_last_error=True)
+    first, more, close = kernel.FindFirstStreamW, kernel.FindNextStreamW, kernel.FindClose
+    first.argtypes = (w.LPCWSTR, w.DWORD, c.POINTER(Stream), w.DWORD)
+    first.restype = w.HANDLE
+    more.argtypes = (w.HANDLE, c.POINTER(Stream))
+    close.argtypes = (w.HANDLE,)
+
+    def ordinary(path):
+        item = Stream()
+        handle = first(str(path), 0, c.byref(item), 0)
+        if handle == w.HANDLE(-1).value:
+            return c.get_last_error() == 38 and path.is_dir()  # ERROR_HANDLE_EOF
+        try:
+            return (item.name == "::$DATA" and not more(handle, c.byref(item))
+                    and c.get_last_error() == 38)
+        finally:
+            close(handle)
+    return ordinary
+
+
+def plain_content(path):
+    if os.name == "nt":
+        return streams()(path)
+    if hasattr(os, "listxattr"):
+        return not os.listxattr(path, follow_symlinks=False)
+    if sys.platform == "darwin":
+        import ctypes
+        return ctypes.CDLL(None).listxattr(os.fsencode(path), None, 0, 1) == 0
+    return False
+
+
+def metadata(tree, common):
+    admin = Path(lanes.git(tree, "rev-parse", "--absolute-git-dir"))
+    require(admin.parent == common / "worktrees" and admin.resolve(strict=True) == admin,
+            "Unknown worktree metadata")
+    return admin
+
+
+def local_only(root):
+    keys = lanes.git(root, "config", "--null", "--name-only", "--list").split("\0")
+    require(not any(k.lower().startswith("filter.") for k in keys), "Use a checkout without Git filters")
+
+
+def removable(tree, record, common):
+    """Only a pristine disposable snapshot created here, still reachable from a local branch."""
+    if identity(tree) != record["identity"] or tree.resolve(strict=True) != tree:
+        return False
+    local_only(tree)
+    head = record["head"]
+    if not lanes.OID.fullmatch(head) or lanes.git(tree, "rev-parse", "HEAD") != head:
+        return False
+    if (Path(lanes.git(tree, "rev-parse", "--path-format=absolute", "--git-common-dir")) != common
+            or Path(lanes.git(tree, "rev-parse", "--show-toplevel")) != tree
+            or lanes.git(tree, "branch", "--show-current")
+            or not lanes.git(tree, "for-each-ref", "--contains", head, "--format=%(refname)", "refs/heads")
+            or lanes.git(tree, "status", "--porcelain=v1", "--ignored=matching", "--untracked-files=all")):
+        return False
+    # Git status alone misses ignored, hidden, filtered and assume-unchanged content.
+    return (snapshot(tree) == record["snapshot"]
+            and snapshot(metadata(tree, common)) == record["admin"])
+
+
+def snapshot(tree):
+    require(plain_content(tree), "Keep extended workspace data")
+    entries = {}
+    paths = [tree]
+    while paths:
+        parent = paths.pop()
+        for item in parent.iterdir():
+            info = item.lstat()
+            require(not ws.link(info) and plain_content(item), "Keep links and extended file data")
+            name = item.relative_to(tree).as_posix()
+            if stat.S_ISDIR(info.st_mode):
+                entries[name] = "directory"
+                paths.append(item)
+            else:
+                require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, "Keep special files")
+                entries[name] = [info.st_mode, ws.checksum(item)]
+    return ws.digest(entries)
+
+
+def command(root, a):
+    ws.config(root)
+    key = label(a.job)
+    require((a.action == "tree") == (a.name is not None) and (not a.idle or a.action == "close"),
+            "Use --name with tree and --idle only on close")
+    common = Path(lanes.git(root, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+    folder = base(root)
+    with lanes.lock(folder, key):
+        task = ws.safe(folder, "tasks/" + key)
+        record = key + ".owner.json"
+        owner = ws.checkout(root)
+        result = dict(task=str(task), admission=False, removed=[], retained=[])
+        if not ws.safe(folder, record).exists():
+            require(a.action == "open" and not task.exists() and
+                    not any(ws.safe(folder, n + "/" + key).exists() for n in ("evidence", "deliverables")),
+                    "Use a new task ID. Evidence and deliverables keep previous IDs reserved")
+            for name in ("tasks/" + key + "/trees", "tasks/" + key + "/logs",
+                         "tasks/" + key + "/scratch", "evidence/" + key, "deliverables/" + key):
+                target = ws.safe(folder, name)
+                target.mkdir(mode=0o700, parents=True, exist_ok=False)
+            ws.save(folder, record, dict(owner=owner, task=identity(task), trees={}))
+        state = ws.read(folder, record)
+        require(state["owner"] == owner and state["task"] == identity(task), "Check task ownership")
+        for name in ("trees", "scratch", "logs"):
+            result[name] = str(ws.safe(task, name))
+        for name in ("evidence", "deliverables"):
+            result[name] = str(ws.safe(folder, name + "/" + key))
+        if a.action == "tree":
+            role = label(a.name)
+            tree = ws.safe(task, "trees/" + role)
+            require(role not in state["trees"] and not tree.exists(), "Role already allocated")
+            head = lanes.git(root, "rev-parse", "--verify", "HEAD")
+            require(lanes.OID.fullmatch(head), "Use a committed revision")
+            local_only(root)
+            listing = lanes.git(root, "ls-tree", "-r", "-z", head).split("\0")
+            require(all(not line or line.startswith(("100644 blob ", "100755 blob ")) for line in listing),
+                    "Use ordinary file trees without submodules or links")
+            lanes.git(root, "worktree", "add", "-q", "--detach", str(tree), head)
+            entry = dict(head=head, identity=identity(tree), snapshot=None, admin=None)
+            try:
+                require(not lanes.git(tree, "status", "--porcelain=v1", "--ignored=matching", "-uall"),
+                        "Keep unexpected files created during checkout")
+                entry.update(snapshot=snapshot(tree), admin=snapshot(metadata(tree, common)))
+            except (ValueError, AttributeError, OSError):
+                result["retained"].append(role)
+            state["trees"][role] = entry
+            ws.save(folder, record, state)
+            result["created"] = str(tree)
+        elif a.action == "close":
+            for role, entry in list(state["trees"].items()):
+                try:
+                    tree = ws.safe(task, "trees/" + label(role))
+                    if a.idle and entry["snapshot"] and removable(tree, entry, common):
+                        recovery = ws.safe(folder, "evidence/" + key + "/tree-" + role + ".json")
+                        with recovery.open("xb") as stream:
+                            stream.write(ws.raw(dict(role=role, head=entry["head"], snapshot=entry["snapshot"])))
+                            stream.flush()
+                            os.fsync(stream.fileno())
+                        lanes.git(root, "worktree", "remove", "--", str(tree))
+                        del state["trees"][role]
+                        ws.save(folder, record, state)
+                        result["removed"].append(role)
+                        continue
+                except (OSError, ValueError, KeyError, TypeError):
+                    pass
+                result["retained"].append(role)
+            # Only empty generated directories. Never sweep logs, scratch or evidence.
+            if a.idle and not state["trees"]:
+                for name in ("trees", "scratch", "logs"):
+                    try:
+                        directory = ws.safe(task, name)
+                        if plain_content(directory):
+                            directory.rmdir()
+                    except OSError:
+                        pass
+                try:
+                    if not plain_content(task):
+                        return result
+                    task.rmdir()
+                except OSError:
+                    pass
+                else:
+                    ws.safe(folder, record).unlink()
+        result["roles"] = sorted(state["trees"])
+        return result

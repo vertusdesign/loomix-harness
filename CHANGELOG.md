@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.9.1 · Keep your place when the branch moves
+
+- Hold a task's place across destination changes and coordinated worktree handoffs. Keep candidate reservations and approvals specific to the version under review. Give older jobs precedence after a bounded period.
+- Wait outside the heavy lane. Prepare a compatible batch of authorized offers when the integration window opens. Record elapsed time from readiness to observing the promoted revision.
+- Keep scratch work and evidence outside product checkouts. Retire only registered, idle, unchanged disposable trees. Preserve uncertain files, Git metadata and unregistered copies. See [integration turns and work areas](references/turns.md).
+
 ## 4.9.0 · Recheck the work that changed
 
 - Add an optional native controller with ordered case evidence, scoped dependency analysis, mutation proofs, shadow calibration and independent origin checks. Keep risk floors, mandatory fresh work and the full fallback. Ship two runnable tutorials and a historical comparison.

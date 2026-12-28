@@ -10,6 +10,8 @@ Loomix Harness, formerly Loom Lite, gives coding agents a repeatable way to unde
 
 ## What's new in 4.9
 
+- **Keep your place in the queue.** In 4.9.1 a ready task can wait through changes to the destination branch and hand its place to another checkout. See [integration turns and safe work areas](references/turns.md). Projects with a native integration queue keep that coordinator until they adopt the shared protocol.
+
 - **Explain a repeat run.** Ask “Why does the message test run after a plugin permission change?” See the [dependency chain](references/dependency-graph.md) and [native adapter guide](references/incremental.md). A reviewed native runner can reuse individual results after a successful shadow comparison. Existing installations keep their checks. See the [measured case study](references/ltk-adoption.md).
 - **Keep a small feature moving.** If the destination advances after review, [rebuild the isolated candidate](references/combine.md#rebuild-one-frozen-change), inspect the combined dependencies and obtain fresh decisions.
 - **Find the moment to inspect in a video.** Ask for like-for-like comparisons, a retention report, a title and thumbnail pair, or a channel audit. [Three offline tools](references/audience.md) read supplied files. Try `python -I -B -X utf8 scripts/loomix.py retention --input examples/retention.csv --axis seconds --unit percent --duration 60 --transcript examples/retention.srt`. The largest drop spans 10–15 seconds. The export cannot identify the exact word that caused someone to leave.
