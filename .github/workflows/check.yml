@@ -41,7 +41,8 @@ jobs:
           - os: macos-latest
             python: '3.13'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
+    # Hosted Windows can spend over 12 minutes starting the isolated Git and Python processes.
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 20 || 12 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
