@@ -209,6 +209,21 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
         self.assertEqual(self.cli("lite")["status"], "clean")
         self.assertFalse(lite._load(self.root, lite.LAST))
 
+    def test_split_operation_with_changed_argument_on_disk_and_in_index(self):
+        self.ui.write_bytes(b'let sql = """\nDROP\nTABLE\ncache;\n"""')
+        self.git("commit", "-qam", "Split query")
+        peer = self.root.parent / "split"
+        self.git("worktree", "add", "-q", "--detach", str(peer), "HEAD")
+        self.root = peer
+        self.cli("lite", "--anchor", self.git("rev-parse", "HEAD"))
+        query = peer / "Sources/App/UI/Title.swift"
+        query.write_bytes(query.read_bytes().replace(b"cache", b"customers"))
+        self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+        self.git("add", ".")
+        query.write_bytes(b"label")
+        self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+        self.assertTrue(lite._sensitive_change(["unlink", "(", "x", ")"], ["unlink", "(", "y", ")"], False))
+
     def test_multiline_arguments_remain_sensitive(self):
         self.ui.write_bytes(b"removeItem(\n at: temporary\n)")
         readme = self.file("README.md", "rm -rf \\\n  temporary")

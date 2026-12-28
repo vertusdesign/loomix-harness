@@ -261,6 +261,8 @@ def _sensitive_change(prior, current, resource):
     if resource or len(prior) + len(current) > 6000:
         return True
     for side in (prior, current):
+        if any("\n" in hit.group() for hit in DANGER.finditer("\n".join(side))):
+            return True
         for line in side:
             match = DANGER.search(line)
             if match is None:
