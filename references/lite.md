@@ -13,7 +13,7 @@ Declare material [check inputs](check-inputs.md) for each command. The fingerpri
 
 Review file writes, moving items to the trash, screen capture, uploads and opening external apps explicitly. Recognized changes such as `trashItem` calls require FULL even on a mapped view. Keep sensitive code in protected areas. Text matching cannot prove safety.
 
-For ignored IDE state, only unmapped `.idea/workspace.xml`, `.kotlin/sessions/*.salive` and `.swiftpm/xcode/package.xcworkspace/xcuserdata/*.xcuserdatad/UserInterfaceState.xcuserstate` are treated as disposable files. Unexpected siblings such as Gradle settings, schemes, mirrors or `Package.resolved` require FULL. Keep the shortcut off if any excluded file affects the build.
+For ignored IDE state, only unmapped `.idea/workspace.xml`, `.kotlin/sessions/*.salive` and `.swiftpm/xcode/package.xcworkspace/xcuserdata/*.xcuserdatad/UserInterfaceState.xcuserstate` are treated as disposable files. Unexpected siblings such as Gradle settings, schemes, mirrors or `Package.resolved` require FULL. A project whose checks run only from the command line can list `.idea/**`, `.kotlin/**` or `.swiftpm/xcode/**` under `lite.ignored` after review. Package mirrors and registries in `.swiftpm/configuration` stay visible. Keep the shortcut off if any excluded file affects the build.
 
 An accessibility, visual or proofreading guide can accompany a mapped UI edit. Run the requested observations separately. An explicit risk, a release or a stronger project requirement still controls the route. Review file deletion, writes, uploads and clipboard operations even in a view. A directory of translations or user documentation may also contain programs or build manifests. Keep those out of simple text maps.
 

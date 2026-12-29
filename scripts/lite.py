@@ -31,6 +31,8 @@ GUARDED = {"package.swift", "package.resolved", "makefile", "gnumakefile", "dock
 OUTPUTS = {".build", ".gradle", "build", "dist", "DerivedData"}
 EDITOR_STATE = (".idea/workspace.xml", ".kotlin/sessions/*.salive",
                 ".swiftpm/xcode/package.xcworkspace/xcuserdata/*.xcuserdatad/UserInterfaceState.xcuserstate")
+# A project can accept a whole editor folder after review. Command line builds do not read these.
+EDITOR_FOLDERS = {".idea/**", ".kotlin/**", ".swiftpm/xcode/**"}
 RESOURCES = {".strings", ".stringsdict", ".xcstrings", ".po", ".txt", ".md", ".rst"}
 CATALOGS = RESOURCES | {".json", ".xml", ".yaml", ".yml", ".arb", ".ftl", ".xlf", ".xliff", ".properties"}
 # Keep operation names visible even when a source file separates them from their arguments.
@@ -88,6 +90,8 @@ def validate(cfg):
     need(type(ignored) is list and len(ignored) <= 64, error)
     for pattern in ignored:
         need(type(pattern) is str, error)
+        if pattern in EDITOR_FOLDERS:
+            continue
         path = pattern.removesuffix("/**")
         need(all(re.fullmatch(r"[\w.-]+", part) and not part.endswith(".")
                  for part in path.split("/")) and not set(path.lower().split("/")) & {
@@ -276,6 +280,12 @@ def _versions(root, base, changes, pending):
     return {name: [texts[oid] for oid in row] for name, row in ids.items()}
 
 
+def _open(code):
+    """Count unclosed parentheses. Punctuation in a comment or quoted string cannot close a call."""
+    code = re.sub(r'''"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|//.*|/\*.*''', "", code)
+    return code.count("(") - code.count(")")
+
+
 def _sensitive_change(prior, current, resource):
     """Keep the complete sensitive operation on a stable line or require full review."""
     if prior == current:
@@ -283,10 +293,11 @@ def _sensitive_change(prior, current, resource):
     signal = EXECUTABLE if resource else DANGER
     if len(prior) + len(current) > 6000:
         return True
-    for side in (prior, current):
+    blocks = SequenceMatcher(None, prior, current).get_matching_blocks()
+    for index, side in enumerate((prior, current)):
         if any("\n" in hit.group() for hit in signal.finditer("\n".join(side))):
             return True
-        for line in side:
+        for start, line in enumerate(side):
             if not signal.search(line):
                 continue
             # An unchanged function name cannot establish that later arguments are unchanged.
@@ -297,11 +308,16 @@ def _sensitive_change(prior, current, resource):
                     or SPLIT_CALL.search(line)):
                 return True
             for hit in signal.finditer(line):
-                # Punctuation in a trailing comment or quoted string cannot close an open call.
-                code = re.sub(r'''"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|//.*|/\*.*''', "", line[hit.start():])
-                if code.count("(") > code.count(")"):
-                    return True
-    blocks = SequenceMatcher(None, prior, current).get_matching_blocks()
+                depth, end = _open(line[hit.start():]), start
+                while depth > 0 and end + 1 < len(side) and end - start < 40:
+                    end += 1
+                    depth += _open(side[end])
+                # A call over several lines needs all of its arguments in one unchanged block.
+                if end > start or depth > 0:
+                    call = "\n".join(side[start:end + 1])
+                    if (resource or depth > 0 or '"""' in call or "/*" in call
+                            or not any(block[index] <= start and end < block[index] + block.size for block in blocks)):
+                        return True
     unchanged = sum(sum(1 for _ in signal.finditer("\n".join(prior[i:i + size])))
                     for i, _, size in blocks)
     # Also catch operations spanning the edges of the changed hunk.
@@ -413,6 +429,8 @@ def _hidden(root, name, spec):
         return not path.is_dir() or not ws._peer(path, common)
     # IDE folders also hold build settings, executable schemes and dependency pins.
     if name.split("/")[0] in (".idea", ".kotlin", ".swiftpm"):
+        if name + "/**" in spec.get("ignored", []):
+            return not path.is_dir()
         if path.is_file():
             return not any(_matches(name, pattern) for pattern in EDITOR_STATE)
         # Xcode tools also leave empty folders, which hold no settings.

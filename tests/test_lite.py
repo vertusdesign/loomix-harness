@@ -321,6 +321,34 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
             self.assertTrue(lite._hidden(self.root, name, ws.config(self.root)["lite"]))
         self.assertEqual(self.cli("lite", code=1)["tier"], "full")
 
+    def test_reviewed_editor_folders_can_be_ignored(self):
+        self.file(".gitignore", ".idea/\n.swiftpm/\n")
+        cfg = ws.config(self.root)
+        cfg["lite"]["ignored"] = [".idea/**", ".swiftpm/xcode/**"]
+        ws.save(self.root, ws.CONFIG, cfg)
+        self.rebase()
+        for name in (".idea/misc.xml", ".idea/gradle.xml", ".swiftpm/xcode/package.xcworkspace/contents.xcworkspacedata"):
+            self.file(name, "state")
+        self.ui.write_bytes(b"new")
+        self.assertEqual(self.cli("lite")["tier"], "lite")
+        self.file(".swiftpm/configuration/mirrors.json", "{}")
+        self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+
+    def test_unchanged_multiline_call_stays_local(self):
+        call = 'let a = 1\ntry files.createDirectory(\n  at: url, // ) folder\n  with: "(")\nlet b = 2\n'
+        self.ui.write_bytes(call.encode())
+        self.rebase()
+        self.ui.write_bytes(call.replace("b = 2", "b = 3").encode())
+        self.assertEqual(self.cli("lite")["tier"], "standard")
+        for edit in (call.replace("at: url", "at: home"), call.replace('with: "("', "with: nil"),
+                     call.replace("  at:", "  // note\n  at:"), call + call, "let c = 1\n"):
+            with self.subTest(edit=edit):
+                self.ui.write_bytes(edit.encode())
+                self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+        for body in ('removeItem(at: """\n)\n""", x)', "removeItem(\n" + "x,\n" * 50 + ")", "removeItem("):
+            old = body.splitlines()
+            self.assertTrue(lite._sensitive_change(old + ["a"], old + ["b"], False))
+
     def test_debug_uses_the_local_diff(self):
         self.assertEqual(self.cli("route", "debug")["mode"], "PREVIEW")
         self.ui.write_bytes(b"fixed")
@@ -488,7 +516,7 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
     def test_ignored_scope_cannot_hide_inputs_or_a_mapped_tree(self):
         cfg = ws.config(self.root)
         for bad in ("a*/**", "app/**/build/**", "x:/temp", "./dist/**", ".env", "scripts/build/**",
-                    ".idea/**", ".kotlin/**", ".swiftpm/**",
+                    ".swiftpm/**", ".swiftpm/configuration/**", ".idea/caches/**", "app/.idea/**",
                     "Sources/App/UI/**", "app/build", "app//build/**", "private.swift"):
             cfg["lite"]["ignored"] = [bad]
             with self.assertRaises(ValueError):
