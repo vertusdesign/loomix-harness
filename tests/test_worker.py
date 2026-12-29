@@ -309,6 +309,7 @@ with worker._record(Path.cwd()):
             kill = Mock(side_effect=lambda *_: (_ for _ in ()).throw(
                 ProcessLookupError if gone and process.wait.called else PermissionError))
             with self.subTest(gone=gone), patch.object(worker, "sys", SimpleNamespace(platform="darwin")), \
+                    patch.object(worker, "signal", SimpleNamespace(SIGTERM=15, SIGKILL=9)), \
                     patch.object(worker, "os", SimpleNamespace(killpg=kill, getpgid=Mock(side_effect=ProcessLookupError))), \
                     patch.object(group, "_members", side_effect=PermissionError):
                 self.assertFalse(group.empty())
