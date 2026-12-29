@@ -20,6 +20,7 @@ import workspace as ws
 PIPE_LIMIT = 16 * 1024**2
 GRACE = 0.2
 STOP = 2.0
+LISTING = 10  # A busy computer can need over a second for ps. That is no evidence of a survivor.
 _LOCAL = threading.local()
 _LOCK = threading.RLock()
 _ACTIVE = set()
@@ -213,7 +214,7 @@ class _Group:
         else:
             result = subprocess.run(["/bin/ps", "-A", "-o", "pid=,pgid=,stat="],
                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                    stderr=subprocess.DEVNULL, env={"LC_ALL": "C"}, check=True, timeout=1)
+                                    stderr=subprocess.DEVNULL, env={"LC_ALL": "C"}, check=True, timeout=LISTING)
             for line in result.stdout.splitlines():
                 pid, group, state = line.split()
                 if int(group) == self.pid and not state.startswith(b"Z"):

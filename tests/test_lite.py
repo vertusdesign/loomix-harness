@@ -81,6 +81,22 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
     def run_local(self, item, code=0):
         return self.cli("--session", "author", "lite", "--run", "--trust", item["diff"], code=code)
 
+    def test_closed_shared_folder_is_named_and_leaves_no_hold(self):
+        self.ui.write_bytes(b"new")
+        item = self.cli("lite")
+        real = Path.mkdir
+
+        def refuse(path, *args, **kwargs):
+            if path.name == ".loomix-runners-v1":
+                raise PermissionError(1, "Operation not permitted")
+            return real(path, *args, **kwargs)
+
+        with patch.object(Path, "mkdir", refuse):
+            message = self.run_local(item, 2)
+        self.assertIn("Cannot write to .loomix-runners-v1. Allow this folder in the agent sandbox.", message)
+        self.assertFalse(list(self.root.parent.rglob("*.pending")))
+        self.assertEqual(self.run_local(item)["status"], "passed")
+
     def test_localized_label_and_build_with_real_failure(self):
         self.assertEqual(self.cli("route", "change")["mode"], "PREVIEW")
         for p in self.root.rglob("*.strings"):

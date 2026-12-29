@@ -329,6 +329,19 @@ sys.exit(0 if probes.count("/bin/ps") <= 2 else 3)
                 result = subprocess.run([*prefix, *PYTHON, "-c", code, str(SCRIPTS)], cwd=self.root, timeout=15)
                 self.assertEqual(result.returncode, 0)
 
+    @unittest.skipUnless(sys.platform == "darwin", "macOS process groups")
+    def test_slow_process_listing_does_not_fail_a_finished_check(self):
+        real = subprocess.run
+
+        def slow(args, *rest, **kwargs):
+            if args[0] == "/bin/ps":
+                args = ["/bin/sh", "-c", 'sleep 1.5; exec "$@"', "sh", *args]
+            return real(args, *rest, **kwargs)
+
+        with patch.object(subprocess, "run", slow):
+            self.assertEqual(worker.run([*PYTHON, "-c", "pass"], cwd=self.root, timeout=30).returncode, 0)
+        worker.ensure_clear(self.root)
+
     @unittest.skipUnless(os.name == "nt", "Windows job launch")
     def test_failed_assignment_never_starts_the_adapter(self):
         with patch.object(worker, "_assign", return_value=False), self.assertRaises(OSError):

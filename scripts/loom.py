@@ -430,8 +430,10 @@ def main():
         IndexError,
         RecursionError,
     ) as err:
+        import lanes
         import worker
-        text = str(err) if type(err) is ValueError or isinstance(err, worker.Pending) else "Check root, files, schema and evidence"
+        known = type(err) is ValueError or isinstance(err, (worker.Pending, lanes.Denied))
+        text = str(err) if known else "Check root, files, schema and evidence"
         if a.command in LOCAL and a.command != "system":
             text = "Check local files, format, size and required parameters."
         if a.command == "route":
