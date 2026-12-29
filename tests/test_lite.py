@@ -371,6 +371,8 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
             self.assertFalse(lite._sensitive_change(old + ["a"], old + ["b"], False), body)
 
     def test_hidden_punctuation_cannot_end_a_call(self):
+        kotlin = ['startActivity(', '  Intent("$action"),', '  options)']
+        self.assertTrue(lite._sensitive_change(kotlin + ["a"], kotlin + ["b"], False))
         # Each middle line holds a parenthesis that its language does not count.
         for line in ('at: #"\\"#, name: ")",', '#"a" ) "#,', "root,  # done)", "root,  #done)", "root,  # don't)", "`)`,",
                      "`${a} )`,", "text.match(/\\)/),", "/[)]/,", "/* ) */", "a, /* first", '"${name(")")}",',
@@ -409,6 +411,19 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
         self.assertEqual(self.cli("route", "ui")["mode"], "FULL")
         self.git("add", ".")
         path.write_bytes(before.encode())
+        self.assertEqual(self.cli("route", "ui")["mode"], "FULL")
+
+    def test_comment_cannot_end_at_an_ambiguous_separator(self):
+        for separator in "\r\v\f\x1c\x1d\x1e\x85\u2028\u2029":
+            self.assertIsNotNone(lite.UNCERTAIN_BREAK.search("a" + separator + "b"))
+        self.assertIsNone(lite.UNCERTAIN_BREAK.search("a\r\nb\nc"))
+        source = 'fs.write(fd, // format\f)\n  old, cb)\n'
+        path = self.file("Sources/App/UI/Out.js", source)
+        self.rebase()
+        path.write_bytes(source.replace("old", "new").encode())
+        self.assertEqual(self.cli("route", "ui")["mode"], "FULL")
+        # Removing the ambiguity in the latest version cannot erase earlier risk.
+        path.write_bytes(source.replace("\f", " ").replace("old", "new").encode())
         self.assertEqual(self.cli("route", "ui")["mode"], "FULL")
 
     def test_debug_uses_the_local_diff(self):

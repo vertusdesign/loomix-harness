@@ -54,10 +54,12 @@ DANGER = re.compile(OPERATIONS + "|" + CALLS + r"|UIPasteboard|rm\s+-(?:rf|[a-z]
                     r"NS\w+UsageDescription|ScreenCaptureKit|SCStream|SCShareableContent|SCScreenshotManager|"
                     r"CGDisplayStream|CGPreflightScreenCaptureAccess|RPScreenRecorder|MediaProjection", re.I)
 SPLIT_CALL = re.compile(r"(?:%s)\b(?![ \t]*\()" % OPERATIONS, re.I)
+# splitlines() can expose a closing parenthesis that is still inside a source comment.
+UNCERTAIN_BREAK = re.compile(r"[\v\f\x1c-\x1e\x85\u2028\u2029]|\r(?!\n)")
 # Match from the current position only. A gap makes the end of the call uncertain.
 CALL_TOKEN = re.compile(
     r'''[\w\s.,:\[\]{}=&>+!@]+|[()]|-(?!-)|\?(?![()"'>])|//[^(\\]*\Z|'''
-    r'''(?<!\w)"[^"\\{]*"(?!")|(?<!\w)'[^'"\\{()]*'(?!')|'''
+    r'''(?<!\w)"[^"\\{$]*"(?!")|(?<!\w)'[^'"\\{()]*'(?!')|'''
     r'''(?P<single>(?<=[a-zA-Z_]\.)#(?=\w)|`(?:[^`$\\()]|\$\{\w+(?:\.\w+)*\})*`)'''
 )
 REVIEW = re.compile(r"URLSession|https?://|NWConnection|OkHttp|\bactor\b|DispatchQueue|"
@@ -401,8 +403,10 @@ def _classify(root, cfg, base, files, changes, pending):
         versions = history[name]
         if name not in before:
             versions.insert(0, "")
-        prior = versions[0].splitlines()
         signal = EXECUTABLE if resource else DANGER
+        if any(UNCERTAIN_BREAK.search(v) and signal.search(v) for v in (*versions, text)):
+            return "full", ["ambiguous line break in sensitive file: " + name], []
+        prior = versions[0].splitlines()
         sensitive = signal.search(versions[0])
         review = not resource and (suffix in {".xml", ".json"} or REVIEW.search(versions[0]))
         for version in versions[1:] + [text]:
