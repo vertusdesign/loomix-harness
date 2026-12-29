@@ -370,6 +370,103 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
             old = body.splitlines()
             self.assertFalse(lite._sensitive_change(old + ["a"], old + ["b"], False), body)
 
+    def test_rc7_call_examples(self):
+        # A complete call permits an unrelated edit. Uncertain calls must escalate.
+        complete = [
+            'FileHandle.standardError.write(Data("ready\\n".utf8))',
+            'FileHandle.standardError.write(Data("[SL] \\(message())\\n".utf8))',
+            'let migrated = Dictionary(uniqueKeysWithValues: stored.map { ($0.key, $0.value) })',
+            'stream.write(b"1")',
+            'handle.write(b"a\\n")',
+            'handle.write("{one} (two)\\n")',
+        ]
+        unfinished = [
+            'handle.write("\\(name(")"))",',
+            'handle.write(#"\\n)"#,',
+            'handle.write(r"\\", ")",',
+            'handle.write(rb"\\", ")",',
+            'handle.write(@"c:\\", ")",',
+            'handle.write($"{f(")")}",',
+            'handle.write("${f(")")}",',
+            'handle.write("#{f(")")}",',
+            'handle.write(f"{d[")"]}",',
+            'handle.write("""a\\n)""",',
+            'handle.write("a\\")",',
+            'handle.write(/"\\n)"/,',
+            'handle.write(`${t.map(x => `${x})`)}`,',
+            'handle.write("\\(x) )",',
+            'handle.write(b"\\n)",',
+            'handle.write("{ )",',
+        ]
+        for expected, rows in ((False, complete), (True, unfinished)):
+            for line in rows:
+                with self.subTest(line=line):
+                    tail = ["  old)"] if expected else ["old"]
+                    changed = ["  new)"] if expected else ["new"]
+                    for left, right in ((tail, changed), (changed, tail)):
+                        self.assertEqual(lite._sensitive_change([line, *left], [line, *right], False), expected)
+
+    def test_new_tokens_keep_changed_arguments_sensitive(self):
+        for head in (
+            r'handle.write(b"old\n")',
+            r'handle.write("{old}\n")',
+            r'handle.write(Data("\(name())\n".utf8))',
+            r'let result = items.map { ($0.key, $0.value) }; handle.write(result)',
+        ):
+            changed = head.replace("old", "new").replace("name", "other").replace("result", "output").replace("$0.key", "$0.id")
+            for before, after in ((head, changed), (changed, head)):
+                with self.subTest(before=before, after=after):
+                    self.assertTrue(lite._sensitive_change([before, "tail"], [after, "tail"], False))
+        for head in (
+            r'handle.write(b"ready\n",',
+            r'handle.write(Data("\(name())\n".utf8),',
+            r'handle.write("{ready}\n",',
+            r'handle.write($0.key,',
+        ):
+            for before, after in (("old)", "new)"), ("new)", "old)")):
+                with self.subTest(head=head, before=before):
+                    self.assertTrue(lite._sensitive_change([head, before], [head, after], False))
+
+    def test_route_with_complete_call_and_changed_argument(self):
+        call = r'FileHandle.standardError.write(Data("ready\n".utf8))'
+        self.ui.write_bytes((call + '\nlet title = "old"\n').encode())
+        self.rebase()
+        self.ui.write_bytes((call + '\nlet title = "new"\n').encode())
+        self.assertEqual(self.cli("route", "ui")["mode"], "STANDARD")
+        self.ui.write_bytes((call.replace("ready", "changed") + '\nlet title = "new"\n').encode())
+        self.assertEqual(self.cli("route", "ui")["mode"], "FULL")
+
+    def test_call_syntax_across_languages(self):
+        examples = {
+            "C#": r'stream.Write(Encoding.UTF8.GetBytes("ready\n"));',
+            "Python": r'stream.write(b"ready\n")',
+            "Swift": r'handle.write(Data("\(name()) ready\n".utf8))',
+            "JavaScript": r'stream.write(Buffer.from("ready\n"));',
+            "Kotlin": r'file.writeText("ready\n")',
+            "Ruby": r'File.unlink("ready\n")',
+            "PHP": r'unlink($path . "/ready\n");',
+        }
+        for language, call in examples.items():
+            with self.subTest(language=language):
+                self.assertFalse(lite._sensitive_change([call, "old"], [call, "new"], False))
+                changed = call.replace("ready", "changed")
+                for before, after in ((call, changed), (changed, call)):
+                    self.assertTrue(lite._sensitive_change([before, "tail"], [after, "tail"], False))
+
+        # Unsupported interpolation, raw strings and escaped quotes stay uncertain.
+        for head in (
+            r'stream.Write(@"a\" ,',
+            r'stream.write(r"\" ,',
+            r'handle.write("\(name(")"))",',
+            'stream.write(' + chr(96) + chr(36) + '{f(")")} ',
+            r'file.writeText("""a)""",',
+            r'File.unlink("#{f(")")} ",',
+            r'unlink("$path)",',
+        ):
+            for before, after in (("old)", "new)"), ("new)", "old)")):
+                with self.subTest(head=head, before=before):
+                    self.assertTrue(lite._sensitive_change([head, before], [head, after], False))
+
     def test_hidden_punctuation_cannot_end_a_call(self):
         kotlin = ['startActivity(', '  Intent("$action"),', '  options)']
         self.assertTrue(lite._sensitive_change(kotlin + ["a"], kotlin + ["b"], False))
