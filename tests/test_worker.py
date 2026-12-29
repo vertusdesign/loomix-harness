@@ -59,25 +59,31 @@ class Workers(unittest.TestCase):
         return path
 
     def test_gate_and_lite_timeouts_stop_real_writers(self):
-        other = subprocess.Popen([*PYTHON, "-c", "import time; time.sleep(30)"], cwd=self.base,
+        other = subprocess.Popen([*PYTHON, "-c", "import time; time.sleep(120)"], cwd=self.base,
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
+            late = 0
             for route in ("gate", "lite"):
                 root = self.project(route)
-                argv = ["{python}", "-I", "-B", "parent.py", "1.6"]
-                start = time.monotonic()
-                if route == "gate":
-                    with self.assertRaisesRegex(ValueError, "timed out"):
-                        gate.invoke(dict(id="test", argv=argv, timeout_seconds=1), root, {"id": "test"})
-                else:
-                    with self.assertRaises(subprocess.TimeoutExpired):
-                        lite._check(root, dict(lite=dict(checks=dict(test=argv), timeout_seconds=1)), "test")
-                self.assertLess(time.monotonic() - start, 4)
+                # A busy computer can need more than a second to start the writer.
+                for limit in (1, 4, 16):
+                    argv = ["{python}", "-I", "-B", "parent.py", str(limit + 0.6)]
+                    late = max(late, limit + 0.7)
+                    start = time.monotonic()
+                    if route == "gate":
+                        with self.assertRaisesRegex(ValueError, "timed out"):
+                            gate.invoke(dict(id="test", argv=argv, timeout_seconds=limit), root, {"id": "test"})
+                    else:
+                        with self.assertRaises(subprocess.TimeoutExpired):
+                            lite._check(root, dict(lite=dict(checks=dict(test=argv), timeout_seconds=limit)), "test")
+                    self.assertLess(time.monotonic() - start, limit + 3)
+                    worker.ensure_clear(root)
+                    self.assertFalse(any(p.name.startswith(".worker-") for p in root.iterdir()))
+                    if (root / "ready").is_file():
+                        break
                 self.assertTrue((root / "ready").is_file())
-                worker.ensure_clear(root)
-                self.assertFalse(any(p.name.startswith(".worker-") for p in root.iterdir()))
             # A detached writer was still able to write after the old direct-child timeout.
-            self.assertFalse(worker._until(lambda: any(self.base.glob("*/late")), time.monotonic() + 1.7))
+            self.assertFalse(worker._until(lambda: any(self.base.glob("*/late")), time.monotonic() + late))
             self.assertIsNone(other.poll())
         finally:
             other.kill()

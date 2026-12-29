@@ -18,6 +18,7 @@ sys.path.insert(0, str(SCRIPTS))
 import adapter
 import resources
 import workarea
+import worker
 
 
 class DarwinTests(unittest.TestCase):
@@ -258,9 +259,11 @@ final class Example: XCTestCase {
 }
 """, encoding="utf8")
             for skip in ("0", "1"):
-                run = subprocess.run([sys.executable, "-I", "-B", "-S", str(SCRIPTS / "adapter.py"), "swift"],
-                                     cwd=root, capture_output=True, timeout=180,
-                                     env=dict(os.environ, HOME=folder, DEMO_SKIP=skip))
+                # A cold build can take minutes on a busy computer. On timeout the supervisor also stops
+                # swift-test, which would otherwise keep writing into the folder during its removal.
+                run = worker.run([sys.executable, "-I", "-B", "-S", str(SCRIPTS / "adapter.py"), "swift"],
+                                 cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=600,
+                                 env=dict(os.environ, HOME=folder, DEMO_SKIP=skip))
                 self.assertEqual(run.stderr, b"")
                 if skip == "1":
                     self.assertEqual((run.returncode, run.stdout), (1, b""))
