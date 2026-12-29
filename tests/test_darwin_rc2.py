@@ -233,8 +233,9 @@ class SwiftTests(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "darwin", "Native macOS Swift toolchain")
     def test_native_mixed_package_and_xctskip(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
+        # Keep the marker and build tree while shutdown remains unconfirmed.
+        with worker.scratch(prefix="loomix-swift-") as folder:
+            root = Path(folder).resolve()
             (root / "Package.swift").write_text(
                 '// swift-tools-version: 6.0\nimport PackageDescription\n'
                 'let package = Package(name: "Demo", platforms: [.macOS(.v14)], '

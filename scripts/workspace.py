@@ -12,7 +12,7 @@ from pathlib import Path
 
 from profiles import CATALOG, LEVELS, discover, obligations
 
-VERSION = "5.0.0-rc.6"
+VERSION = "5.0.0-rc.7"
 HOME = Path(__file__).resolve().parents[1]
 IGNORE = {
     ".git",

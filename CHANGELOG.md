@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.0.0-rc.7 · Safer local checks across platforms
+
+- Integrate [PR #2](https://github.com/vertusdesign/loomix-harness/pull/2) by Roman Vert with Claude Code. The macOS supervisor uses process group probes and requires shutdown evidence after sandbox denials. A blocked shared folder now has a specific diagnostic.
+- Check sensitive calls from their first token. Keep clearly unchanged calls eligible for independent STANDARD review and require FULL for ambiguous boundaries or changed arguments. Editor folder exclusions remain opt-in.
+- Resolve short Windows working paths before comparing independent inventories. Split hosted Windows tests into disjoint groups. Preserve the Swift scratch directory when shutdown is uncertain and exercise failures under contention.
+
 ## 5.0.0-rc.6 · Predictable checks and trustworthy results
 
 - Count consecutive edits once per transition. Allow proofreading, visual and accessibility guidance alongside mapped UI work. Recognize additional file operations and build inputs that need stronger checks.

@@ -54,12 +54,12 @@ DANGER = re.compile(OPERATIONS + "|" + CALLS + r"|UIPasteboard|rm\s+-(?:rf|[a-z]
                     r"NS\w+UsageDescription|ScreenCaptureKit|SCStream|SCShareableContent|SCScreenshotManager|"
                     r"CGDisplayStream|CGPreflightScreenCaptureAccess|RPScreenRecorder|MediaProjection", re.I)
 SPLIT_CALL = re.compile(r"(?:%s)\b(?![ \t]*\()" % OPERATIONS, re.I)
-# Text that cannot close a call: strings, templates and trailing comments.
-QUOTED = re.compile(r'''"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`[^`]*`|//.*|/\*.*|(?<![^\s(])#.*''')
-# Only plain code shows where a call over several lines ends. Raw strings, templates, escapes,
-# regular expressions and other comment styles can all hide a parenthesis.
-PLAIN = re.compile(r'''(?:[\w\s.,:()\[\]{}=&>+!@]|-(?!-)|\?(?![()"'>])|(?<!\w)"[^"\\{]*"(?!")|'''
-                   r'''(?<!\w)'[^'"\\{()]*'(?!'))*(?://[^(\\]*)?''')
+# Match from the current position only. A gap makes the end of the call uncertain.
+CALL_TOKEN = re.compile(
+    r'''[\w\s.,:\[\]{}=&>+!@]+|[()]|-(?!-)|\?(?![()"'>])|//[^(\\]*\Z|'''
+    r'''(?<!\w)"[^"\\{]*"(?!")|(?<!\w)'[^'"\\{()]*'(?!')|'''
+    r'''(?P<single>(?<=[a-zA-Z_]\.)#(?=\w)|`(?:[^`$\\()]|\$\{\w+(?:\.\w+)*\})*`)'''
+)
 REVIEW = re.compile(r"URLSession|https?://|NWConnection|OkHttp|\bactor\b|DispatchQueue|"
                     r"@unchecked\s+Sendable|Task\.detached|NSLock|\bsynchronized\b", re.I)
 
@@ -286,14 +286,40 @@ def _versions(root, base, changes, pending):
     return {name: [texts[oid] for oid in row] for name, row in ids.items()}
 
 
-def _open(code):
-    """Count unclosed parentheses. Punctuation in a comment or quoted string cannot close a call."""
-    code = QUOTED.sub("", code)
-    return code.count("(") - code.count(")")
+def _call_end(lines, start, offset):
+    """Return the last proven line, or None when a call could continue."""
+    first = lines[start][offset:]
+    if "(" not in first:
+        return start  # A standalone signal such as ScreenCaptureKit.
+    depth = 0
+    single = False
+    for end in range(start, min(start + 41, len(lines))):
+        line = first if end == start else lines[end]
+        if len(line) > 4096:
+            return None
+        pos = 0
+        while pos < len(line):
+            token = CALL_TOKEN.match(line, pos)
+            if not token:
+                return None
+            pos = token.end()
+            if token.lastgroup == "single":
+                single = True
+            elif token.group() == "(":
+                depth += 1
+            elif token.group() == ")":
+                if depth == 0:
+                    return None
+                depth -= 1
+                if depth == 0:
+                    return end if not single or start == end else None
+        if single or depth == 0:
+            return None
+    return None
 
 
 def _sensitive_change(prior, current, resource):
-    """Keep the complete sensitive operation on a stable line or require full review."""
+    """Require full review unless each sensitive operation is in an unchanged block."""
     if prior == current:
         return False
     signal = EXECUTABLE if resource else DANGER
@@ -314,13 +340,10 @@ def _sensitive_change(prior, current, resource):
                     or SPLIT_CALL.search(line)):
                 return True
             for hit in signal.finditer(line):
-                call, end = line[hit.start():], start
-                depth, plain = _open(call), PLAIN.fullmatch(call)
-                while depth > 0 and plain and end + 1 < len(side) and end - start < 40:
-                    end += 1
-                    depth, plain = depth + _open(side[end]), PLAIN.fullmatch(side[end])
-                # A call over several lines needs a certain end and all of its arguments in one unchanged block.
-                if (end > start or depth > 0) and (resource or depth > 0 or not plain or not any(
+                end = _call_end(side, start, hit.start())
+                if end is None:
+                    return True
+                if end > start and (resource or not any(
                         block[index] <= start and end < block[index] + block.size for block in blocks)):
                     return True
     unchanged = sum(sum(1 for _ in signal.finditer("\n".join(prior[i:i + size])))

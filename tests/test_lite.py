@@ -385,6 +385,32 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
         for line in ("cache.delete(`/api/${id}`)", "rmtree(old)  # cache (see above", "this.#files.delete(this.#id)"):
             self.assertFalse(lite._sensitive_change([line, "a"], [line, "b"], False), line)
 
+    def test_sensitive_first_line_needs_a_proven_end(self):
+        for line in ('fs.write(fd, `(${tags.map(t => `${t})`).join(" (")}`,',
+                     'fs.write(fd, `(${prefix ? `${prefix})` : "unknown)"}`,',
+                     'fs.write(fd, text.replace(/[)]/g, ""),', 'removeItem(/[)]/.test(x) &&',
+                     'rmtree(root,# 1) input', 'rmtree(item, -- )', 'removeItem(#"a" ) "#,',
+                     'cache.delete(`x${`)`}`,', 'createFile("abc\\")",',
+                     'removeItem(val); cache.delete(/[)]/,', 'removeItem(/[))]/.test('):
+            with self.subTest(line=line):
+                for left, right in (("old", "new"), ("new", "old")):
+                    self.assertTrue(lite._sensitive_change([line, left + ")"], [line, right + ")"], False))
+        for line in ("cache.delete(`/api/${user.id}`);", "removeItem(path) # )",
+                     "cache.delete(this.#id)", 'createFile("a(b)")'):
+            self.assertFalse(lite._sensitive_change([line, "a"], [line, "b"], False), line)
+        for line in ("rmtree(1.#cache)", "rmtree(...#cache)"):
+            self.assertTrue(lite._sensitive_change([line, " and old)"], [line, " and new)"], False))
+
+    def test_nested_template_cannot_hide_a_changed_write_offset(self):
+        before = 'fs.write(fd, `(${tags.map(t => `${t})`).join(" (")}`,\n  position,\n  done);\n'
+        path = self.file("Sources/App/UI/Out.js", before)
+        self.rebase()
+        path.write_bytes(before.replace("position", "other").encode())
+        self.assertEqual(self.cli("route", "ui")["mode"], "FULL")
+        self.git("add", ".")
+        path.write_bytes(before.encode())
+        self.assertEqual(self.cli("route", "ui")["mode"], "FULL")
+
     def test_debug_uses_the_local_diff(self):
         self.assertEqual(self.cli("route", "debug")["mode"], "PREVIEW")
         self.ui.write_bytes(b"fixed")
