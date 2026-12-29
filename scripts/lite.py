@@ -54,6 +54,12 @@ DANGER = re.compile(OPERATIONS + "|" + CALLS + r"|UIPasteboard|rm\s+-(?:rf|[a-z]
                     r"NS\w+UsageDescription|ScreenCaptureKit|SCStream|SCShareableContent|SCScreenshotManager|"
                     r"CGDisplayStream|CGPreflightScreenCaptureAccess|RPScreenRecorder|MediaProjection", re.I)
 SPLIT_CALL = re.compile(r"(?:%s)\b(?![ \t]*\()" % OPERATIONS, re.I)
+# Text that cannot close a call: strings, templates and trailing comments.
+QUOTED = re.compile(r'''"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`[^`]*`|//.*|/\*.*|(?<![^\s(])#.*''')
+# Only plain code shows where a call over several lines ends. Raw strings, templates, escapes,
+# regular expressions and other comment styles can all hide a parenthesis.
+PLAIN = re.compile(r'''(?:[\w\s.,:()\[\]{}=&>+!@]|-(?!-)|\?(?![()"'>])|(?<!\w)"[^"\\{]*"(?!")|'''
+                   r'''(?<!\w)'[^'"\\{()]*'(?!'))*(?://[^(\\]*)?''')
 REVIEW = re.compile(r"URLSession|https?://|NWConnection|OkHttp|\bactor\b|DispatchQueue|"
                     r"@unchecked\s+Sendable|Task\.detached|NSLock|\bsynchronized\b", re.I)
 
@@ -282,7 +288,7 @@ def _versions(root, base, changes, pending):
 
 def _open(code):
     """Count unclosed parentheses. Punctuation in a comment or quoted string cannot close a call."""
-    code = re.sub(r'''"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|//.*|/\*.*''', "", code)
+    code = QUOTED.sub("", code)
     return code.count("(") - code.count(")")
 
 
@@ -308,16 +314,15 @@ def _sensitive_change(prior, current, resource):
                     or SPLIT_CALL.search(line)):
                 return True
             for hit in signal.finditer(line):
-                depth, end = _open(line[hit.start():]), start
-                while depth > 0 and end + 1 < len(side) and end - start < 40:
+                call, end = line[hit.start():], start
+                depth, plain = _open(call), PLAIN.fullmatch(call)
+                while depth > 0 and plain and end + 1 < len(side) and end - start < 40:
                     end += 1
-                    depth += _open(side[end])
-                # A call over several lines needs all of its arguments in one unchanged block.
-                if end > start or depth > 0:
-                    call = "\n".join(side[start:end + 1])
-                    if (resource or depth > 0 or '"""' in call or "/*" in call
-                            or not any(block[index] <= start and end < block[index] + block.size for block in blocks)):
-                        return True
+                    depth, plain = depth + _open(side[end]), PLAIN.fullmatch(side[end])
+                # A call over several lines needs a certain end and all of its arguments in one unchanged block.
+                if (end > start or depth > 0) and (resource or depth > 0 or not plain or not any(
+                        block[index] <= start and end < block[index] + block.size for block in blocks)):
+                    return True
     unchanged = sum(sum(1 for _ in signal.finditer("\n".join(prior[i:i + size])))
                     for i, _, size in blocks)
     # Also catch operations spanning the edges of the changed hunk.

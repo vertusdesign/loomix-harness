@@ -364,6 +364,26 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
         for body in ('removeItem(at: """\n)\n""", x)', "removeItem(\n" + "x,\n" * 50 + ")", "removeItem("):
             old = body.splitlines()
             self.assertTrue(lite._sensitive_change(old + ["a"], old + ["b"], False))
+        for body in ("createDirectory(\n  path,\n  { recursive: true }\n)", "copyItem(\n  'a',\n  dst=\"b (1\",\n)",
+                     "startActivity(\n  Intent(this, Main::class.java),\n  options?.toBundle(),\n)",
+                     "startCapture(\n  handler: { sample, error in\n    self?.use(sample!) // done)\n  }\n)"):
+            old = body.splitlines()
+            self.assertFalse(lite._sensitive_change(old + ["a"], old + ["b"], False), body)
+
+    def test_hidden_punctuation_cannot_end_a_call(self):
+        # Each middle line holds a parenthesis that its language does not count.
+        for line in ('at: #"\\"#, name: ")",', '#"a" ) "#,', "root,  # done)", "root,  #done)", "root,  # don't)", "`)`,",
+                     "`${a} )`,", "text.match(/\\)/),", "/[)]/,", "/* ) */", "a, /* first", '"${name(")")}",',
+                     '"\\(name(")"))",', 'f"{names[")"]}",', "'''a' ) 'b''',", '"""a" ) "b""",', "a // (b +\nc),",
+                     "a, -- )", "<b>\nx )\n</b>,", 'r"(" ) ")",', "')',", "?),", "a, // \\\n) \n", "<<~END, x\n)\nEND\n"):
+            old = ["rmtree(", *line.splitlines(), "old)"]
+            with self.subTest(line=line):
+                self.assertTrue(lite._sensitive_change(old, old[:-1] + ["new)"], False))
+        for line in ("rmtree(  # done)", "rmtree(#done)", "rmtree(root, # )", "createFile(`)`,", 'createFile(#")"#,'):
+            self.assertTrue(lite._sensitive_change([line, "old)"], [line, "new)"], False), line)
+        # Text outside the parentheses still leaves a call on one line complete.
+        for line in ("cache.delete(`/api/${id}`)", "rmtree(old)  # cache (see above", "this.#files.delete(this.#id)"):
+            self.assertFalse(lite._sensitive_change([line, "a"], [line, "b"], False), line)
 
     def test_debug_uses_the_local_diff(self):
         self.assertEqual(self.cli("route", "debug")["mode"], "PREVIEW")

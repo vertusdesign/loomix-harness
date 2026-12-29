@@ -301,6 +301,52 @@ with worker._record(Path.cwd()):
         with self.assertRaisesRegex(worker.Pending, "pending"):
             gate.invoke(dict(id="test", argv=["{python}", "-I", "-B", "-c", "pass"]), self.root, {})
 
+    def test_two_refused_probes_are_no_evidence_of_an_empty_group(self):
+        for gone in (False, True):
+            group = worker._Group()
+            process = SimpleNamespace(pid=73, wait=Mock())
+            group.enter(process)
+            kill = Mock(side_effect=lambda *_: (_ for _ in ()).throw(
+                ProcessLookupError if gone and process.wait.called else PermissionError))
+            with self.subTest(gone=gone), patch.object(worker, "sys", SimpleNamespace(platform="darwin")), \
+                    patch.object(worker, "os", SimpleNamespace(killpg=kill, getpgid=Mock(side_effect=ProcessLookupError))), \
+                    patch.object(group, "_members", side_effect=PermissionError):
+                self.assertFalse(group.empty())
+                process.wait.assert_not_called()
+                self.assertEqual(group.settled(), gone)
+                process.wait.assert_called_once_with()
+                group.stop(time.monotonic() + 1)
+                self.assertEqual({call.args for call in kill.call_args_list}, {(73, 0)})  # Never a real signal.
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS process groups")
+    def test_macos_sandbox_without_signals_holds_a_survivor(self):
+        code = """
+import subprocess, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import worker
+def check(*args, timeout=9):
+    try:
+        worker.run([sys.executable, "-I", "-B", *args], cwd=Path.cwd(), timeout=timeout, check=True)
+    except (worker.Pending, subprocess.SubprocessError) as exc:
+        return type(exc).__name__
+print(check("-c", "pass"), check("-c", "import time; time.sleep(9)", timeout=.5) if sys.argv[2] == "yes" else "-",
+      check("parent.py", "4", "orphan"), Path("late").exists())
+"""
+        profile = "(version 1)(allow default)"
+        if subprocess.run(["/usr/bin/sandbox-exec", "-p", profile, "/usr/bin/true"], stderr=subprocess.DEVNULL).returncode:
+            self.skipTest("Already inside a sandbox")
+        for signals, expected in (("yes", "None TimeoutExpired SubprocessError False"), ("no", "None - Pending False")):
+            root = self.project(signals)
+            rule = profile + ("" if signals == "yes" else "(deny signal)")
+            with self.subTest(signals=signals):
+                result = subprocess.run(["/usr/bin/sandbox-exec", "-p", rule, *PYTHON, "-c", code, str(SCRIPTS), signals],
+                                        cwd=root, timeout=30, stdout=subprocess.PIPE, universal_newlines=True)
+                self.assertEqual(result.stdout.splitlines()[-1], expected)
+                self.assertEqual(len(list(root.glob(".worker-*.pending"))), int(signals == "no"))
+                if signals == "no":
+                    self.assertTrue(worker._until((root / "late").exists, time.monotonic() + 9))
+
     def test_never_escalate_a_signal_after_losing_child_ownership(self):
         group = worker._Group()
         group.enter(SimpleNamespace(pid=73))
