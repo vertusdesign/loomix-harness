@@ -422,7 +422,8 @@ def _identity(fields):
 def _expected_cases(name):
     """Read the independent inventory before the producer gets a chance to run."""
     path = Path(name)
-    if path.anchor or path.resolve(strict=True) != Path.cwd() / path:
+    # Resolve both sides. Windows may report the current folder by its 8.3 name.
+    if path.anchor or path.resolve(strict=True) != Path.cwd().resolve(strict=True) / path:
         raise ValueError("Expected a project-relative inventory")
     info = path.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_size > 16 * 1024 * 1024:

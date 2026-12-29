@@ -20,6 +20,7 @@ import workspace as ws
 PIPE_LIMIT = 16 * 1024**2
 GRACE = 0.2
 STOP = 2.0
+LISTING = 10  # A busy computer can need over a second for ps. That is no evidence of a survivor.
 _LOCAL = threading.local()
 _LOCK = threading.RLock()
 _ACTIVE = set()
@@ -194,9 +195,10 @@ class _Group:
     """Retain the direct child (even as a zombie) until all group signals are finished."""
 
     options = {"start_new_session": True}
+    refused = reaped = False
 
     def enter(self, process):
-        self.pid = process.pid
+        self.process, self.pid = process, process.pid
 
     def _members(self):
         # A dead but unreaped descendant cannot write. PID 1 can be slow to reap in containers.
@@ -213,36 +215,84 @@ class _Group:
         else:
             result = subprocess.run(["/bin/ps", "-A", "-o", "pid=,pgid=,stat="],
                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                    stderr=subprocess.DEVNULL, env={"LC_ALL": "C"}, check=True, timeout=1)
+                                    stderr=subprocess.DEVNULL, env={"LC_ALL": "C"}, check=True, timeout=LISTING)
             for line in result.stdout.splitlines():
                 pid, group, state = line.split()
                 if int(group) == self.pid and not state.startswith(b"Z"):
                     yield int(pid)
 
     def ended(self):
+        if self.reaped:
+            return True
         if hasattr(os, "waitid") and hasattr(os, "WNOWAIT"):
             flags = os.WEXITED | os.WNOHANG | os.WNOWAIT
             return os.waitid(os.P_PID, self.pid, flags) is not None
+        if sys.platform == "darwin":
+            # Older Python has no waitid here. macOS hides a zombie from getpgid, and the
+            # unreaped child keeps its PID, so a missing process can only be our exited one.
+            try:
+                os.getpgid(self.pid)
+                return False
+            except ProcessLookupError:
+                return True
         return self.pid not in self._members()
 
+    def _running(self):
+        """Is any group member still able to write?"""
+        if sys.platform == "darwin":
+            # Signal 0 skips zombies. A macOS sandbox refuses to start the setuid ps command.
+            self.refused = False
+            try:
+                os.killpg(self.pid, 0)
+                return True
+            except ProcessLookupError:
+                return False
+            except PermissionError:
+                pass  # Only zombies, or a live program that does not accept our signals.
+            if not self.reaped:
+                try:
+                    return any(self._members())
+                except PermissionError:
+                    pass
+            self.refused = True
+            return True  # Two refusals are no evidence. Only settled can still find some.
+        return any(self._members())
+
     def empty(self):
-        return self.ended() and not any(self._members())
+        return self.ended() and not self._running()
+
+    def settled(self):
+        """Confirm that the group is finished, also where a sandbox refuses both probes."""
+        if self.empty():
+            return True
+        if not self.refused:
+            return False
+        # No member accepts a signal, so nothing is lost by reaping the leader. The group then
+        # disappears as soon as launchd reaps any other zombie. A live program keeps it.
+        if not self.reaped:
+            self.process.wait()
+            self.reaped = True
+        return _until(self.empty, time.monotonic() + GRACE)
 
     def _signal(self, sig):
+        if self.reaped:
+            return  # The PID could already belong to another program. The caller still needs an empty group.
         if hasattr(os, "waitid") and hasattr(os, "WNOWAIT"):
             # ECHILD must abort signalling, even if the numeric PID appears to exist.
             self.ended()
-        elif os.getpgid(self.pid) != self.pid or os.getsid(self.pid) != self.pid:
+        elif not (sys.platform == "darwin" and self.ended()) and (
+                os.getpgid(self.pid) != self.pid or os.getsid(self.pid) != self.pid):
             raise Pending(_HOLD)
         try:
             os.killpg(self.pid, sig)
-        except ProcessLookupError:
-            if not self.empty():
+        except (ProcessLookupError, PermissionError):
+            # macOS reports a group that has only zombies as a permission error.
+            if not self.settled():
                 raise
 
     def stop(self, deadline):
         self._signal(signal.SIGTERM)
-        if not _until(self.empty, min(deadline, time.monotonic() + GRACE)):
+        if not _until(self.settled, min(deadline, time.monotonic() + GRACE)):
             self._signal(signal.SIGKILL)
 
     def close(self):
@@ -350,6 +400,8 @@ if os.name == "nt":
             _ok(_query(self.handle, 1, ct.byref(accounting), ct.sizeof(accounting), None))
             return accounting.active == 0
 
+        settled = empty
+
         def stop(self, deadline):
             if not self.assigned:
                 self.process.kill()  # Assignment failed before the first adapter instruction.
@@ -415,7 +467,7 @@ def _execute(job, process, data, timeout, record):
 
         if not _until(done, deadline):
             raise subprocess.TimeoutExpired(process.args, timeout)
-        if not job.empty():
+        if not job.settled():
             raise subprocess.SubprocessError("Adapter left running descendants")
         clean = True
     finally:
@@ -423,7 +475,7 @@ def _execute(job, process, data, timeout, record):
             end = time.monotonic() + STOP
             if not clean:
                 job.stop(end)
-                if not _until(job.empty, end):
+                if not _until(job.settled, end):
                     raise Pending(_HOLD)
             process.wait(timeout=max(0, end - time.monotonic()))
             for thread in threads:

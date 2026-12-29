@@ -104,6 +104,24 @@ class Pool(unittest.TestCase):
         self.assertFalse(list(self.root.iterdir()))
         self.assertNotIn(str(self.base), json.dumps(resources.ready(self.root, {})))
 
+    def test_closed_folder_is_named_and_never_treated_as_busy(self):
+        import lanes
+
+        for method, name in (("mkdir", ".loomix-runners-v1"), ("open", "allocator.lock"), ("open", "worker-0.lock")):
+            real = getattr(Path, method)
+
+            def refuse(path, *args, **kwargs):
+                if path.name == name:
+                    raise PermissionError(1, "private path")
+                return real(path, *args, **kwargs)
+
+            with (self.subTest(name=name), patch.object(Path, method, refuse),
+                  patch.object(resources.time, "sleep", side_effect=AssertionError("waited")),
+                  self.assertRaises(lanes.Denied) as error, self.lease(["a"], wait_seconds=30)):
+                self.fail()
+            self.assertRegex(str(error.exception), r"^Cannot write to \.loomix-runners-v1\. Allow ")
+            self.assertNotIn(str(self.base), str(error.exception))
+
     def test_first_gui_runs_alone_and_releases_after_failure(self):
         gui = ["c", "d"]
         with self.lease(gui=gui) as first:

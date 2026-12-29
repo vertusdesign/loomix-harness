@@ -81,6 +81,22 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
     def run_local(self, item, code=0):
         return self.cli("--session", "author", "lite", "--run", "--trust", item["diff"], code=code)
 
+    def test_closed_shared_folder_is_named_and_leaves_no_hold(self):
+        self.ui.write_bytes(b"new")
+        item = self.cli("lite")
+        real = Path.mkdir
+
+        def refuse(path, *args, **kwargs):
+            if path.name == ".loomix-runners-v1":
+                raise PermissionError(1, "Operation not permitted")
+            return real(path, *args, **kwargs)
+
+        with patch.object(Path, "mkdir", refuse):
+            message = self.run_local(item, 2)
+        self.assertIn("Cannot write to .loomix-runners-v1. Allow this folder in the agent sandbox.", message)
+        self.assertFalse(list(self.root.parent.rglob("*.pending")))
+        self.assertEqual(self.run_local(item)["status"], "passed")
+
     def test_localized_label_and_build_with_real_failure(self):
         self.assertEqual(self.cli("route", "change")["mode"], "PREVIEW")
         for p in self.root.rglob("*.strings"):
@@ -306,6 +322,7 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
         for path in (".idea/workspace.xml", ".kotlin/sessions/test.salive",
                      xcode + "xcuserdata/test.xcuserdatad/UserInterfaceState.xcuserstate"):
             self.file(path, "state")
+        (self.root / ".swiftpm/configuration").mkdir()  # xcodebuild leaves it empty.
         self.ui.write_bytes(b"new")
         self.assertEqual(self.cli("lite")["tier"], "lite")
         for name in (".idea/gradle.xml", ".kotlin/sessions/build.gradle", ".swiftpm/xcode/Package.resolved",
@@ -319,6 +336,95 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
             self.file(name, "{}")
             self.assertTrue(lite._hidden(self.root, name, ws.config(self.root)["lite"]))
         self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+
+    def test_reviewed_editor_folders_can_be_ignored(self):
+        self.file(".gitignore", ".idea/\n.swiftpm/\n")
+        cfg = ws.config(self.root)
+        cfg["lite"]["ignored"] = [".idea/**", ".swiftpm/xcode/**"]
+        ws.save(self.root, ws.CONFIG, cfg)
+        self.rebase()
+        for name in (".idea/misc.xml", ".idea/gradle.xml", ".swiftpm/xcode/package.xcworkspace/contents.xcworkspacedata"):
+            self.file(name, "state")
+        self.ui.write_bytes(b"new")
+        self.assertEqual(self.cli("lite")["tier"], "lite")
+        self.file(".swiftpm/configuration/mirrors.json", "{}")
+        self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+
+    def test_unchanged_multiline_call_stays_local(self):
+        call = 'let a = 1\ntry files.createDirectory(\n  at: url, // ) folder\n  with: "(")\nlet b = 2\n'
+        self.ui.write_bytes(call.encode())
+        self.rebase()
+        self.ui.write_bytes(call.replace("b = 2", "b = 3").encode())
+        self.assertEqual(self.cli("lite")["tier"], "standard")
+        for edit in (call.replace("at: url", "at: home"), call.replace('with: "("', "with: nil"),
+                     call.replace("  at:", "  // note\n  at:"), call + call, "let c = 1\n"):
+            with self.subTest(edit=edit):
+                self.ui.write_bytes(edit.encode())
+                self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+        for body in ('removeItem(at: """\n)\n""", x)', "removeItem(\n" + "x,\n" * 50 + ")", "removeItem("):
+            old = body.splitlines()
+            self.assertTrue(lite._sensitive_change(old + ["a"], old + ["b"], False))
+        for body in ("createDirectory(\n  path,\n  { recursive: true }\n)", "copyItem(\n  'a',\n  dst=\"b (1\",\n)",
+                     "startActivity(\n  Intent(this, Main::class.java),\n  options?.toBundle(),\n)",
+                     "startCapture(\n  handler: { sample, error in\n    self?.use(sample!) // done)\n  }\n)"):
+            old = body.splitlines()
+            self.assertFalse(lite._sensitive_change(old + ["a"], old + ["b"], False), body)
+
+    def test_hidden_punctuation_cannot_end_a_call(self):
+        kotlin = ['startActivity(', '  Intent("$action"),', '  options)']
+        self.assertTrue(lite._sensitive_change(kotlin + ["a"], kotlin + ["b"], False))
+        # Each middle line holds a parenthesis that its language does not count.
+        for line in ('at: #"\\"#, name: ")",', '#"a" ) "#,', "root,  # done)", "root,  #done)", "root,  # don't)", "`)`,",
+                     "`${a} )`,", "text.match(/\\)/),", "/[)]/,", "/* ) */", "a, /* first", '"${name(")")}",',
+                     '"\\(name(")"))",', 'f"{names[")"]}",', "'''a' ) 'b''',", '"""a" ) "b""",', "a // (b +\nc),",
+                     "a, -- )", "<b>\nx )\n</b>,", 'r"(" ) ")",', "')',", "?),", "a, // \\\n) \n", "<<~END, x\n)\nEND\n"):
+            old = ["rmtree(", *line.splitlines(), "old)"]
+            with self.subTest(line=line):
+                self.assertTrue(lite._sensitive_change(old, old[:-1] + ["new)"], False))
+        for line in ("rmtree(  # done)", "rmtree(#done)", "rmtree(root, # )", "createFile(`)`,", 'createFile(#")"#,'):
+            self.assertTrue(lite._sensitive_change([line, "old)"], [line, "new)"], False), line)
+        # Text outside the parentheses still leaves a call on one line complete.
+        for line in ("cache.delete(`/api/${id}`)", "rmtree(old)  # cache (see above", "this.#files.delete(this.#id)"):
+            self.assertFalse(lite._sensitive_change([line, "a"], [line, "b"], False), line)
+
+    def test_sensitive_first_line_needs_a_proven_end(self):
+        for line in ('fs.write(fd, `(${tags.map(t => `${t})`).join(" (")}`,',
+                     'fs.write(fd, `(${prefix ? `${prefix})` : "unknown)"}`,',
+                     'fs.write(fd, text.replace(/[)]/g, ""),', 'removeItem(/[)]/.test(x) &&',
+                     'rmtree(root,# 1) input', 'rmtree(item, -- )', 'removeItem(#"a" ) "#,',
+                     'cache.delete(`x${`)`}`,', 'createFile("abc\\")",',
+                     'removeItem(val); cache.delete(/[)]/,', 'removeItem(/[))]/.test('):
+            with self.subTest(line=line):
+                for left, right in (("old", "new"), ("new", "old")):
+                    self.assertTrue(lite._sensitive_change([line, left + ")"], [line, right + ")"], False))
+        for line in ("cache.delete(`/api/${user.id}`);", "removeItem(path) # )",
+                     "cache.delete(this.#id)", 'createFile("a(b)")'):
+            self.assertFalse(lite._sensitive_change([line, "a"], [line, "b"], False), line)
+        for line in ("rmtree(1.#cache)", "rmtree(...#cache)"):
+            self.assertTrue(lite._sensitive_change([line, " and old)"], [line, " and new)"], False))
+
+    def test_nested_template_cannot_hide_a_changed_write_offset(self):
+        before = 'fs.write(fd, `(${tags.map(t => `${t})`).join(" (")}`,\n  position,\n  done);\n'
+        path = self.file("Sources/App/UI/Out.js", before)
+        self.rebase()
+        path.write_bytes(before.replace("position", "other").encode())
+        self.assertEqual(self.cli("route", "ui")["mode"], "FULL")
+        self.git("add", ".")
+        path.write_bytes(before.encode())
+        self.assertEqual(self.cli("route", "ui")["mode"], "FULL")
+
+    def test_comment_cannot_end_at_an_ambiguous_separator(self):
+        for separator in "\r\v\f\x1c\x1d\x1e\x85\u2028\u2029":
+            self.assertIsNotNone(lite.UNCERTAIN_BREAK.search("a" + separator + "b"))
+        self.assertIsNone(lite.UNCERTAIN_BREAK.search("a\r\nb\nc"))
+        source = 'fs.write(fd, // format\f)\n  old, cb)\n'
+        path = self.file("Sources/App/UI/Out.js", source)
+        self.rebase()
+        path.write_bytes(source.replace("old", "new").encode())
+        self.assertEqual(self.cli("route", "ui")["mode"], "FULL")
+        # Removing the ambiguity in the latest version cannot erase earlier risk.
+        path.write_bytes(source.replace("\f", " ").replace("old", "new").encode())
+        self.assertEqual(self.cli("route", "ui")["mode"], "FULL")
 
     def test_debug_uses_the_local_diff(self):
         self.assertEqual(self.cli("route", "debug")["mode"], "PREVIEW")
@@ -487,7 +593,7 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
     def test_ignored_scope_cannot_hide_inputs_or_a_mapped_tree(self):
         cfg = ws.config(self.root)
         for bad in ("a*/**", "app/**/build/**", "x:/temp", "./dist/**", ".env", "scripts/build/**",
-                    ".idea/**", ".kotlin/**", ".swiftpm/**",
+                    ".swiftpm/**", ".swiftpm/configuration/**", ".idea/caches/**", "app/.idea/**",
                     "Sources/App/UI/**", "app/build", "app//build/**", "private.swift"):
             cfg["lite"]["ignored"] = [bad]
             with self.assertRaises(ValueError):

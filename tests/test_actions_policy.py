@@ -1,5 +1,7 @@
 """Check cost routing separately from admission and provider execution."""
+import fnmatch
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -76,6 +78,15 @@ class ActionsPolicy(unittest.TestCase):
         for heading in sections[1:]:
             self.assertIn(heading + guard + " && needs.scope.outputs.full != 'false'\n    needs: scope\n", jobs)
         self.assertNotIn("pull_request_target:", workflow)
+
+    def test_split_windows_suite_runs_every_file_once(self):
+        workflow = (ROOT / ".github/workflows/check.yml").read_text(encoding="utf8")
+        patterns = re.findall(r"(?m)^ +- os: windows-latest\n +python: .*\n +tests: '(.+)'$", workflow)
+        self.assertEqual(len(patterns), workflow.count("- os: windows-latest"))
+        self.assertEqual(len(patterns), workflow.count(" tests: '"))
+        for path in (ROOT / "tests").glob("test*.py"):
+            with self.subTest(name=path.name):
+                self.assertEqual(sum(fnmatch.fnmatch(path.name, p) for p in patterns), 1)
 
     def test_only_plain_prose_can_skip_hosted_code_jobs(self):
         import ci_scope

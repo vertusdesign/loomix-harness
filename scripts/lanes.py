@@ -16,6 +16,10 @@ TTL = 7200
 OID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 
 
+class Denied(PermissionError):
+    """The lock folder is closed to this process. Never retry it as ordinary contention."""
+
+
 def require(ok, message):
     if not ok:
         raise ValueError(message)
@@ -63,13 +67,18 @@ def plain(path, folder=False):
 
 @contextmanager
 def lock(folder, key, wait=5):
-    folder.mkdir(mode=0o700, exist_ok=True)
-    plain(folder, True)
     path = folder / (key + ".lock")
-    plain(path)
+    try:
+        folder.mkdir(mode=0o700, exist_ok=True)
+        plain(folder, True)
+        plain(path)
+        stream = path.open("a+b")
+    except PermissionError:
+        raise Denied("Cannot write to " + folder.name + ". Allow this folder in the agent sandbox. "
+                     "See references/resources.md") from None
     start = time.monotonic()
     delay = 0.01
-    with path.open("a+b") as stream:
+    with stream:
         while True:
             stream.seek(0)
             try:

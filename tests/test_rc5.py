@@ -162,12 +162,13 @@ class Inputs(unittest.TestCase):
     def test_lite_sdk_noise_and_fresh_trust(self):
         t = self.fixture(test_lite.Local)
         t.ui.write_bytes(b'Text("New title")')
-        with patch.dict(os.environ, SDKROOT="A"):
+        # A false SDKROOT breaks the git shim on macOS and opens a system installer dialog.
+        with patch.dict(os.environ, ANDROID_HOME="A"):
             plan = t.cli("lite")
             t.run_local(plan)
             os.environ["IRRELEVANT_NOISE"] = "B"
             self.assertEqual(t.cli("lite", "--gate")["status"], "passed")
-            os.environ["SDKROOT"] = "B"
+            os.environ["ANDROID_HOME"] = "B"
             self.assertEqual(t.cli("lite", "--gate", code=1)["status"], "missing")
             t.run_local(plan, code=2)
 

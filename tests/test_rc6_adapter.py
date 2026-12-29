@@ -79,7 +79,9 @@ class AdapterProof(unittest.TestCase):
             with self.subTest(code=code):
                 self.check(code)
         self.check(SAMPLE + "    @classmethod\n    def setUpClass(cls): cls.addClassCleanup(lambda: None)\n"
-                   "def setUpModule(): unittest.addModuleCleanup(lambda: None)", passed=True)
+                   "def setUpModule(): unittest.addModuleCleanup(lambda: None)\n"
+                   # Python 3.9.6 runs module cleanups only after this hook.
+                   "def tearDownModule(): pass", passed=True)
 
     def test_discarded_coroutine_in_test_and_unmarked_wrapper(self):
         self.check(SAMPLE.replace("pass", "self.required()") + "    async def required(self): self.fail()")

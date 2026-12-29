@@ -280,6 +280,28 @@ class Example(unittest.IsolatedAsyncioTestCase):
                     "-c", rewrite + WRITER, "{xml}", GOOD, "0")
         self.assertEqual(json.loads(inventory.read_text()), [["", "case"]])
 
+    def test_inventory_when_the_folder_has_two_names(self):
+        # Windows can report the current folder by its 8.3 name. A link reproduces that anywhere.
+        with tempfile.TemporaryDirectory() as other:
+            alias = Path(other) / "alias"
+            inventory = self.root / "tests/expected.json"
+            inventory.write_text('[["", "case"]]')
+            try:
+                alias.symlink_to(self.root, target_is_directory=True)
+                (self.root / "tests/link.json").symlink_to(inventory)
+            except OSError:
+                self.skipTest("Links are unavailable")
+            probe = ("import sys\nfrom pathlib import Path\nfrom unittest import mock\n"
+                     "sys.path.insert(0, sys.argv[1])\nimport adapter\n"
+                     "with mock.patch.object(Path, 'cwd', return_value=Path(sys.argv[2])):\n"
+                     "    print(len(adapter._expected_cases(sys.argv[3])))\n")
+            for name, accepted in (("tests/expected.json", True), ("tests/link.json", False),
+                                   ("tests/../tests/expected.json", False), (str(inventory), False)):
+                with self.subTest(name=name):
+                    run = subprocess.run([*PYTHON, "-c", probe, str(ADAPTER.parent), str(alias), name],
+                                         cwd=self.root, capture_output=True, text=True, timeout=15)
+                    self.assertEqual((run.returncode == 0, run.stdout.strip()), (accepted, "1" if accepted else ""))
+
     def test_bad_xml(self):
         for xml in ("", GOOD[:-1], "<testsuite tests='0'/>", GOOD.replace('"1"', '"2"'),
                     GOOD.replace('errors="0"', 'skipped="1"'),

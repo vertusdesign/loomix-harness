@@ -59,25 +59,31 @@ class Workers(unittest.TestCase):
         return path
 
     def test_gate_and_lite_timeouts_stop_real_writers(self):
-        other = subprocess.Popen([*PYTHON, "-c", "import time; time.sleep(30)"], cwd=self.base,
+        other = subprocess.Popen([*PYTHON, "-c", "import time; time.sleep(120)"], cwd=self.base,
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
+            late = 0
             for route in ("gate", "lite"):
                 root = self.project(route)
-                argv = ["{python}", "-I", "-B", "parent.py", "1.6"]
-                start = time.monotonic()
-                if route == "gate":
-                    with self.assertRaisesRegex(ValueError, "timed out"):
-                        gate.invoke(dict(id="test", argv=argv, timeout_seconds=1), root, {"id": "test"})
-                else:
-                    with self.assertRaises(subprocess.TimeoutExpired):
-                        lite._check(root, dict(lite=dict(checks=dict(test=argv), timeout_seconds=1)), "test")
-                self.assertLess(time.monotonic() - start, 4)
+                # A busy computer can need more than a second to start the writer.
+                for limit in (1, 4, 16):
+                    argv = ["{python}", "-I", "-B", "parent.py", str(limit + 0.6)]
+                    late = max(late, limit + 0.7)
+                    start = time.monotonic()
+                    if route == "gate":
+                        with self.assertRaisesRegex(ValueError, "timed out"):
+                            gate.invoke(dict(id="test", argv=argv, timeout_seconds=limit), root, {"id": "test"})
+                    else:
+                        with self.assertRaises(subprocess.TimeoutExpired):
+                            lite._check(root, dict(lite=dict(checks=dict(test=argv), timeout_seconds=limit)), "test")
+                    self.assertLess(time.monotonic() - start, limit + 3)
+                    worker.ensure_clear(root)
+                    self.assertFalse(any(p.name.startswith(".worker-") for p in root.iterdir()))
+                    if (root / "ready").is_file():
+                        break
                 self.assertTrue((root / "ready").is_file())
-                worker.ensure_clear(root)
-                self.assertFalse(any(p.name.startswith(".worker-") for p in root.iterdir()))
             # A detached writer was still able to write after the old direct-child timeout.
-            self.assertFalse(worker._until(lambda: any(self.base.glob("*/late")), time.monotonic() + 1.7))
+            self.assertFalse(worker._until(lambda: any(self.base.glob("*/late")), time.monotonic() + late))
             self.assertIsNone(other.poll())
         finally:
             other.kill()
@@ -295,6 +301,53 @@ with worker._record(Path.cwd()):
         with self.assertRaisesRegex(worker.Pending, "pending"):
             gate.invoke(dict(id="test", argv=["{python}", "-I", "-B", "-c", "pass"]), self.root, {})
 
+    def test_two_refused_probes_are_no_evidence_of_an_empty_group(self):
+        for gone in (False, True):
+            group = worker._Group()
+            process = SimpleNamespace(pid=73, wait=Mock())
+            group.enter(process)
+            kill = Mock(side_effect=lambda *_: (_ for _ in ()).throw(
+                ProcessLookupError if gone and process.wait.called else PermissionError))
+            with self.subTest(gone=gone), patch.object(worker, "sys", SimpleNamespace(platform="darwin")), \
+                    patch.object(worker, "signal", SimpleNamespace(SIGTERM=15, SIGKILL=9)), \
+                    patch.object(worker, "os", SimpleNamespace(killpg=kill, getpgid=Mock(side_effect=ProcessLookupError))), \
+                    patch.object(group, "_members", side_effect=PermissionError):
+                self.assertFalse(group.empty())
+                process.wait.assert_not_called()
+                self.assertEqual(group.settled(), gone)
+                process.wait.assert_called_once_with()
+                group.stop(time.monotonic() + 1)
+                self.assertEqual({call.args for call in kill.call_args_list}, {(73, 0)})  # Never a real signal.
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS process groups")
+    def test_macos_sandbox_without_signals_holds_a_survivor(self):
+        code = """
+import subprocess, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import worker
+def check(*args, timeout=9):
+    try:
+        worker.run([sys.executable, "-I", "-B", *args], cwd=Path.cwd(), timeout=timeout, check=True)
+    except (worker.Pending, subprocess.SubprocessError) as exc:
+        return type(exc).__name__
+print(check("-c", "pass"), check("-c", "import time; time.sleep(9)", timeout=.5) if sys.argv[2] == "yes" else "-",
+      check("parent.py", "4", "orphan"), Path("late").exists())
+"""
+        profile = "(version 1)(allow default)"
+        if subprocess.run(["/usr/bin/sandbox-exec", "-p", profile, "/usr/bin/true"], stderr=subprocess.DEVNULL).returncode:
+            self.skipTest("Already inside a sandbox")
+        for signals, expected in (("yes", "None TimeoutExpired SubprocessError False"), ("no", "None - Pending False")):
+            root = self.project(signals)
+            rule = profile + ("" if signals == "yes" else "(deny signal)")
+            with self.subTest(signals=signals):
+                result = subprocess.run(["/usr/bin/sandbox-exec", "-p", rule, *PYTHON, "-c", code, str(SCRIPTS), signals],
+                                        cwd=root, timeout=30, stdout=subprocess.PIPE, universal_newlines=True)
+                self.assertEqual(result.stdout.splitlines()[-1], expected)
+                self.assertEqual(len(list(root.glob(".worker-*.pending"))), int(signals == "no"))
+                if signals == "no":
+                    self.assertTrue(worker._until((root / "late").exists, time.monotonic() + 9))
+
     def test_never_escalate_a_signal_after_losing_child_ownership(self):
         group = worker._Group()
         group.enter(SimpleNamespace(pid=73))
@@ -305,6 +358,42 @@ with worker._record(Path.cwd()):
             with self.assertRaises(ChildProcessError):
                 group.stop(time.monotonic() + 1)
         system.killpg.assert_called_once_with(73, 15)
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS process groups")
+    def test_macos_sandbox_and_quiet_wait(self):
+        code = """
+import subprocess, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import worker
+probes, real = [], subprocess.run
+def count(args, *rest, **kwargs):
+    probes.append(args[0])
+    return real(args, *rest, **kwargs)
+subprocess.run = count
+worker.run([sys.executable, "-I", "-c", "import time; time.sleep(1)"], cwd=Path.cwd(), timeout=5, check=True)
+worker.ensure_clear(Path.cwd())
+sys.exit(0 if probes.count("/bin/ps") <= 2 else 3)
+"""
+        sandbox = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)"]
+        nested = subprocess.run([*sandbox, "/usr/bin/true"], stderr=subprocess.DEVNULL).returncode != 0
+        for prefix in ([],) if nested else ([], sandbox):
+            with self.subTest(sandbox=bool(prefix)):
+                result = subprocess.run([*prefix, *PYTHON, "-c", code, str(SCRIPTS)], cwd=self.root, timeout=15)
+                self.assertEqual(result.returncode, 0)
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS process groups")
+    def test_slow_process_listing_does_not_fail_a_finished_check(self):
+        real = subprocess.run
+
+        def slow(args, *rest, **kwargs):
+            if args[0] == "/bin/ps":
+                args = ["/bin/sh", "-c", 'sleep 1.5; exec "$@"', "sh", *args]
+            return real(args, *rest, **kwargs)
+
+        with patch.object(subprocess, "run", slow):
+            self.assertEqual(worker.run([*PYTHON, "-c", "pass"], cwd=self.root, timeout=30).returncode, 0)
+        worker.ensure_clear(self.root)
 
     @unittest.skipUnless(os.name == "nt", "Windows job launch")
     def test_failed_assignment_never_starts_the_adapter(self):

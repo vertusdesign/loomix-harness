@@ -401,11 +401,20 @@ class Protocol(unittest.TestCase):
                 release.set()
             return result
 
+        control = self.e._control
+
+        def finish_first(plan, name, action):
+            # A repeated check of the same unit would withdraw a report that is not issued yet.
+            if name == "deploy" and action == "begin" and started.is_set():
+                first.result(10)
+            return control(plan, name, action)
+
         with ThreadPoolExecutor(max_workers=2) as pool:
             first = pool.submit(self.e.run, "slow", slow)
             self.assertTrue(started.wait(10))
             try:
-                other = self.e.run("second", disagree)
+                with patch.object(self.e, "_control", finish_first):
+                    other = self.e.run("second", disagree)
                 self.assertEqual(other["misses"], ["telegram"])
             finally:
                 release.set()

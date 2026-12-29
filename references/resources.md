@@ -48,6 +48,8 @@ Before each group Loomix checks current capacity and reserves a consecutive grou
 
 Each user account shares OS locks and small numeric budget files in `.loomix-runners-v1` under its home directory. Jobs in other worktrees and participating repositories share this pool. Waiting releases partial claims and retries with fresh readings. For isolated groups only, ready work runs before blocked resources and short jobs go first. Only compatible independent workers share a group. The scheduler reserves all needed lanes or releases them before waiting. Earlier requests cannot be overtaken indefinitely. Up to 24 live requests share the queue. Once a group starts, its workers finish before the next group. If capacity stays busy, inspect the active run and resume after it releases its slots. Keep all required checks and preserve failure evidence.
 
+An agent sandbox must allow writes to this folder. Otherwise a check stops with **Cannot write to .loomix-runners-v1** and starts nothing. If the owner approves a sandbox exception, the Claude Code setting is `{"sandbox": {"filesystem": {"allowWrite": ["~/.loomix-runners-v1"]}}}` for the shared pool. Do not redirect the pool to another folder, since other projects would no longer see its locks.
+
 Process exit releases locks. Unlocked budget files are ignored. Check for surviving child processes before resuming interrupted work. Never delete active locks or assume that a free slot proves a desktop is clear. Separate hosts, accounts and nonparticipating processes need their own coordination. These estimates do not impose operating-system quotas or change process priorities.
 
 ## Right-size different checks

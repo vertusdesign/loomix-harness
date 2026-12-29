@@ -1,4 +1,4 @@
-# Loomix Harness 5.0 RC6
+# Loomix Harness 5.0 RC7
 
 **Keep everyday work simple. Bring in a second opinion when the decision warrants it.**
 
@@ -9,6 +9,14 @@ Loomix Harness, formerly Loom Lite, gives coding agents a repeatable way to unde
 **First visit?** Open [GUIDE.html](GUIDE.html) from the download in any modern browser. It works offline. Then tell your agent “Connect Loomix to this project, keep our current checks and show me what is missing.” Choose defaults to keep working or guided setup to decide how much the agent may do.
 
 **Start here** · [Install](#use-a-trusted-installation) · [Connect](#connect-and-adapt) · [Upgrade or roll back](#upgrade-an-adapted-project) · [Verify a change](#work-and-verify) · [Try the examples](#try-it-offline)
+
+## What changes in RC7
+
+A label edit next to an unchanged, clearly bounded file operation can use STANDARD with an independent reviewer. Changing a write destination or leaving the end of the call uncertain requires FULL. This includes punctuation inside a nested template or regular expression on the first line. [See the routing examples](references/lite.md#check-inputs-and-effects).
+
+On macOS, a sandbox that refuses two process probes must still provide evidence that the process group has disappeared. If the check cannot confirm shutdown, [preserve the pending marker](references/workers.md). On Windows, the adapter now accepts a valid test inventory when the system reports the project folder by its short name.
+
+Before opting in to broader [editor exclusions](references/lite.md), keep a copy of the previous project settings for rollback. Existing projects keep their rules.
 
 ## What changes in RC6
 
@@ -183,7 +191,7 @@ python -I -B -X utf8 scripts/loomix.py localization --input examples/localizatio
 
 Fix a label, run the translation check and commit. If the checked files are identical, that commit preserves the local result. Edit again and Loomix checks the new version. A small bug fix can use the same [reviewed path map](references/routing.md#local-iteration). A change to capture permissions, signing or an unknown dependency still takes the full route.
 
-Start with the [macOS](references/macos.md) or [Wear OS](references/wff.md) examples offered by setup. A fresh worktree can confirm an identical starting point with a sibling checkout. It gets its own checks and reviews. See [local iteration](references/lite.md) for the limits and the optional [Claude Code reminder](references/agents.md#claude-code-local-checks). Package version `5.0.0-rc.6`.
+Start with the [macOS](references/macos.md) or [Wear OS](references/wff.md) examples offered by setup. A fresh worktree can confirm an identical starting point with a sibling checkout. It gets its own checks and reviews. See [local iteration](references/lite.md) for the limits and the optional [Claude Code reminder](references/agents.md#claude-code-local-checks). Package version `5.0.0-rc.7`.
 
 ## What changes in RC4
 

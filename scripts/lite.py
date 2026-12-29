@@ -31,7 +31,8 @@ GUARDED = {"package.swift", "package.resolved", "makefile", "gnumakefile", "dock
 OUTPUTS = {".build", ".gradle", "build", "dist", "DerivedData"}
 EDITOR_STATE = (".idea/workspace.xml", ".kotlin/sessions/*.salive",
                 ".swiftpm/xcode/package.xcworkspace/xcuserdata/*.xcuserdatad/UserInterfaceState.xcuserstate")
-EDITOR_FOLDERS = {str(folder) for pattern in EDITOR_STATE for folder in PurePosixPath(pattern).parents if folder.name}
+# A project can accept a whole editor folder after review. Command line builds do not read these.
+EDITOR_FOLDERS = {".idea/**", ".kotlin/**", ".swiftpm/xcode/**"}
 RESOURCES = {".strings", ".stringsdict", ".xcstrings", ".po", ".txt", ".md", ".rst"}
 CATALOGS = RESOURCES | {".json", ".xml", ".yaml", ".yml", ".arb", ".ftl", ".xlf", ".xliff", ".properties"}
 # Keep operation names visible even when a source file separates them from their arguments.
@@ -53,6 +54,14 @@ DANGER = re.compile(OPERATIONS + "|" + CALLS + r"|UIPasteboard|rm\s+-(?:rf|[a-z]
                     r"NS\w+UsageDescription|ScreenCaptureKit|SCStream|SCShareableContent|SCScreenshotManager|"
                     r"CGDisplayStream|CGPreflightScreenCaptureAccess|RPScreenRecorder|MediaProjection", re.I)
 SPLIT_CALL = re.compile(r"(?:%s)\b(?![ \t]*\()" % OPERATIONS, re.I)
+# splitlines() can expose a closing parenthesis that is still inside a source comment.
+UNCERTAIN_BREAK = re.compile(r"[\v\f\x1c-\x1e\x85\u2028\u2029]|\r(?!\n)")
+# Match from the current position only. A gap makes the end of the call uncertain.
+CALL_TOKEN = re.compile(
+    r'''[\w\s.,:\[\]{}=&>+!@]+|[()]|-(?!-)|\?(?![()"'>])|//[^(\\]*\Z|'''
+    r'''(?<!\w)"[^"\\{$]*"(?!")|(?<!\w)'[^'"\\{()]*'(?!')|'''
+    r'''(?P<single>(?<=[a-zA-Z_]\.)#(?=\w)|`(?:[^`$\\()]|\$\{\w+(?:\.\w+)*\})*`)'''
+)
 REVIEW = re.compile(r"URLSession|https?://|NWConnection|OkHttp|\bactor\b|DispatchQueue|"
                     r"@unchecked\s+Sendable|Task\.detached|NSLock|\bsynchronized\b", re.I)
 
@@ -89,6 +98,8 @@ def validate(cfg):
     need(type(ignored) is list and len(ignored) <= 64, error)
     for pattern in ignored:
         need(type(pattern) is str, error)
+        if pattern in EDITOR_FOLDERS:
+            continue
         path = pattern.removesuffix("/**")
         need(all(re.fullmatch(r"[\w.-]+", part) and not part.endswith(".")
                  for part in path.split("/")) and not set(path.lower().split("/")) & {
@@ -277,17 +288,50 @@ def _versions(root, base, changes, pending):
     return {name: [texts[oid] for oid in row] for name, row in ids.items()}
 
 
+def _call_end(lines, start, offset):
+    """Return the last proven line, or None when a call could continue."""
+    first = lines[start][offset:]
+    if "(" not in first:
+        return start  # A standalone signal such as ScreenCaptureKit.
+    depth = 0
+    single = False
+    for end in range(start, min(start + 41, len(lines))):
+        line = first if end == start else lines[end]
+        if len(line) > 4096:
+            return None
+        pos = 0
+        while pos < len(line):
+            token = CALL_TOKEN.match(line, pos)
+            if not token:
+                return None
+            pos = token.end()
+            if token.lastgroup == "single":
+                single = True
+            elif token.group() == "(":
+                depth += 1
+            elif token.group() == ")":
+                if depth == 0:
+                    return None
+                depth -= 1
+                if depth == 0:
+                    return end if not single or start == end else None
+        if single or depth == 0:
+            return None
+    return None
+
+
 def _sensitive_change(prior, current, resource):
-    """Keep the complete sensitive operation on a stable line or require full review."""
+    """Require full review unless each sensitive operation is in an unchanged block."""
     if prior == current:
         return False
     signal = EXECUTABLE if resource else DANGER
     if len(prior) + len(current) > 6000:
         return True
-    for side in (prior, current):
+    blocks = SequenceMatcher(None, prior, current).get_matching_blocks()
+    for index, side in enumerate((prior, current)):
         if any("\n" in hit.group() for hit in signal.finditer("\n".join(side))):
             return True
-        for line in side:
+        for start, line in enumerate(side):
             if not signal.search(line):
                 continue
             # An unchanged function name cannot establish that later arguments are unchanged.
@@ -298,11 +342,12 @@ def _sensitive_change(prior, current, resource):
                     or SPLIT_CALL.search(line)):
                 return True
             for hit in signal.finditer(line):
-                # Punctuation in a trailing comment or quoted string cannot close an open call.
-                code = re.sub(r'''"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|//.*|/\*.*''', "", line[hit.start():])
-                if code.count("(") > code.count(")"):
+                end = _call_end(side, start, hit.start())
+                if end is None:
                     return True
-    blocks = SequenceMatcher(None, prior, current).get_matching_blocks()
+                if end > start and (resource or not any(
+                        block[index] <= start and end < block[index] + block.size for block in blocks)):
+                    return True
     unchanged = sum(sum(1 for _ in signal.finditer("\n".join(prior[i:i + size])))
                     for i, _, size in blocks)
     # Also catch operations spanning the edges of the changed hunk.
@@ -358,8 +403,10 @@ def _classify(root, cfg, base, files, changes, pending):
         versions = history[name]
         if name not in before:
             versions.insert(0, "")
-        prior = versions[0].splitlines()
         signal = EXECUTABLE if resource else DANGER
+        if any(UNCERTAIN_BREAK.search(v) and signal.search(v) for v in (*versions, text)):
+            return "full", ["ambiguous line break in sensitive file: " + name], []
+        prior = versions[0].splitlines()
         sensitive = signal.search(versions[0])
         review = not resource and (suffix in {".xml", ".json"} or REVIEW.search(versions[0]))
         for version in versions[1:] + [text]:
@@ -414,11 +461,12 @@ def _hidden(root, name, spec):
         return not path.is_dir() or not ws._peer(path, common)
     # IDE folders also hold build settings, executable schemes and dependency pins.
     if name.split("/")[0] in (".idea", ".kotlin", ".swiftpm"):
+        if name + "/**" in spec.get("ignored", []):
+            return not path.is_dir()
         if path.is_file():
             return not any(_matches(name, pattern) for pattern in EDITOR_STATE)
-        if not path.is_dir() or not any(_matches(name, folder) for folder in EDITOR_FOLDERS):
-            return True
-        return any(_hidden(root, name + "/" + child.name, spec) for child in path.iterdir())
+        # Xcode tools also leave empty folders, which hold no settings.
+        return not path.is_dir() or any(_hidden(root, name + "/" + child.name, spec) for child in path.iterdir())
     if name in OUTPUTS:
         return not path.is_dir()
     for pattern in spec.get("ignored", []):
