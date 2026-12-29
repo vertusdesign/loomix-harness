@@ -306,6 +306,7 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
         for path in (".idea/workspace.xml", ".kotlin/sessions/test.salive",
                      xcode + "xcuserdata/test.xcuserdatad/UserInterfaceState.xcuserstate"):
             self.file(path, "state")
+        (self.root / ".swiftpm/configuration").mkdir()  # xcodebuild leaves it empty.
         self.ui.write_bytes(b"new")
         self.assertEqual(self.cli("lite")["tier"], "lite")
         for name in (".idea/gradle.xml", ".kotlin/sessions/build.gradle", ".swiftpm/xcode/Package.resolved",

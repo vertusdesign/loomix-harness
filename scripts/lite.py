@@ -31,7 +31,6 @@ GUARDED = {"package.swift", "package.resolved", "makefile", "gnumakefile", "dock
 OUTPUTS = {".build", ".gradle", "build", "dist", "DerivedData"}
 EDITOR_STATE = (".idea/workspace.xml", ".kotlin/sessions/*.salive",
                 ".swiftpm/xcode/package.xcworkspace/xcuserdata/*.xcuserdatad/UserInterfaceState.xcuserstate")
-EDITOR_FOLDERS = {str(folder) for pattern in EDITOR_STATE for folder in PurePosixPath(pattern).parents if folder.name}
 RESOURCES = {".strings", ".stringsdict", ".xcstrings", ".po", ".txt", ".md", ".rst"}
 CATALOGS = RESOURCES | {".json", ".xml", ".yaml", ".yml", ".arb", ".ftl", ".xlf", ".xliff", ".properties"}
 # Keep operation names visible even when a source file separates them from their arguments.
@@ -416,9 +415,8 @@ def _hidden(root, name, spec):
     if name.split("/")[0] in (".idea", ".kotlin", ".swiftpm"):
         if path.is_file():
             return not any(_matches(name, pattern) for pattern in EDITOR_STATE)
-        if not path.is_dir() or not any(_matches(name, folder) for folder in EDITOR_FOLDERS):
-            return True
-        return any(_hidden(root, name + "/" + child.name, spec) for child in path.iterdir())
+        # Xcode tools also leave empty folders, which hold no settings.
+        return not path.is_dir() or any(_hidden(root, name + "/" + child.name, spec) for child in path.iterdir())
     if name in OUTPUTS:
         return not path.is_dir()
     for pattern in spec.get("ignored", []):

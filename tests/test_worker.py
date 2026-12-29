@@ -306,6 +306,29 @@ with worker._record(Path.cwd()):
                 group.stop(time.monotonic() + 1)
         system.killpg.assert_called_once_with(73, 15)
 
+    @unittest.skipUnless(sys.platform == "darwin", "macOS process groups")
+    def test_macos_sandbox_and_quiet_wait(self):
+        code = """
+import subprocess, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import worker
+probes, real = [], subprocess.run
+def count(args, *rest, **kwargs):
+    probes.append(args[0])
+    return real(args, *rest, **kwargs)
+subprocess.run = count
+worker.run([sys.executable, "-I", "-c", "import time; time.sleep(1)"], cwd=Path.cwd(), timeout=5, check=True)
+worker.ensure_clear(Path.cwd())
+sys.exit(0 if probes.count("/bin/ps") <= 2 else 3)
+"""
+        sandbox = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)"]
+        nested = subprocess.run([*sandbox, "/usr/bin/true"], stderr=subprocess.DEVNULL).returncode != 0
+        for prefix in ([],) if nested else ([], sandbox):
+            with self.subTest(sandbox=bool(prefix)):
+                result = subprocess.run([*prefix, *PYTHON, "-c", code, str(SCRIPTS)], cwd=self.root, timeout=15)
+                self.assertEqual(result.returncode, 0)
+
     @unittest.skipUnless(os.name == "nt", "Windows job launch")
     def test_failed_assignment_never_starts_the_adapter(self):
         with patch.object(worker, "_assign", return_value=False), self.assertRaises(OSError):

@@ -223,20 +223,47 @@ class _Group:
         if hasattr(os, "waitid") and hasattr(os, "WNOWAIT"):
             flags = os.WEXITED | os.WNOHANG | os.WNOWAIT
             return os.waitid(os.P_PID, self.pid, flags) is not None
+        if sys.platform == "darwin":
+            # Older Python has no waitid here. macOS hides a zombie from getpgid, and the
+            # unreaped child keeps its PID, so a missing process can only be our exited one.
+            try:
+                os.getpgid(self.pid)
+                return False
+            except ProcessLookupError:
+                return True
         return self.pid not in self._members()
 
+    def _running(self):
+        """Is any group member still able to write?"""
+        if sys.platform == "darwin":
+            # Signal 0 skips zombies. A macOS sandbox refuses to start the setuid ps command.
+            try:
+                os.killpg(self.pid, 0)
+                return True
+            except ProcessLookupError:
+                return False
+            except PermissionError:
+                pass  # Only zombies, or a program of another user that ps can still show.
+            try:
+                return any(self._members())
+            except PermissionError:
+                return False  # The same sandbox refuses every setuid program in the group.
+        return any(self._members())
+
     def empty(self):
-        return self.ended() and not any(self._members())
+        return self.ended() and not self._running()
 
     def _signal(self, sig):
         if hasattr(os, "waitid") and hasattr(os, "WNOWAIT"):
             # ECHILD must abort signalling, even if the numeric PID appears to exist.
             self.ended()
-        elif os.getpgid(self.pid) != self.pid or os.getsid(self.pid) != self.pid:
+        elif not (sys.platform == "darwin" and self.ended()) and (
+                os.getpgid(self.pid) != self.pid or os.getsid(self.pid) != self.pid):
             raise Pending(_HOLD)
         try:
             os.killpg(self.pid, sig)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):
+            # macOS reports a group that has only zombies as a permission error.
             if not self.empty():
                 raise
 
