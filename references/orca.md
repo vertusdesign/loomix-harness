@@ -22,6 +22,8 @@ A single agent staying in one session can work without Orca. When agents take tu
 
 Use a single-user repository with a `.git` directory and local worktrees linked to it via `git worktree`. Both worktrees need the same user, machine, compatible file locks and common Git metadata directory. Separate machines or clones, arbitrary `.git` files, network folders and cloud drive journal sync are unsupported. In a remote session, run Loomix on the host that holds both worktrees.
 
+This layout is needed for shared tasks only. A local task and its checks also work in a submodule, with a separate Git directory or in a worktree of a bare repository.
+
 ## Resume a task
 
 After a handoff or interruption, follow [parallel work](teams.md#parallel-work). Check live turns separately from leftover jobs. An ended turn cannot clear a pending dispatch, pause or shared write.

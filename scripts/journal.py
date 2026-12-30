@@ -28,7 +28,8 @@ REJECT = re.compile(
 
 def _exposed(path, commands):
     """Name the folder and the way out. Copies and unpacked archives lose private permissions."""
-    return ValueError("Other accounts may open %s. A copied or unpacked folder loses its private permissions. "
+    from workspace import Named
+    return Named("Other accounts may open %s. A copied or unpacked folder loses its private permissions. "
                       "Check where it came from, then run\n  %s" % (path, "\n  ".join(commands)))
 
 

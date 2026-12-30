@@ -66,10 +66,10 @@ def clean(root):
     need(tracked and all(line.startswith(("H 100644 ", "H 100755 ")) for line in tracked),
          "Check sparse, hidden, linked or unmerged index entries")
     names = {ws.portable(line.split("\t", 1)[1]) for line in tracked}
-    need(set(ws.inventory(root, False, include_ignored=True)) - {flow.TASK} <= names,
-         "Check ignored candidate inputs before offering")
-    need(not git(root, "status", "--porcelain", "-uall", "--ignore-submodules=all"),
-         "Offer only a clean, committed revision")
+    extra = sorted(name for name in set(ws.inventory(root, False, include_ignored=True)) - names - {flow.TASK}
+                   if not lanes.finder(root / name))
+    need(not extra, "Check ignored candidate inputs before offering: " + ", ".join(extra[:3]))
+    lanes.committed(root, "Offer only a clean, committed revision", "--ignore-submodules=all")
 
 
 def canonical(name):
@@ -290,6 +290,16 @@ def command(root, a, cfg, branch):
         now = int(time.time())
         live, _ = queue.current(base, now)
         prior = load(path, queue.key)
+        mine = ws.checkout(root)
+        if any(r["owner"] != mine for r in prior):
+            # Never combine work whose worktree was deleted. Its author gave it up.
+            listed = lanes.worktrees(root)
+            if listed is not None:
+                present = {mine, *map(ws.checkout, listed)}
+                kept = [r for r in prior if r["owner"] in present]
+                if kept != prior:
+                    save(path, queue.key, kept)
+                    prior = kept
         rows = [r for r in prior if r["issued"] <= now < r["expires"]]
         if rows != prior:
             save(path, queue.key, rows)

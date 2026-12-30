@@ -7,6 +7,7 @@ import re
 import subprocess
 import tempfile
 
+import lanes
 import workspace as ws
 from workspace import CACHE, need, safe
 
@@ -43,9 +44,9 @@ def git(root, *args):
 def identity(root):
     from relay import common
     shared = common(root).parent
-    need(Path(git(root, "rev-parse", "--show-toplevel")).resolve() == root
-         and not git(root, "status", "--porcelain=v1", "--untracked-files=all"),
-         "Native transfer needs two clean Git roots")
+    message = "Native transfer needs two clean Git roots"
+    need(Path(git(root, "rev-parse", "--show-toplevel")).resolve() == root, message)
+    lanes.committed(root, message)
     need(Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")).resolve() == shared,
          "Unconfirmed Git directory")
     return shared, git(root, "rev-parse", "--verify", "HEAD")

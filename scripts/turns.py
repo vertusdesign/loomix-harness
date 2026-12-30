@@ -74,7 +74,7 @@ def save(q, rows):
         ws.replace(q.folder, path(q).name, data)
 
 
-def reconcile(q, live, now, base):
+def reconcile(q, live, now, base, waiting=False):
     prior = load(q)
     complete = next((r for r in prior if r["bound"] == base), None)
     if complete:
@@ -83,7 +83,7 @@ def reconcile(q, live, now, base):
                       elapsed=max(0, now - complete["ready"]), retries=complete["retries"])
         ws.replace(q.folder, q.key + ".last-turn.json", ws.raw(record))
         prior.remove(complete)
-    rows = schedule(prior, live, now, base)
+    rows = schedule(prior, live, now, base, waiting)
     if complete or prior or rows:
         save(q, rows)
     return rows
@@ -99,19 +99,23 @@ def priority(r, now):
     return (1, -age - bonus, r["order"])
 
 
-def schedule(rows, live, now, base):
+def schedule(rows, live, now, base, waiting=False):
     """Caller holds the same branch lock as lanes.Queue. Never alter a reservation."""
     require(all(now >= r["joined"] for r in rows), "Check the local scheduler clock")
     busy = {r["owner"] for r in live}
+    alone = len(rows) == 1 and not live and not waiting
     remaining = []
     for r in rows:
         if r["base"] != base and r["lease"] > now:
             # A long in-flight admission can outlast its short preparation window.
             r["window"] = now + WINDOW
         if r["owner"] not in busy:
-            if r["expires"] <= now or (r["window"] and r["window"] <= now):
+            if r["expires"] <= now:
                 continue
-            if r["offered"] and r["offered"] + GRACE <= now and not r["window"]:
+            # The short limits protect others who wait. The next arrival applies them at once.
+            if not alone and r["window"] and r["window"] <= now:
+                continue
+            if not alone and r["offered"] and r["offered"] + GRACE <= now and not r["window"]:
                 continue
         if r["base"] != base:
             if r["window"]:
@@ -126,10 +130,13 @@ def schedule(rows, live, now, base):
 
 def before_reserve(q, head, base, now, live):
     """Called inside the destination lock. Pre-existing FIFO entries drain first."""
-    rows = reconcile(q, live, now, base)
+    # An owner without a registration also waits here, so an idle entry must not hold them.
+    rows = reconcile(q, live, now, base, waiting=all(r["owner"] != q.owner for r in load(q)))
     if not rows:
         return
     if not any(r["owner"] == q.owner for r in live):
+        if len(rows) == 1 and not live and rows[0]["owner"] == q.owner and 0 < rows[0]["window"] <= now:
+            rows[0]["window"] = now + WINDOW  # Nobody else waits for this place.
         require(not live and rows[0]["owner"] == q.owner and rows[0]["window"] > now,
                 "Another task is waiting or the window expired. Check turn status and take your turn")
         lanes.git(q.root, "merge-base", "--is-ancestor", rows[0]["source"], head)
@@ -195,8 +202,9 @@ def step(q, cfg, a):
             return dict(ready_to_observed_seconds=last["elapsed"], retries=last["retries"],
                         head=base, admission=False)
         if action == "join" and not mine:
-            require(head != base and not lanes.git(q.root, "status", "--porcelain", "-uall"),
-                    "Join from the clean ready feature")
+            message = "Join from the clean ready feature"
+            require(head != base, message + ". This one has no commit beyond the destination")
+            lanes.committed(q.root, message)
             require(len(rows) < 64 and all(r["job"] != job for r in rows)
                     and all(r["owner"] != q.owner for r in live), "Duplicate job, live reservation or full queue")
             mine = dict(job=job, source=head, owner=q.owner, ready=now, joined=now, expires=now + WAIT,
@@ -212,7 +220,7 @@ def step(q, cfg, a):
                 require(all(r["owner"] != q.owner for r in live), "Finish or cancel your reservation first")
             if action == "take":
                 require(not live and rows[0] == mine, "Wait for the integration turn")
-                if not mine["window"]:
+                if mine["window"] <= now:
                     mine.update(window=now + WINDOW, expires=now + WAIT)
                 if a.batch:
                     batch = preview(q, cfg, base, now, live, mine["source"])

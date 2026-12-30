@@ -7,6 +7,7 @@ import subprocess
 from urllib.parse import quote
 
 import execution
+import lanes
 from lanes import git, OID
 import workspace as ws
 from workspace import need
@@ -222,7 +223,7 @@ def observe(root, cfg, name, branch, free_digest, out):
     except (ValueError, KeyError, TypeError, IndexError):
         blocks.append("verify-repository-controls")
     if (git(root, "rev-parse", "HEAD") != head or not execution.committed(root, head)
-            or git(root, "status", "--porcelain=v1", "--untracked-files=normal")):
+            or lanes.unclean(root)):
         blocks.append("local-drift")
     out["ready"] = not blocks
     out["confirmed"] = out["ready"] and out["remote"] == head

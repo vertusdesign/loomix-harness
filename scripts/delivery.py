@@ -73,12 +73,12 @@ def admission(root, cfg, active, testing=False):
         return
     folder = lanes.runner_state_dir(root, cfg)
     if testing:
-        with lanes.heavy(folder=folder):
+        with lanes.heavy(folder=folder, root=root):
             yield None
         return
     queue = lanes.Queue(root, cfg["delivery"])
     pair = queue.reserve(before_reserve=available)
-    with lanes.heavy(folder=folder) as elapsed:
+    with lanes.heavy(folder=folder, root=root) as elapsed:
         queue.check(pair)
         yield dict(head=pair[0], base=pair[1], ticket=pair[2], wait_seconds=elapsed)
 

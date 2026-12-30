@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import re
 import secrets
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 
 import flow
@@ -87,6 +87,25 @@ def git_dirs(root, *, observe=False, expected=None):
     return base, target
 
 
+def layout(root):
+    """Git folders of any ordinary checkout. Only shared tasks need the standard layout."""
+    try:
+        return git_dirs(root, observe=True)
+    except ValueError as error:
+        if str(error) != "Unsupported Git layout":
+            raise
+    # A submodule, a separate Git folder or a worktree of a bare repository. Ask Git itself.
+    from lanes import git
+    need(Path(git(root, "rev-parse", "--show-toplevel")).resolve() == root, "Unconfirmed Git worktree")
+    base, target = (Path(git(root, "rev-parse", "--path-format=absolute", key))
+                    for key in ("--git-common-dir", "--absolute-git-dir"))
+    if target != base:
+        # A copied folder keeps the pointer of the original. The original answers for itself.
+        back = Path(_pointer(safe(target, "gitdir"), True))
+        need(back.is_absolute() and back.resolve() == (root / ".git").resolve(), "Unconfirmed Git worktree")
+    return base, target
+
+
 def common(root):
     return safe(git_dirs(root)[0], "loom-lite-v1")
 
@@ -139,11 +158,12 @@ def write(root, state, event, reason=None, member=None):
 
 def local(root, t, active=True):
     s = load(root, t["id"])
-    need(
-        s["task"]["relay"] == t["relay"] and s["tree"] == checkout(root),
-        "This tree is not the writer. Use relay show or take. If the recorded folder was moved or deleted, "
-        "use relay close and then relay detach",
-    )
+    if s["task"]["relay"] != t["relay"] or s["tree"] != checkout(root):
+        from workspace import Named
+        raise Named(
+            "This tree is not the writer of %s. Use relay show or take. If the work went on in another worktree, free this "
+            "folder with relay detach --revision %d --reason TEXT. If the recorded folder was moved or deleted, "
+            "use relay close and then relay detach" % (t["id"], s["revision"]))
     need(s["phase"] == "active" or not active, "Use relay show to inspect the transfer")
     return s
 
@@ -181,7 +201,7 @@ def restore_archive(root, state):
 def owner(s, a):
     need(
         a.session == s["owner"]["session"],
-        "Supply --session of the current writer before the command",
+        "Supply --session of the current writer before the command. relay show names it as " + s["owner"]["session"],
     )
 
 
@@ -387,12 +407,13 @@ def conflict(root, key):
 
 
 @contextmanager
-def guard(root, a):
-    """Order of locks is always tree first, then task in the common directory."""
+def guard(root, a, watch=False):
+    """Order of locks is always tree first, then task in the common directory. A watcher only reads."""
+    hold = (lambda path: nullcontext()) if watch else file_lock
     special = a.command == "relay"
     if getattr(a, "abandoned", None):
         d, name = store(root, a.abandoned)
-        with file_lock(safe(d, name + ".lock")):
+        with hold(safe(d, name + ".lock")):
             yield
         return
     task = read(root, flow.TASK) if safe(root, flow.TASK).is_file() else {}
@@ -403,7 +424,7 @@ def guard(root, a):
         key = a.task if a.command == "start" else task.get("id")
         if key and linked(root):
             d, name = store(root, key, create=True)
-            with file_lock(safe(d, name + ".lock")):
+            with hold(safe(d, name + ".lock")):
                 need(
                     not safe(d, name).exists(),
                     "Task ID in shared journal. Use relay show or repair",
@@ -414,7 +435,7 @@ def guard(root, a):
         return
     key = (getattr(a, "task", None) if special else None) or task.get("id") or (ref or {}).get("id")
     d, name = store(root, key, special and a.action == "open")
-    with file_lock(safe(d, name + ".lock")):
+    with hold(safe(d, name + ".lock")):
         if not special:
             need(ref and ref == marker(task), "Use relay take, repair or show first")
             authorize(root, task, a)
@@ -589,9 +610,8 @@ def command(root, a):
         from coordination import invalidate_stale
         invalidate_stale(current, b)
         if b.get("W1"):
-            from coordination import conflicts
-            need(not any(hit["approved"] for hit in conflicts(root, current)),
-                 "Existing plan overlaps an approved shared task. Coordinate before opening relay")
+            from coordination import exclusive
+            exclusive(root, current, "Existing plan overlaps an approved shared task. Coordinate before opening relay")
         token = secrets.token_hex(16)
         t = dict(current, relay=token)
         b.update(tree=tree, relay=token, visit=token)
@@ -677,7 +697,11 @@ def command(root, a):
         )
         compatible(root, t, current)
         need(not safe(root, flow.BOOK).exists(), "Preserve the destination's local journal")
-        need(fingerprint(root) == s["snapshot"], "Reconcile code and settings before takeover")
+        if fingerprint(root) != s["snapshot"]:
+            from lanes import unclean
+            odd = [name for name in unclean(root) if name != flow.TASK]
+            raise ValueError("Reconcile code and settings before takeover. This worktree needs the same files as at the offer"
+                             + (". Uncommitted here: " + ", ".join(odd[:3]) if odd else ". Check out the same commit"))
         s.update(tree=tree, phase="active", owner=member(a, s))
         s.pop("before", None)
         b["tree"] = tree

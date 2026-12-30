@@ -141,6 +141,100 @@ except KeyboardInterrupt:
         worker.ensure_clear(self.root)
         self.assertFalse((self.root / "late").exists())
 
+    def abandon(self, seconds="30"):
+        """Kill only the coordinator. Its job goes on alone, except on Windows, where it ends too."""
+        code = """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import worker
+with worker.reserve(Path(sys.argv[2]), Path.cwd()):
+    worker.run([sys.executable, "-I", "-B", "writer.py", sys.argv[3]], cwd=Path.cwd(), timeout=60)
+"""
+        shared = self.base / "pool"
+        shared.mkdir(exist_ok=True)
+        process = subprocess.Popen([*PYTHON, "-c", code, str(SCRIPTS), str(shared), seconds], cwd=self.root)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        deadline = time.monotonic() + 20
+        while not (self.root / "ready").exists():
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(.02)
+        marker = next(self.root.glob(".worker-*.pending"))
+        leader = worker._facts(marker)["leader"]
+        self.assertEqual(worker._facts(shared / worker._note(marker.name))["leader"], leader)
+        process.kill()
+        process.wait()
+        return shared, marker, leader
+
+    def clears(self, action):
+        """The operating system can need a moment until an ended process is gone."""
+        deadline = time.monotonic() + 15
+        while True:
+            try:
+                return action()
+            except worker.Pending:
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(.05)
+
+    @unittest.skipIf(os.name == "nt", "A Windows job ends with its coordinator")
+    def test_a_lost_job_holds_its_place_only_while_it_runs(self):
+        shared, marker, leader = self.abandon()
+        self.addCleanup(lambda: worker._gone(leader, group=True) or os.killpg(leader, signal.SIGKILL))
+        for action in (lambda: worker.ensure_clear(self.root), lambda: worker.ensure_pool(shared)):
+            with self.assertRaises(worker.Pending) as caught:
+                action()
+            self.assertIn(marker.name, str(caught.exception))
+        self.assertTrue(marker.exists())
+        os.killpg(leader, signal.SIGKILL)
+        self.clears(lambda: worker.ensure_clear(self.root))
+        self.clears(lambda: worker.ensure_pool(shared))
+        self.assertFalse(marker.exists())
+        self.assertEqual([p.name for p in shared.iterdir() if p.name.startswith(".worker-")], [])
+
+    @unittest.skipUnless(os.name == "nt", "Windows job objects")
+    def test_a_lost_windows_job_frees_its_place(self):
+        shared, marker, _ = self.abandon()
+        self.clears(lambda: worker.ensure_clear(self.root))
+        self.clears(lambda: worker.ensure_pool(shared))
+        self.assertFalse(marker.exists())
+        time.sleep(.3)
+        self.assertFalse((self.root / "late").exists())
+
+    def test_only_proof_ends_a_lost_job(self):
+        ended = subprocess.Popen([*PYTHON, "-c", ""])
+        ended.wait()
+        here = dict(host="h", boot="b", space=None)
+        lost = dict(here, coordinator=ended.pid, leader=ended.pid)
+        with patch.object(worker, "_place", return_value=here):
+            self.clears(lambda: self.assertTrue(worker._over(lost)) if worker._gone(ended.pid) else self.wait_more())
+            self.assertTrue(worker._over(dict(lost, boot="earlier", leader=None, coordinator=os.getpid())))
+            for change in (dict(host="other"), dict(host=None), dict(space="container"), dict(boot=None),
+                           dict(coordinator=os.getpid()), dict(leader=None), dict(leader="1"), dict(leader=0),
+                           dict(leader=1), dict(leader=True), dict(coordinator=-1)):
+                with self.subTest(change=change):
+                    self.assertFalse(worker._over(dict(lost, **change)))
+            for facts in ({}, None, [], "text"):
+                self.assertFalse(worker._over(facts))
+        with patch.object(worker, "_place", return_value=dict(here, host=None, boot=None)):
+            self.assertFalse(worker._over(lost))
+        if os.name != "nt":
+            with patch.object(os, "kill", side_effect=PermissionError), patch.object(os, "killpg", side_effect=PermissionError):
+                self.assertFalse(worker._gone(ended.pid) or worker._gone(ended.pid, group=True))
+
+    @staticmethod
+    def wait_more():
+        raise worker.Pending("The process is still listed")
+
+    def test_this_computer_has_a_stable_identity(self):
+        place = worker._place()
+        self.assertEqual(place, worker._place())
+        if sys.platform in ("darwin", "win32"):
+            self.assertRegex(place["host"], "[0-9a-f]{64}")
+        if sys.platform == "darwin":
+            self.assertTrue(place["boot"])
+
     @unittest.skipIf(os.name == "nt", "POSIX signals")
     def test_termination_requests_stop_the_check_like_ctrl_c(self):
         code = """

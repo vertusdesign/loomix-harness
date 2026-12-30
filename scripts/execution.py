@@ -1,4 +1,5 @@
 """Execution placement is independent of risk, admission, Git rights and billing authority."""
+import os
 import re
 import sys
 
@@ -193,7 +194,7 @@ def committed(root, head):
 def qualify(root, cfg):
     if not cfg.get("execution", {}).get("clean"):
         return
-    from lanes import git
+    from lanes import finder, git
     status = git(root, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--ignored",
                  "--", ".", ":(exclude).loom/local", raw=True).split(b"\0")
     # Only untracked Loomix metadata may accompany the source, ignored or not. Its bytes
@@ -201,7 +202,8 @@ def qualify(root, cfg):
     metadata = {mark + b" .loom/" + name + b".json" for mark in (b"!!", b"??")
                 for name in (b"task", b"incoming", b"design")}
     message = "Use a clean isolated checkout of the committed candidate"
-    odd = [item[3:].decode("utf8", "replace") for item in status if item and item not in metadata]
+    odd = [item[3:].decode("utf8", "replace") for item in status if item and item not in metadata
+           and not (item[:2] in (b"??", b"!!") and finder(root / os.fsdecode(item[3:])))]
     need(not odd, message + ". Check " + ", ".join(ascii(name)[1:-1] for name in odd[:3]))
     need(not git(root, "rev-parse", "--show-prefix")
          and committed(root, git(root, "rev-parse", "HEAD"))

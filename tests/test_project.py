@@ -335,3 +335,122 @@ with (local/'entered').open('x'):
         plan = self.cli("plan")
         freeze(self.cli, plan)
         self.cli("qualify","--trust",plan["candidate"])
+
+    # Everyday changes of a connected project
+
+    def git(self,*args):
+        env={k:v for k,v in os.environ.items() if not k.upper().startswith("GIT_")}
+        env.update(GIT_CONFIG_NOSYSTEM="1",GIT_CONFIG_GLOBAL=os.devnull)
+        return subprocess.run(["git","-c","user.name=fixture","-c","user.email=fixture@example.invalid",
+                               "-c","core.autocrlf=false",*args],cwd=self.root,env=env,
+                              capture_output=True,text=True,timeout=30)
+
+    def committed(self):
+        self.setup_project()
+        self.git("init","-q","-b","main")
+        self.git("add","-A")
+        self.git("commit","-qm","start")
+
+    def test_an_ordinary_new_file_needs_no_adapt(self):
+        self.committed()
+        lock=(self.root/".loom/lock.json").read_bytes()
+        before=self.cli("plan")
+        (self.root/"helper.py").write_bytes(b"x=1")
+        after=self.cli("plan")
+        # The candidate still contains the file, so no evidence or review of the old one remains.
+        self.assertNotEqual(after["candidate"],before["candidate"])
+        self.assertEqual(after["files"],before["files"]+1)
+        self.assertEqual(self.cli("route","change","--with-plan")["plan"]["candidate"],after["candidate"])
+        self.cli("test","--trust",before["candidate"],fail=True)
+        self.cli("test","--trust",after["candidate"])
+        self.assertEqual((self.root/".loom/lock.json").read_bytes(),lock)
+        # Two branches with one new file each no longer meet in the lock.
+        self.git("switch","-qc","one")
+        self.git("add","-A")
+        self.git("commit","-qm","one")
+        self.git("switch","-qc","two","main")
+        (self.root/"other.py").write_bytes(b"x=2")
+        self.git("add","-A")
+        self.git("commit","-qm","two")
+        self.assertEqual(self.git("merge","-q","--no-edit","one").returncode,0)
+        self.cli("plan")
+
+    def test_a_new_technology_module_or_rule_file_still_needs_adapt(self):
+        self.committed()
+        for name,word in (("site/index.php","php"),("service/pyproject.toml","service"),("docs/AGENTS.md","docs/AGENTS.md"),
+                          ("src/telegram_bot.py","telegram")):
+            with self.subTest(name=name):
+                path=self.root/name
+                path.parent.mkdir(exist_ok=True)
+                path.write_bytes(b"x")
+                for command in (("plan",),("route","change")):
+                    text=self.cli(*command,fail=True).decode()
+                    self.assertIn(word,text)
+                    self.assertIn(name,text)
+                    self.assertIn("adapt --apply",text)
+                path.unlink()
+        # The cause has a name after a commit too.
+        (self.root/"page.php").write_bytes(b"x")
+        self.git("add","-A")
+        self.git("commit","-qm","page")
+        self.assertIn(b"page.php",self.cli("plan",fail=True))
+        self.cli("adapt","--apply")
+        self.cli("plan")
+
+    def test_a_conflicted_lock_names_the_way_out(self):
+        self.committed()
+        for branch,name in (("one","one.php"),("two","two.sql")):
+            self.git("switch","-qc",branch,"main")
+            (self.root/name).write_bytes(b"x")
+            self.cli("adapt","--apply")
+            self.git("add","-A")
+            self.git("commit","-qm",branch)
+        self.assertNotEqual(self.git("merge","-q","--no-edit","one").returncode,0)
+        text=self.cli("plan",fail=True).decode()
+        self.assertIn("merge conflict",text)
+        self.assertEqual(self.cli("route","change",fail=True).decode(),text)
+        self.git("checkout","--ours","--",".loom/lock.json")
+        self.cli("adapt","--apply")
+        self.assertLess({"php","persistence"},set(self.cli("plan")["profiles"]))
+
+    def test_wrong_place_and_wrong_order_have_an_answer(self):
+        for command in (("plan",),("status",)):
+            self.assertIn(b"Run init",self.cli(*command,fail=True))
+        self.setup_project()
+        text=self.cli("plan","--session","private-name",fail=True)
+        self.assertIn(b"Put --session before the command",text)
+        self.assertNotIn(b"Put",self.cli("plan","--sessions","x",fail=True))
+        self.cfg.write_bytes(b'{\n "goal": "x",\n "checks" []\n}')
+        self.assertIn(b"project.json is not valid JSON at line 3",self.cli("plan",fail=True))
+
+    def test_init_adds_only_a_check_that_can_run(self):
+        tests=self.root/"tests"
+        tests.mkdir()
+        (tests/"test_a.py").write_bytes(b"def test_one():\n    assert True\n")
+        self.cli("init","--goal","Plain functions")
+        self.assertEqual(self.load()["checks"],[])
+        self.assertIn("test adapter",self.cli("plan")["missing"])
+
+    @unittest.skipIf(os.name=="nt","Links need a privilege on Windows")
+    def test_an_ignored_link_stays_outside(self):
+        self.committed()
+        outside=self.root.parent/"outside"
+        outside.mkdir()
+        (self.root/"data").symlink_to(outside,target_is_directory=True)
+        for command in ("plan","route"):
+            args=("change",) if command=="route" else ()
+            self.assertIn(b"data",self.cli(command,*args,fail=True))
+        key=None
+        (self.root/".gitignore").write_bytes(b"/data\n")
+        key=self.cli("plan")["candidate"]
+        (outside/"x.py").write_bytes(b"changed")
+        self.assertEqual(self.cli("plan")["candidate"],key)
+        # A tracked link is an input and stays refused.
+        self.git("add","-f","data")
+        self.assertIn(b"data",self.cli("plan",fail=True))
+
+    def test_pictures_and_words_give_no_technical_hints(self):
+        self.assertEqual(discover(["assets/telegram.svg","i18n/browser_page.strings","notes/sqlite.md"])["hints"],[])
+        for name in ("src/telegram_bot.py","app/telegram/run.js","browser_pool.py","store/sqlite_cache.py","data/app.sqlite",
+                     "telegram.yaml","playwright.config.ts"):
+            self.assertTrue(discover([name])["hints"],name)
