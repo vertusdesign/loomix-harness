@@ -197,6 +197,8 @@ class RoutingCLI(unittest.TestCase):
     write = test_relay.Linked.write
     git = test_relay.Linked.git
     assign = test_relay.Linked.assign
+    link = test_relay.Linked.link
+    take = test_relay.Linked.take
 
     def setUp(self):
         test_relay.Linked.setUp(self)
@@ -480,6 +482,25 @@ class RoutingCLI(unittest.TestCase):
         self.do("models", "finish", "--operation", report["unresolved"][0], "--actual-cents", "0",
                 "--outcome", "stopped", "--confirmed")
         self.do("archive", "--task", "T1", "--reason", "done")
+
+    def test_costs_of_a_deleted_worktree_can_be_settled(self):
+        self.install()
+        self.link()
+        operation = self.do(*self.args)["operation"]
+        self.take(self.do("relay", "offer", "--reason", "quota")["revision"])
+        settle = ["models", "finish", "--operation", operation, "--actual-cents", "0", "--outcome", "stopped", "--confirmed",
+                  "--task", "T1"]
+        self.assertIn("still exists", self.cli(*settle, session="other", fail=True))
+        self.git("worktree", "remove", "--force", str(self.b))
+
+        def close(**options):
+            number = self.cli("relay", "show", "--task", "T1")["revision"]
+            return self.cli("relay", "close", "--task", "T1", "--revision", number, "--reason", "Deleted", session="other", **options)
+
+        self.assertIn("models finish --task", close(fail=True))
+        self.cli(*settle, session="maker", fail=True)
+        self.assertEqual(self.cli(*settle, session="other")["status"], "finished")
+        self.assertEqual(close()["closed"], "T1")
 
     def review_candidate(self):
         self.install()

@@ -41,7 +41,7 @@ A minimal private project can add this field.
 }
 ~~~
 
-Use `host` for a mandatory native qualification system. Use `clean` when qualification requires a committed Git checkout free of extra files. The private .loom/local cache and ignored task.json, incoming.json and design.json under .loom may accompany it. The three metadata files remain bound to the candidate. Isolate the checkout in a new worktree, verify HEAD and source inventory and keep private inputs outside Git. Native systems with their own source manifests can retain their isolation checks.
+Use `host` for a mandatory native qualification system. Use `clean` when qualification requires a committed Git checkout free of extra files. The private .loom/local cache and untracked task.json, incoming.json and design.json under .loom may accompany it. The three metadata files remain bound to the candidate. Isolate the checkout in a new worktree, verify HEAD and source inventory and keep private inputs outside Git. Native systems with their own source manifests can retain their isolation checks.
 
 Declare supported or conditional targets in `platforms`. This list alone proves no coverage. Gate any mandatory second platform in the native adapter or require an external check. For server changes, run the relevant portable cases against just the approved code in a local Linux environment. A missing local target stays open. Keep real desktop and GUI tests on the appropriate system.
 

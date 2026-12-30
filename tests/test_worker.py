@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -139,6 +140,127 @@ except KeyboardInterrupt:
         self.assertEqual(result.returncode, 17)
         worker.ensure_clear(self.root)
         self.assertFalse((self.root / "late").exists())
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals")
+    def test_termination_requests_stop_the_check_like_ctrl_c(self):
+        code = """
+import signal, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import worker
+signal.signal(signal.SIGHUP, signal.SIG_IGN if sys.argv[2] == "ignored" else signal.SIG_DFL)
+try:
+    with worker.reserve(Path(sys.argv[3]), Path.cwd()):
+        worker.run([sys.executable, "-I", "-B", "writer.py", "3"], cwd=Path.cwd(), timeout=9)
+except KeyboardInterrupt:
+    sys.exit(17)
+finally:
+    assert signal.getsignal(signal.SIGTERM) == signal.SIG_DFL
+"""
+        shared = self.base / "pool"
+        shared.mkdir(mode=0o700)
+        jobs = []
+        for name, sent in (("term", ["SIGTERM"]), ("hup", ["SIGHUP"]), ("twice", ["SIGTERM"] * 3), ("ignored", ["SIGHUP"])):
+            root = self.project(name)
+            jobs.append((name, sent, root, subprocess.Popen(
+                [*PYTHON, "-c", code, str(SCRIPTS), name, str(shared)], cwd=root, stderr=subprocess.PIPE)))
+        for name, sent, root, process in jobs:
+            self.assertTrue(worker._until((root / "ready").exists, time.monotonic() + 20))
+            for number in sent:
+                process.send_signal(getattr(signal, number))
+                time.sleep(.05)
+        for name, sent, root, process in jobs:
+            with self.subTest(name=name), process.stderr:
+                error = process.stderr.read()
+                self.assertEqual(process.wait(20), 0 if name == "ignored" else 17, error)
+                self.assertEqual((root / "late").exists(), name == "ignored")
+                worker.ensure_clear(root)
+        worker.ensure_pool(shared)
+        self.assertEqual([p.name for p in shared.iterdir() if p.name.startswith(".worker-")], [])
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals")
+    def test_a_second_request_cannot_replace_the_first(self):
+        stop = threading.Event()
+        with self.assertRaises(KeyboardInterrupt):
+            with worker._cancellable(stop):
+                try:
+                    os.kill(os.getpid(), signal.SIGTERM)
+                    time.sleep(5)
+                finally:
+                    # The first request is on its way to the pool, which has not set stop yet.
+                    os.kill(os.getpid(), signal.SIGHUP)
+                    time.sleep(.01)
+                    self.assertFalse(stop.is_set())
+        self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_DFL)
+
+    def test_a_note_that_cannot_be_written_does_not_block_the_slots(self):
+        shared = self.base / "pool"
+        shared.mkdir(mode=0o700)
+        real = ws.save
+        for error in (OSError(28, "No space left"), UnicodeEncodeError("utf-8", "\udcff", 0, 1, "surrogates")):
+            def save(root, path, value):
+                if str(path).endswith(".owner"):
+                    raise error
+                return real(root, path, value)
+
+            with self.subTest(error=type(error).__name__), patch.object(ws, "save", save), \
+                    worker.reserve(shared, self.root):
+                self.assertEqual(worker.run([*PYTHON, "-c", "pass"], cwd=self.root, timeout=30).returncode, 0)
+            worker.ensure_pool(shared)
+            self.assertEqual([p.name for p in shared.iterdir() if p.name.startswith(".worker-")], [])
+
+    def test_shared_hold_names_the_project_that_started_the_job(self):
+        shared = self.base / "pool"
+        shared.mkdir(mode=0o700)
+        code = """
+import os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import worker
+with worker.reserve(Path(sys.argv[2]), Path.cwd()), worker._record(Path.cwd()):
+    os._exit(17)
+"""
+        owner = self.project("\u041f\u0440\u043e\u0454\u043a\u0442 one")
+        subprocess.run([*PYTHON, "-c", code, str(SCRIPTS), str(shared)], cwd=owner, timeout=20)
+        note, = shared.glob("*.owner")
+        with self.assertRaises(worker.Pending) as held:
+            worker.ensure_pool(shared)
+        self.assertIn(owner.name, str(held.exception))
+        for damaged in (b"", b"[]", b'{"project": 1}', b" " * 9000):
+            note.write_bytes(damaged)
+            with self.assertRaisesRegex(worker.Pending, r"\.pending\)$"):
+                worker.ensure_pool(shared)
+        # The documented recovery removes the marker. Its note then disappears on its own.
+        next(shared.glob("*.pending")).unlink()
+        worker.ensure_pool(shared)
+        self.assertFalse(note.exists())
+
+    def test_child_that_exits_between_two_probes_is_not_uncertain(self):
+        for system, gone in (("darwin", True), ("darwin", False), ("freebsd", True)):
+            group = worker._Group()
+            group.enter(SimpleNamespace(pid=73))
+            killpg = Mock()
+            probes = [73, ProcessLookupError, ProcessLookupError if gone else 73]
+            fake = SimpleNamespace(getpgid=Mock(side_effect=probes[system != "darwin":]), getsid=Mock(return_value=73),
+                                   killpg=killpg)
+            with self.subTest(system=system, gone=gone), patch.object(worker, "os", fake), \
+                    patch.object(worker, "sys", SimpleNamespace(platform=system)):
+                if system == "darwin" and gone:
+                    group._signal(15)
+                    killpg.assert_called_once_with(73, 15)
+                else:
+                    self.assertRaises(worker.Pending, group._signal, 15)
+                    killpg.assert_not_called()
+
+    def test_exiting_leader_is_not_its_own_descendant(self):
+        for rows, clear in ((b"73 73 ?NE\n", True), (b"73 73 Z\n9 9 S\n", True), (b"73 73 ?NE\n74 73 S\n", False)):
+            group = worker._Group()
+            group.enter(SimpleNamespace(pid=73))
+            fake = SimpleNamespace(killpg=Mock(side_effect=PermissionError), getpgid=Mock(side_effect=ProcessLookupError))
+            with self.subTest(rows=rows), patch.object(worker, "os", fake), \
+                    patch.object(worker, "sys", SimpleNamespace(platform="darwin")), \
+                    patch.object(worker.subprocess, "run", return_value=SimpleNamespace(stdout=rows)):
+                self.assertEqual(group.settled(), clear)
 
     def test_coordinator_and_observer_serialize_marker_retirement(self):
         folder = self.base / "pool"

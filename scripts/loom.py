@@ -243,6 +243,7 @@ def execute(a):
         getattr(a, "reviewer", None),
         getattr(a, "finding", None),
         getattr(a, "role", None),
+        getattr(a, "decision", "approve"),
     )
 
 
@@ -303,8 +304,11 @@ def _parser(selected):
             c.add_argument("--reason", required=True)
         if cmd == "archive":
             c.add_argument("--task", required=True)
+            c.add_argument("--unresolved", action="store_true", help="Close without acceptance despite open findings")
         if cmd in ("raise-issue", "resolve"):
             c.add_argument("--issue", required=True)
+        if cmd == "resolve":
+            c.add_argument("--withdrawn-by", help="Independent reviewer who disproved the finding")
         if cmd == "raise-issue":
             c.add_argument("--severity", choices=["blocker", "major", "minor"], required=True)
             c.add_argument("--requirement", required=True)
@@ -312,6 +316,7 @@ def _parser(selected):
             c.add_argument("--candidate", required=True)
         if cmd == "review":
             c.add_argument("--role", choices=["product", "technical"], default="product")
+            c.add_argument("--decision", choices=("approve", "changes"), default="approve")
         if cmd == "init":
             c.add_argument("--profile", action="append", choices=sorted(CATALOG), default=[])
             import execution
@@ -424,6 +429,9 @@ def main():
             if a.command in ("benchmark", "performance") and result.get("complete") is False:
                 return 1
         return 0
+    except KeyboardInterrupt:
+        print("Loomix: Interrupted. Check status, then run the command again", file=sys.stderr)
+        return 130
     except (
         ValueError,
         OSError,

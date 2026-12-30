@@ -29,6 +29,7 @@ def register(sub):
         if name == "reconcile":
             p.add_argument("--outcome", choices=["running", "stopped"], required=True)
             p.add_argument("--reason", required=True)
+            p.add_argument("--task", dest="abandoned", help="A task whose worktree was deleted")
 
 
 def invoke(root, binary, *args):
@@ -139,9 +140,12 @@ def perform(root, a):
     if a.action == "probe":
         _, ids = probe(root, a.bin)
         return dict(matched=True, agents=ids)
-    t = read(root, flow.TASK)
-    need("relay" in t, "Open a relay task first")
-    s = relay.local(root, t)
+    if getattr(a, "abandoned", None):
+        s = relay.abandoned(root, a.abandoned)
+    else:
+        t = read(root, flow.TASK)
+        need("relay" in t, "Open a relay task first")
+        s = relay.local(root, t)
     relay.owner(s, a)
     log = s.setdefault("dispatches", {})
     if a.action == "reconcile":

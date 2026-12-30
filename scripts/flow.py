@@ -20,6 +20,7 @@ from workspace import (
 
 TASK = ".loom/task.json"
 BOOK = CACHE + "work.json"
+ACCEPTED = CACHE + "accepted.json"
 INCOMING = ".loom/incoming.json"
 MODES = ("MICRO", "FAST", "FULL")
 RISKS = {
@@ -62,7 +63,7 @@ def active(root):
     return exists
 
 
-def book(root, t):
+def book(root, t, moved=False):
     import relay
 
     if "relay" in t:
@@ -71,20 +72,66 @@ def book(root, t):
     if safe(root, BOOK).exists():
         data = read(root, BOOK)
         need(data["id"] == t["id"], "Task ID changed. Restore original or use start")
-        need(data.get("tree", checkout(root)) == checkout(root), "Use relay take in this worktree")
+        need(data.get("tree", checkout(root)) == checkout(root) or moved,
+             "This task started in another folder. Restore the original folder name. If it moved for good, "
+             "archive the task here and start a new one. To transfer work between worktrees open a relay first")
         return data
     return dict(id=t["id"], history=[], issues={})
 
 
-def note(root, b, action):
+def note(root, b, action, member=None):
     b["history"].append([datetime.now(timezone.utc).isoformat(), action])
     b["tree"] = checkout(root)
     if "relay" in b:
         import relay
 
-        relay.update(root, b)
+        relay.update(root, b, member)
     else:
         save(root, BOOK, b)
+
+
+def ledger(b):
+    """A pause changes neither the work nor its findings, so the reviewed candidate stays the same."""
+    return digest(dict({k: v for k, v in b.items() if k not in ("pause", "resumed")},
+                       history=[row for row in b["history"] if row[1] not in ("pause", "resume")]))
+
+
+def settle(root, t, b, files, cfg, a):
+    """Check open findings before the journal leaves the active checkout."""
+    safe(root, ACCEPTED).unlink(missing_ok=True)  # Only the task archived last can speak for these files.
+    left = sorted(k for k, v in current_issues(b, files).items() if v["status"] == "open")
+    need(not left or a.unresolved, "Open findings " + ", ".join(left[:8]) + ". Resolve or withdraw them. "
+         "To close the task without acceptance add --unresolved")
+    if left or "lite" not in cfg or "relay" not in t and b.get("tree", checkout(root)) != checkout(root):
+        return left
+    # A later lite --advance has no task to check. Keep which files this seal accepted.
+    from gate import evidence
+    from workspace import LEVELS, plan
+    for level in dict.fromkeys((a.level, *LEVELS)):
+        try:
+            p, current = plan(root, level)
+            proof = evidence(root, p, current, "verify")
+        except (ValueError, OSError, KeyError, TypeError):
+            continue
+        record = dict(task=t["id"], candidate=p["candidate"], seal=proof["seal"], level=p["level"],
+                      checkout=checkout(root), source=source(files), engine=engine(), config=digest(cfg))
+        save(root, ACCEPTED, dict(record=record, checksum=digest(record)))
+        break
+    return left
+
+
+def source(files):
+    return digest({k: v for k, v in files.items() if k != TASK})
+
+
+def accepted(root, files, cfg):
+    """Does the last archived task hold a verified seal for exactly these files and rules?"""
+    if not safe(root, ACCEPTED).is_file():
+        return False
+    data = read(root, ACCEPTED)
+    record = data["record"]
+    return (data["checksum"] == digest(record) and record["checkout"] == checkout(root)
+            and (record["source"], record["engine"], record["config"]) == (source(files), engine(), digest(cfg)))
 
 
 def start(root, a):
@@ -358,10 +405,9 @@ def revision(root, t, b, files, cfg):
         for k in latest.keys() | b["baseline"].keys()
         if latest.get(k) != b["baseline"].get(k) and k not in revised
     }
-    need(
-        all(k in {s for job in t["packages"] for s in job["paths"]} for k in changed),
-        "Changes outside approved package",
-    )
+    outside = sorted(changed - {s for job in t["packages"] for s in job["paths"]})
+    need(not outside, "Changes outside approved package: " + ", ".join(outside[:3])
+         + (" and %d more" % (len(outside) - 3) if len(outside) > 3 else ""))
     return changed
 
 
@@ -370,11 +416,11 @@ def reviewers(t):
 
 
 def current_issues(b, files):
-    """Reopen the displayed result if a previously rejected revision returns."""
+    """Reopen the displayed result if a rejected revision returns, unless a reviewer cleared exactly that revision."""
     source = digest(scope(files))
     return {
         key: dict(item, status="open")
-        if item["severity"] != "minor" and item["source"] == source
+        if item["severity"] != "minor" and item["source"] == source != item.get("examined")
         else item
         for key, item in b["issues"].items()
     }
@@ -408,7 +454,7 @@ def attach(root, p, files, cfg):
         two_pass=t["two_pass"],
         providers=sorted({r["provider"] for r in t["plans"]}),
         requirements={r["id"]: r["check"] for r in t["requirements"]},
-        ledger=digest(b),
+        ledger=ledger(b),
         issues={k: v["status"] for k, v in current_issues(b, files).items()},
     )
     if t["mode"] != "FULL":
@@ -551,13 +597,20 @@ def command(root, a):
         if getattr(a, "brief", False):
             return brief(t, s["book"], result, a, s, pending)
         return result
-    b = book(root, t)
+    b = book(root, t, moved=cmd == "archive")
     files = inventory(root, exclusions=exclusions)
     cfg = config(root)
     if cmd == "archive":
         path = CACHE + "archive/" + identifier(t["id"]) + ".json"
         need(a.task == t["id"] and string(a.reason), "Confirm task id and archive reason")
+        if "relay" not in t and not safe(root, BOOK).exists() and safe(root, path).is_file():
+            # An interrupted archive already saved everything. Only the task file is left.
+            data = read(root, path)
+            if data["task"] == t and data["ledger"]["history"]:
+                safe(root, TASK).unlink()
+                return dict(archived=t["id"])
         data = dict(task=t, ledger=b, reason=a.reason)
+        left = settle(root, t, b, files, cfg, a)
         if safe(root, path).exists():
             need(read(root, path) == data, "Archive exists")
         if "relay" in t:
@@ -570,7 +623,7 @@ def command(root, a):
         safe(root, TASK).unlink()
         if "relay" in t:
             safe(root, relay.REF).unlink(missing_ok=True)
-        return {"archived": t["id"]}
+        return dict(archived=t["id"], **({"unresolved": left} if left else {}))
     if cmd == "pause":
         need(string(a.reason) and not b.get("pause"), "Record one reason")
         b["pause"] = a.reason
@@ -660,16 +713,44 @@ def command(root, a):
                     source=digest(scope(files)),
                 )
             else:
+                need(key in b["issues"], "Unknown finding " + key)
                 item = b["issues"][key]
+                if a.withdrawn_by:
+                    note(root, b, cmd, withdraw(root, t, item, files, a))
+                    return {"withdrawn": key, "task": t["id"], "next": "status"}
                 need(
                     item["status"] == "open"
                     and string(a.reason)
                     and (item["severity"] == "minor" or item["source"] != digest(scope(files))),
-                    "Fix before resolving",
+                    "Fix before resolving. If the finding was a mistake, an independent reviewer can "
+                    "withdraw it with --withdrawn-by and evidence",
                 )
                 item.update(status="resolved", decision=a.reason)
     note(root, b, cmd)
     return {"recorded": cmd, "task": t["id"]}
+
+
+def withdraw(root, t, item, files, a):
+    """Close a mistaken finding without a code change. Authors cannot do this alone.
+
+    Return the reviewer's entry in a shared journal.
+    """
+    member = None
+    who = identifier(a.withdrawn_by)
+    need(item["status"] == "open" and string(a.reason) and 20 <= len(a.reason) <= 1000,
+         "Describe the evidence that this finding is wrong")
+    need(who.casefold() not in authors(t), "Only a reviewer who did not plan or write this work may withdraw a finding")
+    if "relay" in t:
+        import relay
+        s = relay.local(root, t)
+        member = next((m for m in (relay.assigned(s, role) for role in reviewers(t))
+                       if m and m["actor"] == who and m["session"] == a.session), None)
+        need(member, "Use the assigned reviewer and session to withdraw a finding")
+        launch = s.get("dispatches", {}).get(member["session"], {})
+        need(launch.get("status") != "stopped" and launch.get("outcome") != "stopped" and not launch.get("finished"),
+             "This specialist already stopped or finished. Assign a new reviewer")
+    item.update(status="resolved", decision=a.reason, withdrawn=who, examined=digest(scope(files)))
+    return member
 
 
 def status(root, t, b, files, cfg, a, exclusions):
@@ -854,7 +935,14 @@ def compare(p, record):
         )
 
 
-def approvals(root, p, obj, command, candidate, reviewer, finding, role):
+def authors(t):
+    used = {t["owner"].casefold(), *(w["worker"].casefold() for w in t["packages"])}
+    if t["mode"] != "MICRO":
+        used.update(author(u) for u in t["plans"] + [t["technical"]])
+    return used
+
+
+def approvals(root, p, obj, command, candidate, reviewer, finding, role, decision="approve", cfg=None):
     t = read(root, TASK)
     reviews = obj.get("reviews", {})
     required = reviewers(t)
@@ -872,9 +960,7 @@ def approvals(root, p, obj, command, candidate, reviewer, finding, role):
         import relay
 
         relay.check_reviews(root, t, reviews, role if command == "review" else None, obj["record"]["run"])
-    used = {t["owner"].casefold(), *(w["worker"].casefold() for w in t["packages"])}
-    if t["mode"] != "MICRO":
-        used.update(author(u) for u in t["plans"] + [t["technical"]])
+    used = authors(t)
     for item in reviews.values():
         person = identifier(item["reviewer"]).casefold()
         need(
@@ -886,6 +972,9 @@ def approvals(root, p, obj, command, candidate, reviewer, finding, role):
         )
         used.add(person)
     pending = sorted(set(required) - set(reviews))
+    if command == "review" and decision == "changes":
+        from admission import reject
+        return reject(root, p, cfg, obj, role, reviews.pop(role))
     if command == "review":
         obj.update(status="reviewing" if pending else "reviewed", reviews=reviews)
         save(root, CACHE + p["candidate"] + ".json", obj)

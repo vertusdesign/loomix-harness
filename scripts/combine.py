@@ -65,7 +65,7 @@ def clean(root):
     tracked = git(root, "ls-files", "-z", "-v", "--stage").split("\0")[:-1]
     need(tracked and all(line.startswith(("H 100644 ", "H 100755 ")) for line in tracked),
          "Check sparse, hidden, linked or unmerged index entries")
-    names = {line.split("\t", 1)[1] for line in tracked}
+    names = {ws.portable(line.split("\t", 1)[1]) for line in tracked}
     need(set(ws.inventory(root, False, include_ignored=True)) - {flow.TASK} <= names,
          "Check ignored candidate inputs before offering")
     need(not git(root, "status", "--porcelain", "-uall", "--ignore-submodules=all"),

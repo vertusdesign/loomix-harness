@@ -1,0 +1,222 @@
+"""Check local folders, macOS names and merges against real Git checkouts."""
+
+import copy
+import os
+from pathlib import Path
+import sys
+import unicodedata
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import lite
+import test_lite
+import workspace as ws
+
+
+class LocalState(unittest.TestCase):
+    def setUp(self):
+        self.t = test_lite.Local()
+        self.addCleanup(self.t.doCleanups)
+        self.t.setUp()
+
+    def ignore(self, *patterns, **settings):
+        """Commit ignore rules and reviewed settings, then start from that revision."""
+        t = self.t
+        t.file(".gitignore", "\n".join(patterns) + "\n")
+        cfg = ws.config(t.root)
+        cfg.update(settings.pop("top", {}))
+        cfg["lite"].update(settings)
+        ws.save(t.root, ws.CONFIG, cfg)
+        t.rebase()
+        t.ui.write_bytes(b'Text("Revised")')
+
+    def reason(self):
+        return self.t.cli("lite", code=1)["reasons"][0]
+
+    def test_target_change_through_the_real_route(self):
+        t = self.t
+        path = t.file("Sources/App/UI/Store.kt", 'File(\n  cacheDir,\n  "old.tmp",\n).delete()\nval a = 1\n')
+        t.rebase()
+        original = path.read_bytes()
+        path.write_bytes(original.replace(b"a = 1", b"a = 2"))
+        self.assertEqual(t.cli("route", "ui")["mode"], "STANDARD")
+        path.write_bytes(original.replace(b"cacheDir", b"filesDir"))
+        self.assertEqual(t.cli("route", "ui")["mode"], "FULL")
+        for line, mode in ((b"subprocess.run(command)", "STANDARD"), (b"NSWorkspace.shared.recycle([url])", "FULL")):
+            path.write_bytes(original)
+            t.ui.write_bytes(line)
+            self.assertEqual(t.cli("route", "ui")["mode"], mode)
+
+    def test_personal_state_of_editors_and_python_is_harmless(self):
+        t = self.t
+        project = t.file("App.xcodeproj/project.pbxproj", "// project")
+        t.file("App.xcodeproj/project.xcworkspace/contents.xcworkspacedata", "<Workspace/>")
+        t.file("helpers/tool.txt", "input")
+        self.ignore("xcuserdata/", "__pycache__/", "*.log", ".idea/caches", ".idea/workspace.xml")
+        user = "xcuserdata/me.xcuserdatad/"
+        for name in ("App.xcodeproj/project.xcworkspace/" + user + "UserInterfaceState.xcuserstate",
+                     "App.xcodeproj/" + user + "xcschemes/xcschememanagement.plist",
+                     "App.xcodeproj/" + user + "xcdebugger/Breakpoints_v2.xcbkptlist",
+                     "helpers/__pycache__/tool.cpython-313.pyc", "old/__pycache__/gone.cpython-39.pyc",
+                     "debug.log", "logs/today.log", ".idea/workspace.xml"):
+            t.file(name, "state")
+        self.assertEqual(t.cli("lite")["tier"], "lite")
+        for name in ("App.xcodeproj/" + user + "xcschemes/Release.xcscheme", "helpers/__pycache__/tool.py",
+                     "Sources/App/UI/session.log"):
+            with self.subTest(name=name):
+                path = t.file(name, "input")
+                self.assertIn(name.rpartition("/")[0], self.reason())
+                self.assertTrue(lite._hidden(t.root, name, ws.config(t.root)["lite"]))
+                path.unlink()
+                self.assertEqual(t.cli("lite")["tier"], "lite")
+        project.write_bytes(b"// changed")
+        self.assertIn("protected", self.reason())
+
+    def test_reviewed_local_folders_are_exact(self):
+        t = self.t
+        names = ["node_modules/**", ".venv/**", ".vscode/**", "Pods/**", "My App.xcodeproj/xcuserdata/**", ".idea/**"]
+        self.ignore("node_modules/", ".venv/", ".vscode/", "Pods/", "xcuserdata/", ".idea/caches", ".cursor/", ignored=names)
+        t.file("My App.xcodeproj/xcuserdata/me.xcuserdatad/xcschemes/Mine.xcscheme", "<Scheme/>")
+        for name in ("node_modules/a/index.js", ".venv/bin/python", ".vscode/settings.json", "Pods/a.m", ".idea/caches/a"):
+            t.file(name, "local")
+        self.assertEqual(t.cli("lite")["tier"], "lite")
+        t.file(".cursor/rules.md", "rules")
+        message = self.reason()
+        self.assertIn("ignored input", message)
+        self.assertIn(".cursor", message)
+        cfg = ws.config(t.root)
+        for bad in (".env", "secrets/node_modules/**", "node_modules", "src/out/**", "a /out/**", ".git/target/**"):
+            changed = copy.deepcopy(cfg)
+            changed["lite"]["ignored"] = [bad]
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                lite.validate(changed)
+
+    def test_measured_private_file_is_part_of_the_result(self):
+        t = self.t
+        secret = t.file(".env", "KEY=a")
+        checks = {name: {"files": [".env"]} for name in ws.config(t.root)["lite"]["checks"]}
+        used = {name for area in ws.config(t.root)["lite"]["areas"] for name in area["checks"]}
+        self.assertTrue(used <= checks.keys())
+        partial = dict(checks, build={"files": []})
+        self.ignore(".env", top={"check_inputs": partial})
+        self.assertIn(".env", self.reason())
+        self.ignore(".env", top={"check_inputs": checks})
+        t.ui.write_bytes(b"next label")
+        item = t.cli("lite")
+        t.run_local(item)
+        secret.write_bytes(b"KEY=b")
+        self.assertNotEqual(t.cli("lite")["diff"], item["diff"])
+        self.assertEqual(t.cli("lite", "--gate", code=1)["status"], "missing")
+
+    def test_merge_of_a_checked_branch_keeps_the_baseline(self):
+        t = self.t
+        main = t.git("rev-parse", "--abbrev-ref", "HEAD")
+        t.git("checkout", "-qb", "topic")
+        for text in (b"first", b"second"):
+            t.ui.write_bytes(text)
+            t.git("commit", "-qam", "Label")
+        item = t.cli("lite")
+        t.run_local(item)
+        t.git("checkout", "-q", main)
+        t.git("merge", "-q", "--no-ff", "-m", "Merge topic", "topic")
+        self.assertEqual(t.cli("lite", "--gate")["status"], "passed")
+        t.ui.write_bytes(b"third")
+        t.git("commit", "-qam", "After the merge")
+        self.assertEqual(t.cli("lite")["tier"], "lite")
+        # The merged versions are still inspected.
+        t.git("checkout", "-q", "topic")
+        t.ui.write_bytes(b"removeItem(x)")
+        t.git("commit", "-qam", "Hidden")
+        t.git("revert", "--no-edit", "HEAD")
+        t.git("checkout", "-q", main)
+        t.git("reset", "-q", "--hard", t.base)
+        t.git("merge", "-q", "--no-ff", "-m", "Merge topic", "topic")
+        self.assertIn("sensitive", self.reason())
+        # A merge that changes the merged files, or keeps only one side, is not transparent.
+        for option in ("ours", "edit"):
+            t.git("reset", "-q", "--hard", t.base)
+            t.git("merge", "-q", "--no-ff", "--no-commit", *(["-s", "ours"] if option == "ours" else []), "topic")
+            if option == "edit":
+                t.ui.write_bytes(b"changed in the merge")
+                t.git("add", ".")
+            t.git("commit", "-qm", "Different merge")
+            t.ui.write_bytes(b"next")
+            with self.subTest(option=option):
+                self.assertIn("complex history", self.reason())
+
+    def test_two_merges_in_a_row_keep_the_baseline(self):
+        t = self.t
+        main = t.git("rev-parse", "--abbrev-ref", "HEAD")
+        for text in (b"first", b"second"):
+            t.git("checkout", "-qb", text.decode())
+            t.ui.write_bytes(text)
+            t.git("commit", "-qam", "Label")
+            t.git("checkout", "-q", main)
+            t.git("merge", "-q", "--no-ff", "-m", "Merge", text.decode())
+        self.assertEqual(t.cli("lite")["tier"], "lite")
+        # A second branch from the old baseline brings a side that the first one has not seen.
+        t.git("checkout", "-qb", "late", t.base)
+        t.file("Resources/l10n/lang0/late.strings", '"a"="b";')
+        t.git("add", ".")
+        t.git("commit", "-qm", "Late")
+        t.git("checkout", "-q", main)
+        t.git("merge", "-q", "--no-ff", "-m", "Merge", "late")
+        self.assertIn("complex history", self.reason())
+
+    @unittest.skipIf(os.name == "nt" or getattr(os, "geteuid", lambda: 0)() == 0, "Needs POSIX permissions")
+    def test_unreadable_ignored_folder_is_named(self):
+        self.ignore("__pycache__/")
+        folder = self.t.file("helpers/__pycache__/a.pyc", "x").parent
+        self.assertEqual(self.t.cli("lite")["tier"], "lite")
+        folder.chmod(0)
+        self.addCleanup(folder.chmod, 0o700)
+        self.assertIn("change the checks: helpers", self.reason())
+
+    @unittest.skipUnless(sys.platform == "darwin", "Accent forms of one name are different files elsewhere")
+    def test_two_spellings_of_one_name_are_refused(self):
+        t = self.t
+        name = unicodedata.normalize("NFC", "Resources/l10n/lang0/й.strings")
+        t.file(name, '"a"="b";')
+        t.rebase()
+        t.git("-c", "core.precomposeunicode=false", "update-index", "--add", "--cacheinfo",
+              "100644,%s,%s" % (t.git("rev-parse", "HEAD:" + name), unicodedata.normalize("NFD", name)))
+        t.git("commit", "-qm", "Two spellings")
+        t.ui.write_bytes(b"label")
+        self.assertIn("two spellings", self.reason())
+        t.git("checkout", "-q", "--", t.ui.relative_to(t.root).as_posix())
+        (t.root / lite.BASE).unlink()
+        self.assertIn("two spellings", t.cli("lite", "--anchor", t.git("rev-parse", "HEAD"), code=2))
+
+    @unittest.skipUnless(sys.platform == "darwin", "Accent forms of one name are different files elsewhere")
+    def test_decomposed_mac_names_match_git(self):
+        t = self.t
+        name = "Resources/l10n/lang0/Київ й.strings"
+        stored = unicodedata.normalize("NFD", name)
+        self.assertNotEqual(name, stored)
+        t.file(stored, '"a"="b";')
+        self.assertIn(stored, {p.relative_to(t.root).as_posix() for p in t.root.rglob("*.strings")})
+        self.assertIn(name, ws.inventory(t.root))
+        t.ui.write_bytes(b"label")
+        self.assertEqual(t.cli("lite")["files"], 2)
+        t.git("add", ".")
+        t.git("commit", "-qm", "Translation")
+        self.assertEqual(t.cli("lite")["files"], 2)
+        t.rebase()
+        t.file(stored, '"a"="c";')
+        self.assertEqual(t.cli("lite")["files"], 1)
+        # Another spelling of the project folder is still the same checkout.
+        folder = t.root.parent / unicodedata.normalize("NFD", "Мій проєкт")
+        t.root.rename(folder)
+        for other in (folder.with_name(unicodedata.normalize("NFC", folder.name)), folder.parent.with_name(
+                folder.parent.name.swapcase()) / folder.name):
+            if os.path.exists(other):
+                self.assertEqual(ws.checkout(other), ws.checkout(folder))
+
+    def test_anchor_names_an_untracked_file(self):
+        t = self.t
+        t.file("notes/draft.txt", "text")
+        self.assertIn("notes/draft.txt", t.cli("lite", "--anchor", t.base, code=2))
+
+
+if __name__ == "__main__":
+    unittest.main()

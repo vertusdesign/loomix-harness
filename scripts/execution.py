@@ -194,16 +194,18 @@ def qualify(root, cfg):
     if not cfg.get("execution", {}).get("clean"):
         return
     from lanes import git
-    status = git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored",
+    status = git(root, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--ignored",
                  "--", ".", ":(exclude).loom/local", raw=True).split(b"\0")
-    # Only ignored Loomix metadata may accompany the source. Its bytes remain
-    # part of the candidate fingerprint. A modified tracked file still fails.
-    metadata = {b"!! .loom/task.json", b"!! .loom/incoming.json", b"!! .loom/design.json"}
+    # Only untracked Loomix metadata may accompany the source, ignored or not. Its bytes
+    # remain part of the candidate fingerprint. A modified tracked file still fails.
+    metadata = {mark + b" .loom/" + name + b".json" for mark in (b"!!", b"??")
+                for name in (b"task", b"incoming", b"design")}
+    message = "Use a clean isolated checkout of the committed candidate"
+    odd = [item[3:].decode("utf8", "replace") for item in status if item and item not in metadata]
+    need(not odd, message + ". Check " + ", ".join(ascii(name)[1:-1] for name in odd[:3]))
     need(not git(root, "rev-parse", "--show-prefix")
          and committed(root, git(root, "rev-parse", "HEAD"))
-         and not git(root, "ls-files", "--", ".loom/local")
-         and all(not item or item in metadata for item in status),
-         "Use a clean isolated checkout of the committed candidate")
+         and not git(root, "ls-files", "--", ".loom/local"), message)
 
 
 def inspect(root, cfg, a):

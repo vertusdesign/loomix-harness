@@ -21,12 +21,12 @@ def register(sub):
     pick = actions.add_parser("suggest", help="Rank available choices without changing assignments")
     pick.add_argument("--role", choices=ROLES, required=True)
     pick.add_argument("--max-cost", type=int)
-    for name in ("open", "show", "assign", "switch", "offer", "take", "cancel", "repair", "detach"):
+    for name in ("open", "show", "assign", "switch", "offer", "take", "cancel", "repair", "detach", "close"):
         p = actions.add_parser(name)
         if name in ("open", "switch", "assign", "offer", "take", "cancel"):
             p.add_argument("--brief", action="store_true", help="Show only the journal receipt")
-        if name in ("take", "show", "repair", "detach"):
-            p.add_argument("--task", required=name in ("take", "repair"))
+        if name in ("take", "show", "repair", "detach", "close"):
+            p.add_argument("--task", required=name in ("take", "repair", "close"))
         if name in ("take", "open", "switch", "assign"):
             for key in ("actor", "new-session", "provider", "model", "agent"):
                 p.add_argument("--" + key, required=True)
@@ -34,9 +34,9 @@ def register(sub):
             p.add_argument("--diverse", action="store_true")
         if name == "assign":
             p.add_argument("--role", choices=ROLES[1:], required=True)
-        if name in ("switch", "cancel", "offer", "take", "detach"):
+        if name in ("switch", "cancel", "offer", "take", "detach", "close"):
             p.add_argument("--reason", required=True)
-        if name in ("take", "cancel", "detach"):
+        if name in ("take", "cancel", "detach", "close"):
             p.add_argument("--revision", type=int, required=True)
 
 
@@ -141,7 +141,8 @@ def local(root, t, active=True):
     s = load(root, t["id"])
     need(
         s["task"]["relay"] == t["relay"] and s["tree"] == checkout(root),
-        "This tree is not the writer. Use relay show or take",
+        "This tree is not the writer. Use relay show or take. If the recorded folder was moved or deleted, "
+        "use relay close and then relay detach",
     )
     need(s["phase"] == "active" or not active, "Use relay show to inspect the transfer")
     return s
@@ -153,12 +154,12 @@ def ledger(root, t):
     return s["book"]
 
 
-def update(root, b):
+def update(root, b, member=None):
     t = read(root, flow.TASK)
     s = local(root, t)
     need(b["relay"] == t["relay"], "Stale task")
     s.update(book=b, task=t)
-    write(root, s, b["history"][-1][1])
+    write(root, s, b["history"][-1][1], member=member)
 
 
 def close(root, t, reason):
@@ -268,8 +269,36 @@ def check_reviews(root, t, reviews, new_role, run):
 def settled(s):
     need(
         not any(x["status"] == "unknown" for x in s.get("dispatches", {}).values()),
-        "Orca launch UNKNOWN. Check the host, then use orca reconcile",
+        "Orca launch UNKNOWN. Check the host, then use orca reconcile. If its worktree was deleted, add --task",
     )
+
+
+def finished(root, t, s):
+    import harness
+    runs = harness.records(harness.base(root), harness.project_id(root))
+    need(not any(r["task"] == t["relay"] and not r.get("outcome") for r in runs.values()),
+         "Reconcile all cost reservations before archive. If the worktree was deleted, use models finish --task")
+    need(all(not entry.get("operation_key") or entry.get("finished")
+             for entry in s.get("dispatches", {}).values()),
+         "Finish outstanding specialist costs before archive. If the worktree was deleted, use models finish --task")
+
+
+def _present(root, tree):
+    """Find the recorded checkout among this repository's worktrees that still exist."""
+    from lanes import git
+    for row in git(root, "worktree", "list", "--porcelain", "-z").split("\0"):
+        if row.startswith("worktree "):
+            path = Path(row[9:])
+            if path.is_dir() and checkout(path) == tree:
+                return path
+
+
+def abandoned(root, key):
+    """Load a task whose recorded worktree is gone, so that its last owner can settle it in another one."""
+    s = load(root, flow.identifier(key))
+    need(s["phase"] != "closed", "Task was archived")
+    need(not _present(root, s["tree"]), "The recorded worktree still exists. Continue there")
+    return s
 
 
 def authorize(root, t, a):
@@ -279,13 +308,10 @@ def authorize(root, t, a):
     if a.command != "orca" or a.action != "reconcile":
         settled(s)
     if a.command == "archive":
-        import harness
-        runs = harness.records(harness.base(root), harness.project_id(root))
-        need(not any(r["task"] == t["relay"] and not r.get("outcome") for r in runs.values()),
-             "Reconcile all cost reservations before archive")
-        need(all(not entry.get("operation_key") or entry.get("finished")
-                 for entry in s.get("dispatches", {}).values()),
-             "Finish outstanding specialist costs before archive")
+        finished(root, t, s)
+    if a.command == "resolve" and a.withdrawn_by:
+        # The assigned reviewer acts here, not the writer. flow.withdraw checks both names.
+        return
     if a.command == "review" or (a.command == "admit" and a.action == "review"):
         m = assigned(s, a.role)
         need(
@@ -320,6 +346,11 @@ def conflict(root, key):
 def guard(root, a):
     """Order of locks is always tree first, then task in the common directory."""
     special = a.command == "relay"
+    if getattr(a, "abandoned", None):
+        d, name = store(root, a.abandoned)
+        with file_lock(safe(d, name + ".lock")):
+            yield
+        return
     task = read(root, flow.TASK) if safe(root, flow.TASK).is_file() else {}
     ref = read(root, REF) if safe(root, REF).exists() else None
     shared = "relay" in task
@@ -581,6 +612,16 @@ def command(root, a):
         safe(root, REF).unlink(missing_ok=True)
         return dict(detached=key)
     need(s["phase"] != "closed", "Task was archived")
+    if action == "close":
+        owner(s, a)
+        need(a.revision == s["revision"], "Journal changed. Check relay show")
+        place = _present(root, s["tree"])
+        need(not place, "The recorded worktree still exists. Archive the task there")
+        finished(root, t, s)
+        s["phase"] = "closed"
+        write(root, s, "close", reason)
+        return dict(closed=key, revision=s["revision"], unresolved=sorted(
+            k for k, v in b["issues"].items() if v["status"] == "open"))
     if action == "take":
         need(
             s["phase"] == "offered" and a.revision == s["revision"] and s["tree"] != tree,

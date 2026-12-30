@@ -5,6 +5,7 @@ import json
 import os
 import re
 import stat
+import sys
 import tempfile
 import unicodedata
 from contextlib import contextmanager
@@ -175,6 +176,11 @@ def _peer(folder, common):
         return False
 
 
+def portable(name):
+    """Mac apps can store one accented letter as two characters where Git records one. Both open the same file."""
+    return unicodedata.normalize("NFC", name) if sys.platform == "darwin" else name
+
+
 def _key(name):
     return unicodedata.normalize("NFC", name.casefold())
 
@@ -183,7 +189,8 @@ def _listing(base, admin, *args):
     from lanes import git
     # Pin both directories, disregard personal excludes and keep NUL-delimited paths.
     rows = git(base, "--git-dir=" + str(admin), "--work-tree=" + str(base),
-               "-c", "core.excludesFile=" + os.devnull, "-c", "core.precomposeUnicode=false",
+               "-c", "core.excludesFile=" + os.devnull,
+               "-c", "core.precomposeUnicode=" + ("true" if sys.platform == "darwin" else "false"),
                "ls-files", "-z", *args, raw=True)
     return (item.decode("utf8").rstrip("/") for item in rows.split(b"\0") if item)
 
@@ -202,7 +209,7 @@ def inventory(root, content=True, *, include_ignored=False, stats=None, exclusio
         # Tagged rows distinguish indexed paths from ignored, untracked paths in one read.
         for row in _listing(base, admin, "-t", "--cached", "--others", "--ignored",
                             "--exclude-standard", "--directory", "--exclude=/.loom/local"):
-            name = row[2:]
+            name = portable(row[2:])
             if row.startswith("? "):
                 if not include_ignored:
                     ignored.add(name)
@@ -227,7 +234,7 @@ def inventory(root, content=True, *, include_ignored=False, stats=None, exclusio
     def walk(folder, generated=False):
         nonlocal omitted
         for p in sorted(folder.iterdir()):
-            name = p.relative_to(root).as_posix()
+            name = portable(p.relative_to(root).as_posix())
             s = p.lstat()
             lower = name.casefold()
             if p.name.lower() == ".git" or lower == ".loom/local":
@@ -290,7 +297,8 @@ def project_names(entries):
 def view(names):
     d = discover(names)
     return dict(
-        version=VERSION, engine=engine(), discovery=d, paths=digest(sorted(names)), count=len(names)
+        version=VERSION, engine=engine(), discovery=d, count=len(names),
+        paths=digest(sorted(unicodedata.normalize("NFC", n) for n in names)),
     )
 
 
@@ -300,9 +308,26 @@ def binding(root):
     return override if f.exists() and f.read_bytes().strip() else "AGENTS.md"
 
 
+def _spelling(location):
+    """Use the stored name of a folder on macOS, where another case or accent form opens the same one."""
+    if sys.platform != "darwin":
+        return location
+    import fcntl
+    try:
+        handle = os.open(location, os.O_RDONLY)
+        try:
+            stored = fcntl.fcntl(handle, getattr(fcntl, "F_GETPATH", 50), bytes(1024)).partition(b"\0")[0]
+        finally:
+            os.close(handle)
+        stored = Path(os.fsdecode(stored))
+        return stored if _key(str(stored)) == _key(str(location)) else location
+    except (OSError, ValueError):
+        return location
+
+
 def checkout(root):
     """A copy, including a copied receipt cache, must qualify independently."""
-    location = root.resolve(strict=True)
+    location = _spelling(root.resolve(strict=True))
     st = location.stat()
     return digest([os.path.normcase(str(location)), st.st_dev, st.st_ino])
 
@@ -445,11 +470,34 @@ def plan(root, requested=None, *, snapshot=None, report_omitted=False):
     return result, cfg
 
 
+def _drift(root, lock, expected):
+    """Explain a stale lock. It stores a digest of the paths, so new names come from Git."""
+    if any(lock.get(k) != expected[k] for k in ("version", "engine")):
+        return "Tool drift. The installed Loomix differs from .loom/lock.json. Inspect upgrade"
+    names = []
+    if (root / ".git").exists():
+        from lanes import git
+        try:
+            rows = git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", raw=True)
+            rows = [(row[:2], row[3:].decode("utf8")) for row in rows.split(b"\0") if row[3:9] != b".loom/"]
+            new = [name for mark, name in rows if mark in (b"??", b"A ", b"AM")]
+            gone = [name for mark, name in rows if mark in (b" D", b"D ")]
+            # Committed changes are not listed here. Name files only if they explain the difference.
+            if len(new) - len(gone) == expected["count"] - (lock.get("count") or 0):
+                names = new + gone
+        except ValueError:
+            pass
+    detail = ": " + ", ".join(names[:3]) + (" and more" if len(names) > 3 else "") if names else ""
+    return "Inventory drift, %s files recorded and %s found%s. Inspect adapt" % (
+        lock.get("count"), expected["count"], detail)
+
+
 def _plan(root, requested, files, cfg, *, current=None, exclusions=()):
     """One in-memory view. Do not retain inputs between commands."""
     lock = read(root, LOCK)
     expected = current if current is not None else view(project_names(files))
-    need(lock == expected, "Inventory or tool drift. Inspect adapt or upgrade")
+    if lock != expected:
+        raise ValueError(_drift(root, lock, expected))
     need(
         has_notice(safe(root, binding(root)).read_bytes()),
         "Restore project binding",

@@ -632,10 +632,15 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
             self.git("commit", "-qm", "Mode change")
         self.assertEqual(self.cli("lite", code=1)["tier"], "full")
         self.git("reset", "-q", "--hard", self.base)
+        # A merge that combines two different sides has no single checked history.
+        main = self.git("rev-parse", "--abbrev-ref", "HEAD")
         self.git("checkout", "-qb", "topic")
-        self.git("commit", "--allow-empty", "-qm", "Empty")
-        self.git("checkout", "-q", "-")
-        self.git("merge", "--no-ff", "-qm", "Merge", "topic")
+        self.ui.write_bytes(b"topic")
+        self.git("commit", "-qam", "Topic")
+        self.git("checkout", "-q", main)
+        next(self.root.rglob("*.strings")).write_bytes(b'"label"="main";')
+        self.git("commit", "-qam", "Main")
+        self.git("merge", "-q", "--no-ff", "-m", "Merge", "topic")
         self.assertEqual(self.cli("lite", code=1)["tier"], "full")
 
     def test_repeated_commits_preserve_the_same_checked_input(self):

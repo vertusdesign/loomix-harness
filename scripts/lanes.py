@@ -1,6 +1,7 @@
 """Cooperative integration queue. Standalone so native runners can use the same protocol."""
 
 from contextlib import contextmanager
+import errno
 from hashlib import sha256
 import json
 import os
@@ -73,7 +74,9 @@ def lock(folder, key, wait=5):
         plain(folder, True)
         plain(path)
         stream = path.open("a+b")
-    except PermissionError:
+    except OSError as exc:
+        if not isinstance(exc, PermissionError) and exc.errno != errno.EROFS:
+            raise
         raise Denied("Cannot write to " + folder.name + ". Allow this folder in the agent sandbox. "
                      "See references/resources.md") from None
     start = time.monotonic()
