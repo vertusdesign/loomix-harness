@@ -9,6 +9,7 @@ from contextlib import nullcontext
 from pathlib import Path
 
 import flow
+from lanes import finder
 import workspace as ws
 from workspace import need, safe
 
@@ -342,9 +343,9 @@ def _inspect(path, group):
     def walk(folder):
         for item in folder.iterdir():
             name = item.relative_to(path).as_posix()
-            if name == STAMP:
+            if name == STAMP or finder(item):
                 continue
-            need(name in FILES or name in FOLDERS, error)
+            need(name in FILES or name in FOLDERS, error + ". Unknown file: " + ascii(name)[1:-1])
             item = safe(path, name)
             if name in FOLDERS:
                 need(item.is_dir(), error)

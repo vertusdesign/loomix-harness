@@ -14,7 +14,10 @@ from workspace import (
     CACHE,
     LOCK,
     VERSION,
+    Busy,
+    Named,
     Stated,
+    compatible,
     config,
     init,
     inventory,
@@ -25,6 +28,7 @@ from workspace import (
     read,
     replace,
     save,
+    told,
     view,
 )
 
@@ -108,7 +112,7 @@ def report(root, a):
         )
         data["evidence"] = evidence(root, p, cfg, "verify")
     except (ValueError, KeyError, IndexError, TypeError, OSError, AttributeError) as exc:
-        data["audit"]["reason"] = str(exc) if type(exc) is ValueError else "Check files and schema"
+        data["audit"]["reason"] = str(exc) if told(exc) else "Check files and schema"
     save(root, CACHE + "report.json", data)
     replace(root, CACHE + "report.html", render(data).encode())
     return {"status": data["evidence"]["status"], "report": CACHE + "report.html"}
@@ -121,7 +125,8 @@ def sync(root, command, apply, github=None, branch=None):
     backup = CACHE + "previous.json"
     if command == "rollback":
         after = read(root, backup)
-        need(after["paths"] == now["paths"], "Restore original source paths first")
+        same = dict(now, version=after["version"], engine=after["engine"])
+        need(after["paths"] == now["paths"] or compatible(after, same), "Restore original source paths first")
     else:
         after = now
     diff = dict(command=command, previous=before, proposed=after, changed=before != after)
@@ -132,7 +137,9 @@ def sync(root, command, apply, github=None, branch=None):
     if apply and before != after:
         if command != "adapt":
             import flow
-            need(not flow.active(root), "Finish the active task before changing engines")
+            # A local task repeats its facts and reviews with the new version. Other sessions must close a shared one.
+            need(not flow.active(root) or "relay" not in read(root, flow.TASK),
+                 "Close the shared task with relay close before changing engines")
         if command == "adapt":
             need(
                 before["version"] == now["version"] and before["engine"] == now["engine"],
@@ -217,7 +224,8 @@ def execute(a):
             version=VERSION,
             host=sys.platform,
             python=sys.version.split()[0],
-            found={t: bool(shutil.which(t)) for t in tools},
+            # Many systems install only the name python3.
+            found={t: bool(shutil.which(t) or (t == "python" and shutil.which("python3"))) for t in tools},
             missing=p["missing"],
         )
     if cmd == "audit":
@@ -250,7 +258,11 @@ def execute(a):
 
 class Parser(argparse.ArgumentParser):
     def error(self, message):
-        if any(arg in LOCAL for arg in sys.argv[1:]):
+        late = [arg.partition("=")[0] for arg in message.partition(":")[2].split()]
+        late = [arg for arg in ("--root", "--session") if arg in late]
+        if message.startswith("unrecognized arguments") and late:
+            message = "Put " + " and ".join(late) + " before the command"
+        elif any(arg in LOCAL for arg in sys.argv[1:]):
             message = "Check local command arguments with --help."
         super().error(message)
 
@@ -301,6 +313,9 @@ def _parser(selected):
             c.add_argument("--mode", choices=flow.MODES, default="FULL")
             for flag in ("recipient", "design", "two-pass"):
                 c.add_argument("--" + flag, action="store_true")
+        if cmd == "w1":
+            c.add_argument("--base", metavar="BRANCH",
+                           help="Merged branch, for example main. Its files outside the packages become the new baseline")
         if cmd in ("pause", "resume", "archive", "raise-issue", "resolve"):
             c.add_argument("--reason", required=True)
         if cmd == "archive":
@@ -363,6 +378,47 @@ def concise(result):
     return result
 
 
+def reads(a):
+    """Questions that change no task, evidence or assignment, so a long check need not block them."""
+    return (a.command in ("status", "timings")
+            or (a.command, getattr(a, "action", None)) in (("admit", "status"), ("relay", "show")))
+
+
+def locked(root, a):
+    """Run one command while no other command changes this project or its shared task."""
+    import relay
+    from contextlib import nullcontext
+    with lease(root):
+        shared_plan = a.command == "relay" and a.action == "open"
+        if a.command == "w1":
+            import flow
+            shared_plan = "relay" in read(root, flow.TASK)
+        if shared_plan:
+            from coordination import planning_guard
+            coordination_guard = planning_guard(root)
+        else:
+            coordination_guard = nullcontext()
+        with coordination_guard, relay.guard(root, a):
+            result = execute(a)
+            if a.command in ("start", "e1", "i1", "w1", "pause", "resume", "raise-issue",
+                             "resolve", "qualify", "review", "seal", "verify", "archive"):
+                from performance import observe
+
+                observe(root, a.command, a, result)
+    return result
+
+
+def watch(root, a):
+    """Answer from the files as they are now. Every record is replaced in one step, so none is half written."""
+    import relay
+    try:
+        with relay.guard(root, a, watch=True):
+            result = execute(a)
+    except (ValueError, OSError, KeyError, TypeError, AttributeError):
+        raise Busy("Project busy. Retry after the active check") from None
+    return dict(result, busy=True, **({"next": "wait for the running command"} if "next" in result else {}))
+
+
 def main():
     a = _parser(_selection(sys.argv[1:])).parse_args()
     try:
@@ -383,28 +439,13 @@ def main():
         ):
             result = execute(a)
         else:
-            import relay
-
             resolved = a.root.resolve(strict=True)
-            from contextlib import nullcontext
-            with lease(resolved):
-                shared_plan = a.command == "relay" and a.action == "open"
-                if a.command == "w1":
-                    import flow
-                    from workspace import read
-                    shared_plan = "relay" in read(resolved, flow.TASK)
-                if shared_plan:
-                    from coordination import planning_guard
-                    coordination_guard = planning_guard(resolved)
-                else:
-                    coordination_guard = nullcontext()
-                with coordination_guard, relay.guard(resolved, a):
-                    result = execute(a)
-                    if a.command in ("start", "e1", "i1", "w1", "pause", "resume", "raise-issue",
-                                     "resolve", "qualify", "review", "seal", "verify", "archive"):
-                        from performance import observe
-
-                        observe(resolved, a.command, a, result)
+            try:
+                result = locked(resolved, a)
+            except Busy:
+                if not reads(a):
+                    raise
+                result = watch(resolved, a)
         if (a.command in ("plan", "status") or
                 (a.command == "route" and getattr(a, "with_plan", False)) or
                 (a.command == "route" and set(getattr(a, "intent", ())) &
@@ -444,11 +485,11 @@ def main():
     ) as err:
         import lanes
         import worker
-        known = type(err) is ValueError or isinstance(err, (worker.Pending, lanes.Denied, Stated))
+        known = told(err) or isinstance(err, (worker.Pending, lanes.Denied))
         text = str(err) if known else "Check root, files, schema and evidence"
-        if a.command in LOCAL and a.command != "system" and not isinstance(err, Stated):
+        if a.command in LOCAL and a.command != "system" and not isinstance(err, (Stated, Named)):
             text = "Check local files, format, size and required parameters."
-        if a.command == "route":
+        if a.command == "route" and not isinstance(err, (Busy, Named)):
             text = (
                 "Stop. Check the root, binding via plan, version and active task. "
                 "For shared sessions check relay show and status --brief."

@@ -4,6 +4,7 @@ import os
 from fnmatch import fnmatch
 from pathlib import Path
 import re
+import secrets
 import stat
 import sys
 
@@ -14,6 +15,7 @@ DEFAULTS = ("SDKROOT DEVELOPER_DIR TOOLCHAINS MACOSX_DEPLOYMENT_TARGET IPHONEOS_
             "JAVA_HOME JDK_HOME GRADLE_USER_HOME VIRTUAL_ENV PYTHONHOME PYTHONPATH NODE_PATH "
             "WindowsSdkDir WindowsSDKVersion VCToolsInstallDir TARGET PLATFORM_NAME ARCHS "
             "LANG LC_ALL LC_CTYPE TZ").split()
+RECORD = ws.CACHE + "inputs.json"
 PRIVATE = re.compile("SECRET|TOKEN|PASS|CREDENTIAL|COOKIE|AUTH|BEARER|PRIVATE|KEY|PROXY|DSN|URL", re.I)
 ERROR = "Check project check_inputs names, non-secret variables, tool names and relative input paths"
 
@@ -135,7 +137,7 @@ def launcher(root, value):
     return str(path)
 
 
-def measure(root, cfg, checks=None, *, local=False):
+def measure(root, cfg, checks=None, *, local=False, parts=None):
     """One transient snapshot. Never memoize inputs between planning and execution."""
     adapters = commands(cfg)
     selected = sorted(adapters if checks is None else checks)
@@ -157,6 +159,9 @@ def measure(root, cfg, checks=None, *, local=False):
             [os.uname().release, os.uname().machine] if hasattr(os, "uname") else None)
     common = ws.digest([sys.platform, sys.version, os.name, host, identity(Path(sys.executable)),
                         [os.environ.get(k) for k in DEFAULTS]])
+    if parts is not None:
+        parts.update({"Python": [sys.version, identity(Path(sys.executable))], "operating system": host})
+        parts.update({k: os.environ.get(k) for k in DEFAULTS})
     result = {}
     for name in selected:
         group = cfg.get("check_inputs", {}).get(name, {})
@@ -166,8 +171,41 @@ def measure(root, cfg, checks=None, *, local=False):
         ws.need(None not in env.values() and None not in tools.values(),
                 "Missing declared variable or tool for " + name)
         value = extra[name][0] if local and name in extra else adapters[name]
-        result[name] = ws.digest([common, identity(_program(root, value)), env, tools, files])
+        runner = identity(_program(root, value))
+        if parts is not None:
+            parts.update({**env, **tools, **files, "the program of " + name: runner})
+        result[name] = ws.digest([common, runner, env, tools, files])
     return result
+
+
+def remember(root, cfg, checks=None, *, local=False):
+    """Keep salted digests of the inputs, only to name what differs later. No gate reads them."""
+    parts, salt = {}, secrets.token_hex(16)
+    try:
+        measure(root, cfg, checks, local=local, parts=parts)
+        ws.save(root, RECORD, dict(salt=salt, parts={k: ws.digest([salt, k, v]) for k, v in parts.items()}))
+    except (ValueError, OSError):
+        ws.safe(root, RECORD).unlink(missing_ok=True)
+
+
+def drift(root, cfg, checks=None, *, local=False):
+    """Names of the variables, tools and files that differ from the last recorded check."""
+    parts = {}
+    try:
+        if not ws.safe(root, RECORD).is_file():
+            return []
+        old = ws.read(root, RECORD)
+        measure(root, cfg, checks, local=local, parts=parts)
+        return sorted(k for k in parts.keys() & old["parts"].keys()
+                      if ws.digest([old["salt"], k, parts[k]]) != old["parts"][k])
+    except (ValueError, OSError, KeyError, TypeError, AttributeError):
+        return []
+
+
+def explain(names):
+    """Tests can depend on the environment, so another terminal needs its own check."""
+    return ("This terminal differs from the one of the last check: " + ", ".join(names[:5])
+            + ". Continue in the original terminal or repeat the check here") if names else ""
 
 
 def fingerprint(root, cfg, checks):

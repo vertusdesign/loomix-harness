@@ -95,7 +95,7 @@ loomix models report
 loomix --session OWNER models finish --operation KEY --actual-cents 0 --outcome accepted --confirmed
 ~~~
 
-Replace zero with the verified charge. Use `reworked`, `rejected` or `stopped` as applicable, and record defects and retries. A lost reply keeps the reservation. Inspect the real host and [reconcile](orca.md) before closing an uncertain launch. If a crash preceded the relay entry, confirm no launch before recording a stopped zero-cost operation. Resolve all costs before archive.
+Replace zero with the verified charge. Use `reworked`, `rejected` or `stopped` as applicable, and record defects and retries. A lost reply keeps the reservation. Inspect the real host and [reconcile](orca.md) before closing an uncertain launch. If a crash preceded the relay entry, confirm no launch before recording a stopped zero-cost operation. A part that never ran can start again under the same ID, up to five times. It counts as such only when it is recorded as stopped at zero cost in both places. Resolve all costs before archive.
 
 ## Measure the benefit
 

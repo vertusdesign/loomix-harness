@@ -691,6 +691,29 @@ class RoutingCLI(unittest.TestCase):
         self.cli("review", "--role", "technical", "--candidate", key, "--reviewer", session,
                  "--finding", "Independent full counterexample", session=session, fail=True)
 
+    def test_a_specialist_who_never_started_can_be_launched_again(self):
+        self.install()
+        with patch.object(escort, "dispatch", side_effect=ValueError("closed host")):
+            self.do(*self.args, fail=True)
+        item = self.cli("models", "report")["recent"][0]
+        op = self.cli("models", "report")["unresolved"][0]
+        self.do(*self.args, fail=True)  # Unknown.
+        self.do("orca", "reconcile", "--target", item["session"], "--outcome", "stopped", "--reason", "Host was closed")
+        self.assertNotEqual(self.do(*self.args)["status"], "launched")  # Stopped, but its cost is still open.
+        self.do("models", "finish", "--operation", op, "--actual-cents", "0", "--confirmed", "--outcome", "stopped")
+        work = self.do(*self.args)
+        self.assertNotEqual(work["operation"], op)
+        self.assertNotEqual(work["session"], item["session"])
+        self.finish(work["operation"])
+        self.do(*self.args, fail=True)  # This one ran, so its result stands.
+
+    def test_a_launched_specialist_is_not_repeated_after_a_stop(self):
+        self.install()
+        work = self.do(*self.args)
+        self.do("models", "finish", "--operation", work["operation"], "--actual-cents", "0", "--confirmed",
+                "--outcome", "stopped")
+        self.do(*self.args, fail=True)
+
     def test_confirmation_of_stopped_worker_retires_assignment(self):
         self.install()
         with patch.object(escort, "dispatch", side_effect=ValueError("timeout")):

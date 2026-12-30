@@ -317,3 +317,21 @@ class Example(unittest.IsolatedAsyncioTestCase):
         self.xml(GOOD, code=1)
         self.invoke("junit", "--", *PYTHON, "-c", "print('private')", "{xml}")
         self.invoke("junit", "--", *PYTHON, "-c", "print('private')")
+
+    def test_the_exit_code_names_the_kind_of_problem(self):
+        def code(*args):
+            run = subprocess.run([*PYTHON, str(ADAPTER), *args], cwd=self.root, capture_output=True, timeout=15)
+            self.assertEqual((run.stdout, run.stderr), (b"", b""))
+            return run.returncode
+        unit = ("unittest", "--start", "tests")
+        self.assertEqual(code(*unit), 22)
+        for text, expected in (("    def test_x(self): self.fail()", 1),
+                               ("    @unittest.skip('later')\n    def test_x(self): pass", 20),
+                               ("    def test_x(self): sys.exit(21)", 1)):
+            with self.subTest(text=text):
+                self.write(text)
+                self.assertEqual(code(*unit), expected)
+        self.assertEqual(code("junit", "--", "no-such-program-here", "{xml}"), 23)
+        self.assertEqual(code("junit", "--", *PYTHON, "-c", "pass", "{xml}"), 24)
+        self.assertEqual(code("junit", "--", *PYTHON, "-c", "raise SystemExit(24)", "{xml}"), 1)
+        self.assertEqual(code("unknown"), 25)

@@ -406,6 +406,21 @@ class Agents(unittest.TestCase):
             self.run_agents(*options, "--rollback")
         self.assertEqual((self.shared / "SKILL.md").read_bytes(), b"new")
 
+    def test_a_folder_opened_in_finder_can_still_be_updated(self):
+        source = self.bundle()
+        options = ("--agent", "codex", "--apply")
+        self.run_agents(*options)
+        view = self.shared / "scripts/.DS_Store"
+        view.write_bytes(b"own file")
+        source.write_bytes(b"new")
+        with self.assertRaisesRegex(ValueError, "scripts/.DS_Store"):
+            self.run_agents(*options)
+        view.write_bytes(b"\0\0\0\1Bud1" + bytes(8))
+        self.run_agents(*options)
+        self.assertEqual((self.shared / "SKILL.md").read_bytes(), b"new")
+        self.run_agents(*options, "--rollback")
+        self.assertEqual((self.shared / "SKILL.md").read_bytes(), b"one")
+
     def test_links_and_unknown_package_files(self):
         source = self.bundle()
         other = source.parent / "scripts/private.py"

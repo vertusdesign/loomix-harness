@@ -444,8 +444,9 @@ class Exits(test_flow.Work):
         self.cli("archive", "--task", "D1", "--reason", "Done")
         for name in ("a.txt", "b.txt"):
             (self.root / name).write_bytes(b"x")
-        message = self.cli("plan", fail=True)
-        self.assertIn("a.txt, b.txt", message)
+        self.cli("plan")  # Ordinary files need no adapt. A file that brings a rule or technology does.
+        (self.root / "package.json").write_bytes(b"{}")
+        self.assertIn("a.txt, b.txt, package.json", self.cli("plan", fail=True))
         with patch.object(ws, "engine", return_value="0" * 64):
             self.assertIn("Tool drift", self.cli("plan", fail=True))
 

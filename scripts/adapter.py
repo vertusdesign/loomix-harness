@@ -21,6 +21,55 @@ import warnings
 import xml.etree.ElementTree as ET
 
 
+# The adapter stays silent on purpose. Its exit code names only a fixed category, never a test or its output.
+REASONS = {
+    1: "Some tests failed or the test program stopped",
+    20: "Every test must pass. Some were skipped, expected to fail or did not finish",
+    21: "This adapter runs methods of unittest classes, without replaced or shadowed tests. For pytest use the junit form",
+    22: "No tests were found",
+    23: "The test program was not found or could not start",
+    24: "The test report is missing, incomplete or lists skipped tests",
+    25: "The adapter arguments are wrong",
+}
+
+
+class _Refused(ValueError):
+    """Carries one of the fixed codes above to the end of this process."""
+
+    def __init__(self, code):
+        super().__init__(REASONS[code])
+        self.code = code
+
+
+def _start(command, **streams):
+    """Codes 20 to 25 of another program have their own meaning, so report only that it failed."""
+    try:
+        subprocess.run(command, check=True, stdin=subprocess.DEVNULL, shell=False, **streams)
+    except subprocess.CalledProcessError as error:
+        raise _Refused(1) from error
+    except OSError as error:
+        raise _Refused(23) from error
+
+
+def direct(argv):
+    """The command a person runs to see the output that this adapter hides."""
+    index = next((i for i, a in enumerate(argv) if a.replace("\\", "/").endswith("scripts/adapter.py")), None)
+    if index is None:
+        return None
+    args = argv[index + 1:]
+    python = "python" if os.name == "nt" else "python3"
+    if args[:1] == ["unittest"]:
+        flags = {"--start": "-s", "--pattern": "-p"}
+        return [python, "-m", "unittest", "discover", *(flags.get(a, a) for a in args[1:])]
+    if args[:1] == ["cases"]:
+        return [python, "-m", "unittest", "discover", "-s", "tests"]
+    if args[:1] == ["swift"]:
+        return ["swift", "test"]
+    if "--" in args:
+        return [a.replace("{xml}", "report.xml") for a in args[args.index("--") + 1:]]
+    return None
+
+
 class _Result(unittest.TestResult):
     def __init__(self):
         super().__init__()
@@ -221,7 +270,7 @@ def _required(start, pattern):
                 raise ValueError("Matching file has no supported test definitions")
             required.update(declarations.methods)
     if not required:
-        raise ValueError("No matching tests")
+        raise _Refused(22)
     return required
 
 
@@ -337,15 +386,22 @@ def selected_tests(packet):
 def _discover(start, pattern, destination):
     # This process has no console and cannot accidentally print the protocol.
     sys.path.insert(0, str(Path.cwd()))
-    required = _required(start, pattern)
-    result = _Result()
-    suite = _load(start, pattern, result)
+    try:
+        required = _required(start, pattern)
+        result = _Result()
+        suite = _load(start, pattern, result)
+    except _Refused as error:
+        return error.code
+    except FileNotFoundError:
+        return 22
+    except (ValueError, SyntaxError):
+        return 21
     planned = suite.countTestCases()
     suite.run(result)
     if (not result.wasSuccessful() or result.skipped or result.expectedFailures
             or result.shouldStop or not result.passed or result.passed != planned
             or result.passed != result.testsRun or not required <= result.covered):
-        return 1
+        return 1 if result.errors or result.failures else 20 if result.skipped or result.expectedFailures else 21
     with open(destination, "x", encoding="ascii") as stream:
         stream.write(str(result.passed))
     return 0
@@ -536,8 +592,7 @@ def _swift(report, ceiling=1):
                "--parallel", "--num-workers", "1", "--jobs", str(_build_jobs(ceiling)), "--verbose",
                "--xunit-output", str(report)]
     with tempfile.TemporaryFile() as stream:
-        subprocess.run(command, check=True, stdin=subprocess.DEVNULL,
-                       stdout=stream, stderr=subprocess.STDOUT, shell=False)
+        _start(command, stdout=stream, stderr=subprocess.STDOUT)
         stream.seek(0)
         limit = 16 * 1024 * 1024
         log = stream.read(limit + 1)
@@ -576,14 +631,20 @@ def _run(argv):
                 expected = _expected_cases(args[1])
                 args = args[2:]
             if args[:1] != ["--"] or not any("{xml}" in a for a in args[2:]):
-                raise ValueError("Expected junit [--expected-cases FILE] -- command with {xml}")
+                raise _Refused(25)
             report = Path(temp) / "report.xml"
             command = [a.replace("{xml}", str(report)) for a in args[1:]]
         else:
-            raise ValueError("Expected unittest, swift or junit -- command with {xml}")
-        subprocess.run(command, check=True, stdin=subprocess.DEVNULL,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, shell=False)
+            raise _Refused(25)
+        try:
+            _start(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except _Refused as error:
+            code = getattr(error.__cause__, "returncode", 1)
+            # This adapter's own runner is the exception. It ends with one of the fixed codes.
+            raise _Refused(code if argv[0] == "unittest" and code in REASONS else error.code) from None
         if argv[0] == "unittest":
+            if not report.is_file():
+                raise _Refused(21)
             return _number(report.read_text(encoding="ascii"))
         return _junit(report, expected=expected)
 
@@ -605,9 +666,13 @@ def main(argv):
         if passed > 0:
             print(json.dumps({"passed": passed, "failed": 0, "skipped": 0}))
             return 0
+        return 22
+    except _Refused as error:
+        return error.code
+    except (ValueError, OSError, ET.ParseError):
+        return 21 if argv == ["cases"] else 24
     except Exception:
-        pass
-    return 1
+        return 1
 
 
 if __name__ == "__main__":

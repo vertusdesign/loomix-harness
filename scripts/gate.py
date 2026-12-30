@@ -16,6 +16,23 @@ from workspace import CACHE, HOME, digest, need, parse, plan, read, safe, save
 LIMIT = worker.PIPE_LIMIT
 
 
+class Failed(ValueError):
+    """The check ran and refused."""
+
+
+def failure(argv, code, packet=None):
+    """Say what kind of failure this is. Output can be private, so name the command that shows it."""
+    import adapter
+    import shlex
+    human = adapter.direct(argv)
+    reason = adapter.REASONS.get(code) if human else None
+    show = human or [("python" if os.name == "nt" else "python3") if a == "{python}" else a.replace("{loom}", str(HOME))
+                     for a in argv]
+    needs = "" if human or not packet else " with %s on standard input" % (
+        json.dumps(packet) if set(packet) == {"id"} else "the packet from references/test-adapters.md")
+    return "%s. To see the output run `%s`%s" % (reason or "It ended with exit code %d" % code, shlex.join(show), needs)
+
+
 def invoke(c, root, packet, *, isolated=False, owner=None):
     argv = [a.replace("{loom}", str(HOME)) for a in c["argv"]]
     argv[0] = check_inputs.launcher(root, argv[0])
@@ -39,14 +56,19 @@ def invoke(c, root, packet, *, isolated=False, owner=None):
                 timeout=c.get("timeout_seconds", 300),
                 env=env,
             )
-        need(result.returncode == 0 and len(result.stdout) <= LIMIT, "Process failed")
+        if result.returncode:
+            raise Failed("Check failed: %s. %s" % (c["id"], failure(c["argv"], result.returncode, packet)))
+        need(len(result.stdout) <= LIMIT, "Too much output")
         return parse(result.stdout.decode("utf8"))
     except worker.Pending:
         raise
+    except Failed as error:
+        raise ValueError(str(error)) from None
     except subprocess.TimeoutExpired:
         raise ValueError("Adapter timed out: " + c["id"] + ". Review timeout_seconds in .loom/project.json") from None
     except (OSError, subprocess.SubprocessError, ValueError):
-        raise ValueError("Check failed or returned invalid JSON: " + c["id"]) from None
+        raise ValueError("Check did not start or returned invalid JSON: %s. Compare its output with references/test-adapters.md"
+                         % c["id"]) from None
 
 
 def counts(data, name):
@@ -264,6 +286,7 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket,
     status = "qualified" if qualify else "tested" if selected is None else "preflight-passed"
     attempt.finish(status)
     if selected is None:
+        check_inputs.remember(root, cfg)
         save(root, path, dict(status=status, record=record, proof=digest([status, record])))
     return dict(status=status, **record)
 
@@ -285,9 +308,12 @@ def evidence(root, p, cfg, command, candidate=None, reviewer=None, finding=None,
     worker.ensure_clear(root)
     key = p["candidate"]
     path = CACHE + key + ".json"
-    need(not p["missing"] and safe(root, path).is_file(), "No complete evidence. Run qualify")
+    if p["missing"] or not safe(root, path).is_file():
+        other = check_inputs.explain(check_inputs.drift(root, cfg))
+        raise ValueError("No complete evidence. " + (other or "Run qualify"))
     obj = read(root, path)
     if command == "review":
+        finding = " ".join(finding.split())
         precheck.verdict(decision, finding)
     need(obj["status"] != "rejected", "The final review requested changes. Use admit reopen with the cause and fix them")
     need(obj["status"] in ("qualified", "reviewing", "reviewed", "sealed"), "Rerun qualify")

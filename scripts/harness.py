@@ -251,7 +251,7 @@ def current_binding(root, level=None):
     config = ws.config(root)
     lock = ws.read(root, ws.LOCK)
     names = ws.project_names(ws.inventory(root, False))
-    need(lock == ws.view(names), "Review project or engine drift before delegation")
+    need(ws.compatible(lock, ws.view(names)), "Review project or engine drift before delegation")
     profiles, level, _ = ws.policy(lock["discovery"], config, level)
     return profiles, level, config.get("engineering", {})
 
@@ -382,6 +382,12 @@ def launch(root, home, project, task, state, a, policy, row, decision, previous,
         need(expected == state["book"]["E1"], "Recheck the current E1 first")
         revision = state["book"]["E1"]
     key = ws.digest([project, task["relay"], a.role, a.part, revision])
+    attempt = 1
+    while never_ran(previous.get(key), state):
+        # A confirmed launch failure cost nothing and reviewed nothing. Each new attempt has its own number.
+        attempt += 1
+        need(attempt <= 5, "Five launches of this subtask never started. Check the host first")
+        key = ws.digest([project, task["relay"], a.role, a.part, revision, attempt])
     need(key not in previous, "This subtask was already attempted. Inspect the previous outcome")
     session = "mx-" + key[:18]
     identity = relay.member(argparse.Namespace(actor=session, new_session=session, role=a.role,
@@ -428,6 +434,14 @@ def launch(root, home, project, task, state, a, policy, row, decision, previous,
     persist(home, project, previous)
     return dict(decision, status="launched", operation=key, session=session,
                 verification=result.get("model_receipt", "host-reported"), admission=False)
+
+
+def never_ran(row, state):
+    """Only a settled entry counts: stopped, free of charge, and closed in the shared journal too."""
+    if not row or row.get("state") != "finished" or row.get("outcome") != "stopped" or row.get("actual_cents") != 0:
+        return False
+    item = state.get("dispatches", {}).get(row["session"])
+    return item is None or bool(item.get("finished") and item.get("outcome") == "stopped" and not item.get("model_receipt"))
 
 
 def finish(home, project, state, a):
