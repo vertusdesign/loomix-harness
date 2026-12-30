@@ -77,8 +77,8 @@ def lock(folder, key, wait=5):
     except OSError as exc:
         if not isinstance(exc, PermissionError) and exc.errno != errno.EROFS:
             raise
-        raise Denied("Cannot write to " + folder.name + ". Allow this folder in the agent sandbox. "
-                     "See references/resources.md") from None
+        raise Denied("Cannot write a coordination lock. Check access to its shared directory. "
+                     "For runner locks see references/resources.md") from None
     start = time.monotonic()
     delay = 0.01
     with stream:
@@ -101,10 +101,83 @@ def lock(folder, key, wait=5):
         yield round(time.monotonic() - start, 3)
 
 
+RUNNER_ENV = "LOOMIX_RUNNER_STATE_DIR"
+RUNNER_DIR = ".loomix-runners-v1"
+RUNNER_HELP = ("Choose one writable private runner folder for all participants with "
+               "LOOMIX_RUNNER_STATE_DIR or resources.runner_state_dir. See references/resources.md")
+
+
+def _runner_dir(root, cfg):
+    mode = cfg.get("resources", {}).get("runner_state_dir")
+    if RUNNER_ENV in os.environ:
+        raw = os.environ[RUNNER_ENV]
+        path = Path(raw)
+        require(raw.isprintable() and raw == raw.strip() and path.is_absolute() and path.name
+                and ".." not in path.parts and not raw.replace("\\", "/").startswith("//")
+                and (os.name != "nt" or all(":" not in s and not s.endswith((" ", "."))
+                                            for s in path.parts[1:])),
+                "Use an absolute local directory for " + RUNNER_ENV)
+        require(path.parent.resolve(strict=True) == path.parent,
+                "Use an existing unlinked parent for " + RUNNER_ENV)
+        if root is not None:
+            checkout = Path(root).resolve(strict=True)
+            cache = checkout / ".loom/local"
+            require(not path.is_relative_to(checkout) or cache in path.parents,
+                    "Keep the runner folder outside project inputs. " + RUNNER_HELP)
+        return path
+    require(mode != "environment", "Missing " + RUNNER_ENV + ". " + RUNNER_HELP)
+    if mode == "project":
+        # Only the full kit needs project binding. Native standalone callers inherit RUNNER_ENV.
+        import relay
+        import workspace as ws
+        require(root is not None, "Supply the checkout root for the project runner pool")
+        common, _ = relay.git_dirs(Path(root).resolve(strict=True), observe=True)
+        primary = common.parent
+        require(ws.safe(primary, ws.CONFIG).is_file(),
+                "Use a bound primary Git checkout or set " + RUNNER_ENV)
+        local = ws.safe(primary, ".loom/local")
+        local.mkdir(mode=0o700, exist_ok=True)
+        return local / RUNNER_DIR
+    require(mode is None, "Invalid runner_state_dir")
+    return Path.home().resolve() / RUNNER_DIR
+
+
+def runner_state_dir(root=None, cfg=None):
+    """Prepare the shared pool for execution. Never redirect a failed selection."""
+    try:
+        folder = _runner_dir(root, cfg or {})
+        folder.mkdir(mode=0o700, exist_ok=True)
+        plain(folder, True)
+        if folder.name != RUNNER_DIR:
+            # A custom directory must be empty on first use. Concurrent initializers may race.
+            tag = folder / ".loomix-runner-pool-v1"
+            if not plain(tag):
+                require(not any(folder.iterdir()) or plain(tag),
+                        "Use a dedicated empty runner folder. " + RUNNER_HELP)
+                try:
+                    with tag.open("xb"):
+                        pass
+                except FileExistsError:
+                    require(plain(tag), "Check the runner folder marker")
+        probe = folder / (".probe-" + secrets.token_hex(16))
+        stream = probe.open("xb")
+        try:
+            with stream:
+                stream.write(b"1")
+        finally:
+            probe.unlink()
+        return folder
+    except (OSError, RuntimeError):
+        mode = (cfg or {}).get("resources", {}).get("runner_state_dir", "home")
+        source = RUNNER_ENV if RUNNER_ENV in os.environ else mode
+        raise Denied(f"Cannot prepare runner state ({source}). " + RUNNER_HELP) from None
+
+
 @contextmanager
-def heavy(wait=30):
-    # One heavy coordinator per user across repositories. Workers belong to its native pool.
-    folder = Path.home().resolve() / ".loomix-runners-v1"
+def heavy(wait=30, *, folder=None):
+    # One heavy coordinator per shared pool. Workers belong to its native pool.
+    if folder is None:
+        folder = runner_state_dir()
     with lock(folder, "heavy", wait) as elapsed:
         yield elapsed
 

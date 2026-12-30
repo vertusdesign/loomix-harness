@@ -293,7 +293,7 @@ class Diagnostics:
         from admission import slots
         import resources
         while jobs:
-            names = resources.order(self.config, [name for name, _ in jobs])
+            names = resources.order(self.config, [name for name, _ in jobs], self.root)
             jobs = [(name, {}) for name in names]
             with slots(self.root, self.plan, self.config, names, self.attempt, isolated=True) as grant:
                 self.execute(jobs[:grant["workers"]], early, checks)

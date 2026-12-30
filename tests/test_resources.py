@@ -71,7 +71,9 @@ class Pool(unittest.TestCase):
     def setUp(self):
         stack = ExitStack()
         self.addCleanup(stack.close)
-        self.base = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        self.base = Path(stack.enter_context(tempfile.TemporaryDirectory())).resolve()
+        stack.enter_context(patch.dict(os.environ))
+        os.environ.pop("LOOMIX_RUNNER_STATE_DIR", None)
         self.root, self.peer = self.base / "checkout", self.base / "linked"
         self.root.mkdir()
         self.peer.mkdir()
@@ -83,6 +85,138 @@ class Pool(unittest.TestCase):
     def lease(self, names=NAMES, **kwargs):
         policy = dict({"wait_seconds": 0}, **kwargs)
         return resources.slots(self.peer, dict(resources=policy), names)
+
+    def test_sandbox_override_is_shared_by_lanes_and_preserves_home(self):
+        import lanes
+        target = self.base / "sandbox pool"
+        with patch.dict(os.environ, LOOMIX_RUNNER_STATE_DIR=str(target)), \
+                patch.object(Path, "home", side_effect=AssertionError("home not available")), \
+                lanes.heavy(wait=0), self.lease(["a"], gui=["a"]):
+            self.assertTrue((target / "heavy.lock").is_file())
+            self.assertTrue((target / "worker-0.budget").is_file())
+            self.assertEqual(resources.order({"resources": {"gui": ["a"]}}, ["a", "b"]), ["b", "a"])
+            with self.assertRaisesRegex(ValueError, "busy"), lanes.heavy(wait=0):
+                self.fail()
+        self.assertFalse(self.pool.exists())
+
+    def test_invalid_or_missing_override_never_creates_a_second_pool(self):
+        cfg = {"resources": {"runner_state_dir": "environment"}}
+        resources.validate(cfg, set())
+        with self.assertRaisesRegex(ValueError, "LOOMIX_RUNNER_STATE_DIR"), \
+                resources.slots(self.root, cfg, ["a"]):
+            self.fail()
+        for bad in ("", "here", "..", str(self.base / ".." / "other"), self.base.anchor):
+            with patch.dict(os.environ, LOOMIX_RUNNER_STATE_DIR=bad), \
+                    self.assertRaisesRegex(ValueError, "LOOMIX_RUNNER_STATE_DIR"), self.lease():
+                self.fail()
+        for bad in (None, False, "checkout", [], str(self.base)):
+            with self.assertRaisesRegex(ValueError, "runner_state_dir"):
+                resources.validate({"resources": {"runner_state_dir": bad}}, set())
+        self.assertFalse(self.pool.exists())
+
+    def test_invalid_project_refuses_checkout_local_fallback(self):
+        with self.assertRaisesRegex(ValueError, "Git"), self.lease(runner_state_dir="project"):
+            self.fail()
+        self.assertFalse(self.pool.exists())
+        self.assertFalse(list(self.peer.iterdir()))
+
+    def test_existing_user_content_cannot_become_a_pool(self):
+        for folder in (self.peer, self.peer / "docs", self.base / "archive"):
+            folder.mkdir(exist_ok=True)
+            files = {"worker-0.budget": b"keep", ".worker-orchard.owner": b"keep"}
+            for name, payload in files.items():
+                (folder / name).write_bytes(payload)
+            with patch.dict(os.environ, LOOMIX_RUNNER_STATE_DIR=str(folder)), \
+                    self.assertRaisesRegex(ValueError, "runner folder"), self.lease():
+                self.fail()
+            self.assertEqual({p.name: p.read_bytes() for p in folder.iterdir() if p.is_file()}, files)
+        with patch.dict(os.environ, LOOMIX_RUNNER_STATE_DIR=str(self.peer / "new")), \
+                self.assertRaisesRegex(ValueError, "runner folder"), self.lease():
+            self.fail()
+        self.assertFalse((self.peer / "new").exists())
+
+    def test_late_memory_reading_cannot_grant_or_keep_a_lease(self):
+        for check in ("preflight", "lease"):
+            clock = Mock()
+            clock.monotonic.return_value = 0
+            policy = dict(wait_seconds=1, ram_mib_per_worker=1024)
+
+            def sample():
+                if clock.sleep.called:
+                    clock.monotonic.return_value = 1.03
+                    return 2048
+                return 500
+
+            with patch.object(resources, "time", clock), patch.object(resources, "_ram", sample), \
+                    self.assertRaisesRegex(ValueError, "ram_mib.*Wait limit 1s"):
+                if check == "preflight":
+                    resources.preflight(self.root, {"resources": policy})
+                else:
+                    with self.lease(["a"], gui=["a"], **policy):
+                        self.fail()
+            with self.lease(["a"], gui=["a"]):
+                pass
+
+    def test_busy_ledger_obeys_zero_wait(self):
+        import lanes
+        with lanes.lock(self.pool, "worker-ledger"), patch.object(lanes.time, "sleep", side_effect=AssertionError), \
+                self.assertRaisesRegex(ValueError, "busy"), self.lease():
+            self.fail()
+
+    def test_failed_write_probe_precedes_even_first_readiness_adapter(self):
+        import admission
+        import lanes
+        cfg = dict(checks=[], models=[], resources={}, preflight=dict(
+            always=["a"], adapters=[dict(id="a", argv=["{python}", "-V"])]))
+        target = self.base / "private"
+        real = Path.open
+
+        def refuse(path, *args, **kwargs):
+            if path.parent == target:
+                raise PermissionError("read only")
+            return real(path, *args, **kwargs)
+
+        with patch.dict(os.environ, LOOMIX_RUNNER_STATE_DIR=str(target)), \
+                patch.object(Path, "open", refuse), patch("gate.invoke") as run, \
+                patch.object(resources.time, "sleep", side_effect=AssertionError), \
+                self.assertRaisesRegex(lanes.Denied, "LOOMIX_RUNNER_STATE_DIR") as error:
+            admission.readiness(self.root, {"review": False}, cfg)
+        run.assert_not_called()
+        self.assertNotIn(str(self.base), str(error.exception))
+        self.assertFalse(self.pool.exists())
+
+    def test_transient_memory_releases_lanes_and_readiness_retries(self):
+        import admission
+        import lanes
+        clock = Mock()
+        clock.monotonic.return_value = 0
+        self._ram.side_effect = [100, 2048, 1023, 1024]
+        cfg = dict(checks=[], models=[], resources=dict(ram_mib_per_worker=1024, wait_seconds=1))
+
+        def check_sleep(delay):
+            with lanes.lock(self.pool, "allocator", 0), lanes.lock(self.pool, "gui", 0), \
+                    lanes.lock(self.pool, "waiting-0", 0), lanes.lock(self.pool, "worker-0", 0):
+                clock.monotonic.return_value += delay
+
+        clock.sleep.side_effect = check_sleep
+        with patch.object(resources, "time", clock):
+            result = admission.readiness(self.root, {"review": False}, cfg)
+            self.assertEqual(result["capacity"]["ram_mib"], 2048)
+            with self.lease(["a"], gui=["a"], wait_seconds=1, estimates={"a": {"ram_mib_per_worker": 1024}}):
+                pass
+        self.assertEqual(clock.sleep.call_count, 2)
+
+    def test_no_wait_for_unknown_measurements_disk_failure_or_zero_timeout(self):
+        self._ram.return_value = 12
+        with patch.object(resources.time, "sleep", side_effect=AssertionError):
+            with self.assertRaisesRegex(ValueError, "ram_mib"), self.lease(ram_mib_per_worker=1024):
+                self.fail()
+            with self.assertRaisesRegex(ValueError, "disk_mib"), \
+                    self.lease(ram_mib_per_worker=1024, disk_mib_per_worker=9000, wait_seconds=1):
+                self.fail()
+            self._ram.return_value = None
+            with self.assertRaisesRegex(ValueError, "ram_mib"), self.lease(ram_mib_per_worker=1024, wait_seconds=1):
+                self.fail()
 
     def test_preview_limits_and_explicit_minima(self):
         self.assertEqual(resources.ready(self.root, {})["available_workers"], 4)
@@ -119,7 +253,7 @@ class Pool(unittest.TestCase):
                   patch.object(resources.time, "sleep", side_effect=AssertionError("waited")),
                   self.assertRaises(lanes.Denied) as error, self.lease(["a"], wait_seconds=30)):
                 self.fail()
-            self.assertRegex(str(error.exception), r"^Cannot write to \.loomix-runners-v1\. Allow ")
+            self.assertRegex(str(error.exception), r"^Cannot (prepare runner state|write a coordination lock)")
             self.assertNotIn(str(self.base), str(error.exception))
 
     def test_first_gui_runs_alone_and_releases_after_failure(self):
@@ -178,13 +312,14 @@ class Pool(unittest.TestCase):
                 with patch.object(resources, "time", clock):
                     pending = self.lease(wait_seconds=1, ram_mib_per_worker=1024)
                     if free < 1024:
-                        with self.assertRaisesRegex(ValueError, "ram"), pending:
+                        with self.assertRaisesRegex(ValueError, "ram_mib.*Wait limit 1s"), pending:
                             self.fail()
+                        self.assertGreater(clock.sleep.call_count, 1)
+                        self.assertAlmostEqual(clock.monotonic.return_value, 1)
                     else:
                         with pending as result:
                             self.assertEqual(result, dict(workers=2, wait_seconds=0.015))
                             clock.sleep.assert_called_once_with(0.015)
-                    clock.sleep.assert_called_once()
 
     def test_timeout_cannot_start_a_late_job_or_keep_focus(self):
         with ExitStack() as first:

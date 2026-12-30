@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -30,6 +31,10 @@ class Work(unittest.TestCase):
         # Worker leases belong outside both the candidate and the operator's home.
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
+        env = patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("LOOMIX_RUNNER_STATE_DIR", None)
         private_home = patch.object(Path, "home", return_value=Path(home.name).resolve())
         private_home.start()
         self.addCleanup(private_home.stop)

@@ -99,6 +99,60 @@ class Integration(test_preflight.Fixture):
         from freeze_fixture import freeze
         freeze(self.cli, self.cli("plan"))
 
+    def test_project_pool_spans_worktrees_and_sanitized_children(self):
+        import gate
+        import resources
+        self.cfg["resources"] = {"runner_state_dir": "project", "gui": ["dep"], "wait_seconds": 0}
+        self.store()
+        target = self.root / ".loom/local/.loomix-runners-v1"
+        before = self.key()
+        self.assertFalse(target.exists())
+        child = """import json, os, sys, subprocess
+key = 'LOOMIX_RUNNER_STATE_DIR'
+assert 'UNRELATED_RUNNER_SECRET' not in os.environ
+assert os.environ['HOME'] != os.environ[key]
+code = 'import os; print(os.environ["LOOMIX_RUNNER_STATE_DIR"])'
+print(json.dumps(subprocess.check_output([sys.executable, '-I', '-X', 'utf8', '-c', code]).decode().strip()))
+"""
+        with patch.dict(os.environ, UNRELATED_RUNNER_SECRET="private"), \
+                patch.object(Path, "home", side_effect=AssertionError("home unavailable")), \
+                delivery.admission(self.other, self.cfg, False, testing=True), \
+                resources.slots(self.root, self.cfg, ["dep"]):
+            self.assertTrue((target / "heavy.lock").is_file())
+            self.assertTrue((target / "gui.lock").is_file())
+            with self.assertRaisesRegex(ValueError, "busy"), resources.slots(self.other, self.cfg, ["dep"]):
+                self.fail()
+            self.assertEqual(resources.order(self.cfg, ["dep", "peer"], self.other), ["peer", "dep"])
+            result = gate.invoke(dict(id="dep", argv=["{python}", "-I", "-B", "-c", child]),
+                                 self.other, {}, isolated=True, owner=self.root)
+            self.assertEqual(Path(result), target)
+            self.assertNotIn("LOOMIX_RUNNER_STATE_DIR", os.environ)
+        self.assertEqual(before, self.key())
+        self.assertFalse((self.other / ".loom/local/.loomix-runners-v1").exists())
+
+    def test_project_mode_qualifies_with_a_closed_home(self):
+        self.cfg["resources"] = {"runner_state_dir": "project"}
+        self.store()
+        self.git("commit", "-qam", "Use project pool")
+        self.freeze()
+        key = self.key()
+        with patch.object(Path, "home", side_effect=AssertionError("home unavailable")):
+            result = self.cli("admit", "ready", "--trust", key)
+            self.assertEqual(result["status"], "ready")
+            self.assertEqual(self.cli("qualify", "--trust", key)["candidate"], key)
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        self.assertEqual(key, self.key())
+
+    def test_denied_pool_cannot_reserve_integration(self):
+        folder = self.base / "unusable"
+        folder.write_bytes(b"keep")
+        with patch.dict(os.environ, LOOMIX_RUNNER_STATE_DIR=str(folder)), \
+                self.assertRaisesRegex(lanes.Denied, "LOOMIX_RUNNER_STATE_DIR"), \
+                delivery.admission(self.root, self.cfg, True):
+            self.fail()
+        self.assertEqual(folder.read_bytes(), b"keep")
+        self.assertEqual(self.a.update()["pending"], 0)
+
     def test_fifo_and_duplicate(self):
         self.freeze()
         one = self.cli("delivery", "reserve")

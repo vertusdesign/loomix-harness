@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import json
+import os
 import shutil
 import statistics
 import sys
@@ -22,6 +23,10 @@ class Example(test_preflight.Fixture):
         base = Path(tmp.name).resolve()
         home = base / "home"
         home.mkdir()
+        env = patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("LOOMIX_RUNNER_STATE_DIR", None)
         environment = patch.object(Path, "home", return_value=home)
         environment.start()
         self.addCleanup(environment.stop)

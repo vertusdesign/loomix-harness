@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Share runner locks across linked worktrees without requiring a writable home. Choose the primary project's private cache or one directory across projects. Check access before launch and retry temporary RAM shortages within the configured wait. See [runner settings](references/resources.md#choose-one-runner-folder).
 - Integrate [PR #4](https://github.com/vertusdesign/loomix-harness/pull/4). Local checks follow more multiline operations and distinguish mapped inputs from personal editor state. Workflow and export advice can accompany a mapped edit. A reopened requirement is visible in the loop report.
 - Keep reviews across an exact commit where policy permits. Reopen rejected candidates before trying again. Independent reviewers can withdraw mistaken findings. Use `archive --unresolved` to close a task with open findings without acceptance. Archived local baselines require unchanged measured inputs.
 - Improve worker shutdown, cost reconciliation after worktree removal and diagnostics for missing exports. Preserve outstanding reservations when the main repository folder moves.

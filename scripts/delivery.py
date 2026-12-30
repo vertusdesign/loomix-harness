@@ -68,16 +68,17 @@ def command(root, a):
 
 @contextmanager
 def admission(root, cfg, active, testing=False):
-    if testing and "delivery" in cfg:
-        with lanes.heavy():
-            yield None
-        return
-    if not active or "delivery" not in cfg:
+    if "delivery" not in cfg or not (active or testing):
         yield None
+        return
+    folder = lanes.runner_state_dir(root, cfg)
+    if testing:
+        with lanes.heavy(folder=folder):
+            yield None
         return
     queue = lanes.Queue(root, cfg["delivery"])
     pair = queue.reserve(before_reserve=available)
-    with lanes.heavy() as elapsed:
+    with lanes.heavy(folder=folder) as elapsed:
         queue.check(pair)
         yield dict(head=pair[0], base=pair[1], ticket=pair[2], wait_seconds=elapsed)
 

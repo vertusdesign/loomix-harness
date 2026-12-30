@@ -416,7 +416,7 @@ class Plan:
                 jobs.append(name)
         import resources
         while jobs:
-            jobs = resources.order(self.cfg, jobs)
+            jobs = resources.order(self.cfg, jobs, self.root)
             with admission.slots(self.root, self.p, self.cfg, jobs, attempt, isolated=True) as grant:
                 group = jobs[:grant["workers"]]
                 del jobs[:len(group)]
