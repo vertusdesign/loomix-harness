@@ -33,6 +33,8 @@ OUTPUTS = {".build", ".gradle", "build", "dist", "DerivedData"}
 # Disposable or personal folders that a project can accept by exact path after review.
 LOCAL_FOLDERS = OUTPUTS | {"node_modules", ".venv", "venv", "Pods", "target", "coverage", "out", "xcuserdata",
                            ".vscode", ".cursor", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
+# Finder saves the view settings of a folder in a file with this header.
+FINDER = b"\0\0\0\1Bud1"
 EDITOR_STATE = (".idea/workspace.xml", ".kotlin/sessions/*.salive",
                 ".swiftpm/xcode/package.xcworkspace/xcuserdata/*.xcuserdatad/UserInterfaceState.xcuserstate")
 # Window layout, scheme order and breakpoints of one person. Personal schemes stay visible.
@@ -168,14 +170,17 @@ def validate(cfg):
         if pattern in EDITOR_FOLDERS:
             continue
         path = pattern.removesuffix("/**")
-        need(all(re.fullmatch(r"[\w.-]+(?: [\w.-]+)*", part) and not part.endswith(".")
-                 for part in path.split("/")) and not set(path.lower().split("/")) & {
-                     ".git", ".loom", ".claude", "tools", "scripts", "test", "tests", "ci", "gradle",
-                     "src", "sources", "resources", "secrets", "buildsrc"}, error)
-        # A subtree exemption is for a named disposable or personal directory only.
         leaf = path.split("/")[-1]
+        # Bytecode lies next to its sources. _ignored accepts nothing else in such a folder.
+        compiled = pattern != path and leaf == "__pycache__"
+        private = {".git", ".loom", ".claude", "secrets"}
+        need(all(re.fullmatch(r"[\w.-]+(?: [\w.-]+)*", part) and not part.endswith(".")
+                 for part in path.split("/")) and not set(path.lower().split("/")) & (private if compiled else private | {
+                     "tools", "scripts", "test", "tests", "ci", "gradle",
+                     "src", "sources", "resources", "buildsrc"}), error)
+        # A subtree exemption is for a named disposable or personal directory only.
         if pattern != path:
-            need(leaf in LOCAL_FOLDERS, error)
+            need(compiled or leaf in LOCAL_FOLDERS, error)
         else:
             need(leaf == "local.properties" or re.fullmatch(r"[\w.-]*build[-_.]?number", leaf, re.I), error)
     need(len(set(ignored)) == len(ignored), error)
@@ -965,6 +970,19 @@ def _hidden(root, name, spec, measured=()):
         return name  # A folder that cannot be read could hold anything.
 
 
+def _finder(path):
+    """Recognize Finder's own file by its header, so that a build input cannot hide under this name."""
+    if not path.is_file():
+        return False
+    with path.open("rb") as stream:
+        return stream.read(len(FINDER)) == FINDER
+
+
+def _bytecode(path):
+    return path.is_dir() and all(child.suffix == ".pyc" and child.is_file() and not ws.link(child.lstat())
+                                 for child in path.iterdir())
+
+
 def _ignored(root, name, spec, measured):
     path = root / name
     leaf, parts = PurePosixPath(name).name, name.split("/")
@@ -975,6 +993,11 @@ def _ignored(root, name, spec, measured):
 
     if ws.link(path.lstat()):
         return name
+    # Finder writes its file into any folder that somebody opens, including a mapped one.
+    if leaf.casefold() == ".ds_store" and _finder(path):
+        return ""
+    if leaf == "__pycache__" and name + "/**" in spec.get("ignored", []):
+        return "" if _bytecode(path) else name
     # A pruned directory could itself contain a mapped path.
     for area in spec["areas"]:
         for pattern in area["paths"]:
@@ -985,12 +1008,8 @@ def _ignored(root, name, spec, measured):
         return "" if path.is_file() else name
     if leaf == "__pycache__" and path.is_dir():
         # Even python -B can read stale bytecode for an importable module.
-        for child in path.iterdir():
-            module = child.name.partition(".")[0]
-            if (child.suffix != ".pyc" or not child.is_file() or ws.link(child.lstat())
-                    or (path.parent / (module + ".py")).exists()):
-                return name
-        return ""
+        stale = any((path.parent / (child.name.partition(".")[0] + ".py")).exists() for child in path.iterdir())
+        return name if stale or not _bytecode(path) else ""
     if name == ".claude":
         return inside() if path.is_dir() else name
     if name == ".claude/settings.local.json":

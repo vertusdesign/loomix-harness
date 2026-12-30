@@ -4,6 +4,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import shutil
 import sys
 import time
 import unittest
@@ -18,6 +19,7 @@ import harness
 import model_policy as mp
 import workspace as ws
 import orca
+import relay
 
 
 def sample():
@@ -504,6 +506,93 @@ class RoutingCLI(unittest.TestCase):
         self.assertEqual(harness.records(home, project)[operation]["state"], "finished")
         self.assertEqual(self.do(*close)["closed"], "T1")
         self.assertEqual(self.calls, [])
+
+    def close_moved(self, **options):
+        number = self.cli("relay", "show", "--task", "T1")["revision"]
+        return self.do("relay", "close", "--task", "T1", "--revision", number, "--reason", "Moved", **options)
+
+    def copy_checkout(self, name="copy"):
+        """Another folder with the same content, as after a restored backup. It has its own identity."""
+        original, copied = self.root, self.root.with_name(name)
+        shutil.copytree(original, copied, symlinks=True)
+        self.root = copied
+        return original
+
+    def test_copied_project_without_costs_can_close_its_task(self):
+        for name, keep in (("first", True), ("second", False)):
+            with self.subTest(original=keep):
+                source = self.copy_checkout(name)
+                if not keep:
+                    source.rename(source.with_name("away"))
+                self.assertIn("relay close", self.cli("status", fail=True))
+                self.assertEqual(self.cli("models", "report")["unresolved"], [])
+                self.assertEqual(self.close_moved()["closed"], "T1")
+                self.root = source
+
+    def test_copy_settles_costs_only_after_the_original_is_gone(self):
+        self.install()
+        operation = self.do(*self.args)["operation"]
+        home, project = harness.base(self.root), harness.project_id(self.root)
+        settle = ["models", "finish", "--operation", operation, "--actual-cents", "0", "--outcome", "stopped", "--confirmed"]
+        original = self.copy_checkout()
+        self.assertNotIn(str(original), json.dumps(self.cli("relay", "show")))
+        self.assertIn("models finish --task", self.close_moved(fail=True))
+        self.assertIn(operation, self.cli("models", "report")["unresolved"])
+        before = harness.records(home, project)
+        self.assertIn("It still exists", self.do(*settle, "--task", "T1", fail=True))
+        # A damaged journal at the old place proves nothing.
+        journal = next((original / ".git/loom-lite-v1").glob("*.json"))
+        saved = journal.read_bytes()
+        journal.write_bytes(b"{")
+        self.assertIn("cannot be checked", self.do(*settle, "--task", "T1", fail=True))
+        journal.write_bytes(saved)
+        self.assertEqual(harness.records(home, project), before)
+        # The original settles its own cost. The copy reads that from the ledger and can close.
+        copied, self.root = self.root, original
+        self.do(*settle)
+        self.root = copied
+        self.assertEqual(self.close_moved()["closed"], "T1")
+
+    def test_restored_copy_can_settle_what_the_lost_original_left(self):
+        self.install()
+        operation = self.do(*self.args)["operation"]
+        home, project = harness.base(self.root), harness.project_id(self.root)
+        original = self.copy_checkout()
+        original.rename(original.with_name("away"))
+        settle = ["models", "finish", "--operation", operation, "--actual-cents", "0", "--outcome", "stopped", "--confirmed"]
+        self.cli(*settle, "--task", "T1", session="stranger", fail=True)
+        self.do(*settle, "--task", "T1")
+        self.assertEqual(harness.records(home, project)[operation]["outcome"], "stopped")
+        self.assertEqual(harness.records(home, harness.project_id(self.root)), {})
+        self.assertEqual(self.close_moved()["closed"], "T1")
+
+    def test_reconnected_disk_keeps_a_way_to_close(self):
+        self.install()
+        operation = self.do(*self.args)["operation"]
+        home, project = harness.base(self.root), harness.project_id(self.root)
+        # The same folder as recorded while the disk had another device number.
+        state = relay.load(self.root, "T1")
+        place, store = Path(state["cost_place"]), (self.root / ".git").stat()
+        self.assertTrue(os.path.samefile(place, self.root))
+        elsewhere = ws.digest(["earlier device", str(place)])
+        harness.persist(home, elsewhere, harness.records(home, project))
+        harness.persist(home, project, {})
+        state.update(tree="0" * 64, cost_project=elsewhere, cost_store=ws.digest([store.st_dev + 1, store.st_ino]))
+        state["book"]["tree"] = state["tree"]
+        folder, name = relay.store(self.root, "T1")
+        ws.save(folder, name, dict(state=state, digest=ws.digest(state)))
+        self.cli("status", fail=True)
+        self.assertIn("models finish --task", self.close_moved(fail=True))
+        settle = ["models", "finish", "--task", "T1", "--operation", operation, "--actual-cents", "0",
+                  "--outcome", "stopped", "--confirmed"]
+        # A journal without the recorded place cannot show that the original is gone.
+        older = {k: v for k, v in state.items() if k != "cost_place"}
+        ws.save(folder, name, dict(state=older, digest=ws.digest(older)))
+        self.assertIn("cannot be checked", self.do(*settle, fail=True))
+        ws.save(folder, name, dict(state=state, digest=ws.digest(state)))
+        self.do(*settle)
+        self.assertEqual(harness.records(home, elsewhere)[operation]["outcome"], "stopped")
+        self.assertEqual(self.close_moved()["closed"], "T1")
 
     def test_costs_of_a_deleted_worktree_can_be_settled(self):
         self.install()

@@ -274,16 +274,39 @@ def settled(s):
 
 
 def cost_project(root, state):
-    """Use a moved repository's original cost ledger only for reconciliation."""
+    """Name the ledger with this task's reservations. A moved or copied repository can read it."""
     import harness
-    current = harness.project_id(root)
-    project = state.get("cost_project", current)
-    if project != current:
-        meta = git_dirs(root)[0].stat()
-        need(re.fullmatch("[0-9a-f]{64}", project) and meta.st_ino
-             and state.get("cost_store") == digest([meta.st_dev, meta.st_ino]),
-             "Restore the original repository to reconcile its costs")
+    project = state.get("cost_project", harness.project_id(root))
+    need(re.fullmatch("[0-9a-f]{64}", project), "Inconsistent shared journal")
     return project
+
+
+def settlement(root, state):
+    """Name the ledger for recording a final cost. A copy may do so only once the original is gone."""
+    import harness
+    project = cost_project(root, state)
+    if project != harness.project_id(root):
+        meta = git_dirs(root)[0].stat()
+        renamed = meta.st_ino and state.get("cost_store") == digest([meta.st_dev, meta.st_ino])
+        need(renamed or not _original(root, state),
+             "Settle these costs in the repository that opened the task. It still exists or cannot be checked")
+    return project
+
+
+def _original(root, state):
+    """Does another repository still hold this task at the place where it was opened?"""
+    place, name = state.get("cost_place"), digest(flow.identifier(state["task"]["id"]).casefold()) + ".json"
+    if not isinstance(place, str):
+        return True
+    try:
+        # The same folder can return with another device number after a disk was reconnected.
+        if os.path.samefile(Path(place, ".git"), git_dirs(root)[0]):
+            return False
+        return read(Path(place), ".git/loom-lite-v1/" + name)["state"]["task"]["relay"] == state["task"]["relay"]
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except (ValueError, OSError, KeyError, TypeError):
+        return True
 
 
 def finished(root, t, s):
@@ -291,7 +314,9 @@ def finished(root, t, s):
     runs = harness.records(harness.base(root), cost_project(root, s))
     need(not any(r["task"] == t["relay"] and not r.get("outcome") for r in runs.values()),
          "Reconcile all cost reservations before archive. If the worktree was deleted, use models finish --task")
+    # The ledger decides. A copy of the journal can miss what the original settled later.
     need(all(not entry.get("operation_key") or entry.get("finished")
+             or runs.get(entry["operation_key"], {}).get("outcome")
              for entry in s.get("dispatches", {}).values()),
          "Finish outstanding specialist costs before archive. If the worktree was deleted, use models finish --task")
 
@@ -570,6 +595,7 @@ def command(root, a):
             schema=1,
             cost_project=harness.project_id(root),
             cost_store=digest([meta.st_dev, meta.st_ino]),
+            cost_place=str(git_dirs(root)[0].parent),
             phase="active",
             book=b,
             task=t,

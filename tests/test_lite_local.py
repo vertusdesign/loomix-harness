@@ -90,6 +90,54 @@ class LocalState(unittest.TestCase):
                     path.parent.rmdir()
         self.assertEqual(self.t.cli("lite")["tier"], "lite")
 
+    def test_a_folder_opened_in_finder_stays_local(self):
+        t = self.t
+        view = "\0\0\0\1Bud1\0\0\x10"
+        self.ignore("*.log")  # Finder files need no ignore rule.
+        for folder in ("", "Sources/", "Sources/App/UI/", "Resources/l10n/", "Resources/l10n/lang0/"):
+            t.file(folder + ".DS_Store", view)
+        self.assertEqual(t.cli("lite")["tier"], "lite")
+        self.assertEqual(t.cli("route", "ui")["mode"], "LITE")
+        # Only Finder's own format is a view setting. Anything else under this name can be a build input.
+        store = t.root / "Resources/l10n/.DS_Store"
+        for data in (b"", b"\0\0\0\1Bud", b"input" + view.encode()):
+            with self.subTest(data=data):
+                store.write_bytes(data)
+                self.assertIn("Resources/l10n/.DS_Store", self.reason())
+        store.unlink()
+        store.mkdir()
+        (store / "a").write_bytes(view.encode())
+        self.assertIn("Resources/l10n/.DS_Store", self.reason())
+
+    def test_a_reviewed_bytecode_folder_is_accepted_by_its_exact_path(self):
+        t = self.t
+        for name in ("scripts/support.py", "Sources/App/UI/tool.py", "helpers/other.py"):
+            t.file(name, "x = 1")
+        self.ignore("__pycache__/", ignored=["scripts/__pycache__/**", "Sources/App/UI/__pycache__/**"])
+        for name in ("scripts/__pycache__/support.cpython-313.pyc", "Sources/App/UI/__pycache__/tool.cpython-39.pyc"):
+            t.file(name, "state")
+        self.assertEqual(t.cli("lite")["tier"], "lite")
+        for name in ("scripts/__pycache__/support.py", "scripts/__pycache__/nested/a.pyc",
+                     "helpers/__pycache__/other.cpython-313.pyc"):
+            with self.subTest(name=name):
+                path = t.file(name, "input")
+                self.assertIn(name.partition("__pycache__")[0] + "__pycache__", self.reason())
+                path.unlink()
+                if path.parent.name == "nested":
+                    path.parent.rmdir()
+        cfg = ws.config(t.root)
+        for pattern, accepted in (("tests/a/__pycache__/**", True), ("__pycache__/**", True), ("__pycache__", False),
+                                  ("**/__pycache__/**", False), ("scripts/__pycache__/a/**", False),
+                                  (".loom/__pycache__/**", False), ("secrets/__pycache__/**", False),
+                                  ("scripts/node_modules/**", False)):
+            changed = copy.deepcopy(cfg)
+            changed["lite"]["ignored"] = [pattern]
+            with self.subTest(pattern=pattern):
+                if accepted:
+                    lite.validate(changed)
+                else:
+                    self.assertRaises(ValueError, lite.validate, changed)
+
     def test_reviewed_local_folders_are_exact(self):
         t = self.t
         names = ["node_modules/**", ".venv/**", ".vscode/**", "Pods/**", "My App.xcodeproj/xcuserdata/**", ".idea/**"]

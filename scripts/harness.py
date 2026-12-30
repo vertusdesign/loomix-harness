@@ -504,7 +504,7 @@ def command(root, a):
             state = relay.abandoned(root, a.abandoned)
             relay.settled(state)
             relay.owner(state, a)
-            return _settle(root, home, relay.cost_project(root, state), state, a)
+            return _settle(root, home, relay.settlement(root, state), state, a)
     task = ws.read(root, flow.TASK) if flow.active(root) else {}
     if a.action == "report":
         history = records(home, project)
