@@ -332,11 +332,35 @@ def _spelling(location):
         return location
 
 
+def volume(path, st):
+    """Name the disk of a folder. After a restart macOS can give the same disk another device number."""
+    if sys.platform != "darwin":
+        return st.st_dev
+    try:
+        import ctypes as c
+
+        class Request(c.Structure):
+            _fields_ = [("count", c.c_uint16), ("reserved", c.c_uint16),
+                        *((key, c.c_uint32) for key in ("common", "volume", "directory", "file", "fork"))]
+
+        query = c.CDLL(None).getattrlist
+        query.argtypes = (c.c_char_p, c.c_void_p, c.c_void_p, c.c_size_t, c.c_uint32)
+        answer = c.create_string_buffer(20)
+        # ATTR_VOL_INFO | ATTR_VOL_UUID in <sys/attr.h>. The answer starts with its own length.
+        wanted = Request(5, 0, 0, 0x80040000, 0, 0, 0)
+        if (query(os.fsencode(path), c.byref(wanted), answer, len(answer), 0) == 0
+                and answer.raw[:4] == len(answer).to_bytes(4, sys.byteorder) and any(answer.raw[4:])):
+            return answer.raw[4:].hex()
+    except (ImportError, OSError, AttributeError):
+        pass
+    return st.st_dev  # A network or virtual disk has no such ID.
+
+
 def checkout(root):
     """A copy, including a copied receipt cache, must qualify independently."""
     location = _spelling(root.resolve(strict=True))
     st = location.stat()
-    return digest([os.path.normcase(str(location)), st.st_dev, st.st_ino])
+    return digest([os.path.normcase(str(location)), volume(location, st), st.st_ino])
 
 
 @contextmanager

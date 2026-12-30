@@ -1,9 +1,12 @@
 """Check local folders, macOS names and merges against real Git checkouts."""
 
+import contextlib
 import copy
 import os
 from pathlib import Path
+import shutil
 import sys
+from types import SimpleNamespace
 import unicodedata
 import unittest
 from unittest.mock import patch
@@ -11,7 +14,26 @@ from unittest.mock import patch
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "scripts"), str(Path(__file__).resolve().parent)]
 import lite
 import test_lite
+import workarea
 import workspace as ws
+
+
+class Renumbered:
+    """File facts under another device number, as macOS can report them after a restart."""
+
+    def __init__(self, info):
+        self.info = getattr(info, "info", info)
+
+    def __getattr__(self, key):
+        return self.info.st_dev + 1 if key == "st_dev" else getattr(self.info, key)
+
+
+@contextlib.contextmanager
+def renumbered():
+    stat, lstat = Path.stat, Path.lstat
+    with (patch.object(Path, "stat", lambda path, **options: Renumbered(stat(path, **options))),
+          patch.object(Path, "lstat", lambda path: Renumbered(lstat(path)))):
+        yield
 
 
 class LocalState(unittest.TestCase):
@@ -285,6 +307,43 @@ class LocalState(unittest.TestCase):
                 folder.parent.name.swapcase()) / folder.name):
             if os.path.exists(other):
                 self.assertEqual(ws.checkout(other), ws.checkout(folder))
+
+    @unittest.skipUnless(sys.platform == "darwin", "Only macOS has a volume ID")
+    def test_restart_of_a_mac_keeps_baseline_and_candidate(self):
+        t = self.t
+        t.ui.write_bytes(b'Text("Revised")')
+        before = t.cli("lite"), t.cli("plan")["candidate"], ws.checkout(t.root), workarea.identity(t.root)
+        self.assertEqual(before[0]["tier"], "lite")
+        with renumbered():
+            self.assertNotEqual(t.root.stat().st_dev, os.stat(t.root).st_dev)
+            self.assertEqual((t.cli("lite"), t.cli("plan")["candidate"], ws.checkout(t.root), workarea.identity(t.root)),
+                             before)
+            # Without a volume ID the number still counts, as on a network disk.
+            with patch.object(ws, "volume", lambda path, info: info.st_dev):
+                self.assertNotEqual(ws.checkout(t.root), before[2])
+                self.assertIn("checkout", self.reason())
+
+    def test_disk_identity_has_a_fallback(self):
+        folder, other = (SimpleNamespace(st_dev=n) for n in (1, 2))
+        names = [ws.volume(self.t.root, info) for info in (folder, other)]
+        if sys.platform != "darwin":
+            self.assertEqual(names, [1, 2])
+            return
+        self.assertEqual(names[0], names[1])
+        self.assertRegex(names[0], r"\A[0-9a-f]{32}\Z")
+        self.assertEqual(ws.volume(self.t.root / "Sources", folder), names[0])
+        for missing in ("/dev", self.t.root / "missing"):  # A virtual disk, and a folder that disappeared.
+            self.assertEqual(ws.volume(missing, folder), 1)
+
+    def test_a_copy_on_the_same_disk_is_another_checkout(self):
+        copied = self.t.root.with_name("copy")
+        shutil.copytree(self.t.root, copied, symlinks=True)
+        self.assertNotEqual(ws.checkout(copied), ws.checkout(self.t.root))
+        # Even under the old name a copy has its own identity.
+        before = ws.checkout(self.t.root)
+        self.t.root.rename(self.t.root.with_name("away"))
+        copied.rename(self.t.root)
+        self.assertNotEqual(ws.checkout(self.t.root), before)
 
     def test_anchor_names_an_untracked_file(self):
         t = self.t

@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 
 import flow
-from workspace import CACHE, checkout, digest, file_lock, inventory, link, need, read, safe, save
+from workspace import CACHE, checkout, digest, file_lock, inventory, link, need, read, safe, save, volume
 
 REF = CACHE + "relay.json"
 ROLES = ("worker", "planner", "advisor", "product", "technical")
@@ -281,14 +281,20 @@ def cost_project(root, state):
     return project
 
 
+def cost_store(root):
+    """Recognize the shared Git directory after its project was renamed."""
+    folder = git_dirs(root)[0]
+    meta = folder.stat()
+    return digest([volume(folder, meta), meta.st_ino]) if meta.st_ino else ""
+
+
 def settlement(root, state):
     """Name the ledger for recording a final cost. A copy may do so only once the original is gone."""
     import harness
     project = cost_project(root, state)
     if project != harness.project_id(root):
-        meta = git_dirs(root)[0].stat()
-        renamed = meta.st_ino and state.get("cost_store") == digest([meta.st_dev, meta.st_ino])
-        need(renamed or not _original(root, state),
+        here = cost_store(root)
+        need(here and state.get("cost_store") == here or not _original(root, state),
              "Settle these costs in the repository that opened the task. It still exists or cannot be checked")
     return project
 
@@ -299,7 +305,7 @@ def _original(root, state):
     if not isinstance(place, str):
         return True
     try:
-        # The same folder can return with another device number after a disk was reconnected.
+        # A disk without a permanent ID can return with another device number.
         if os.path.samefile(Path(place, ".git"), git_dirs(root)[0]):
             return False
         return read(Path(place), ".git/loom-lite-v1/" + name)["state"]["task"]["relay"] == state["task"]["relay"]
@@ -590,11 +596,10 @@ def command(root, a):
         t = dict(current, relay=token)
         b.update(tree=tree, relay=token, visit=token)
         import harness
-        meta = git_dirs(root)[0].stat()
         s = dict(
             schema=1,
             cost_project=harness.project_id(root),
-            cost_store=digest([meta.st_dev, meta.st_ino]),
+            cost_store=cost_store(root),
             cost_place=str(git_dirs(root)[0].parent),
             phase="active",
             book=b,

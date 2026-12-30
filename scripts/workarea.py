@@ -43,7 +43,7 @@ def label(name):
 def identity(tree):
     info = tree.lstat()
     require(stat.S_ISDIR(info.st_mode) and not ws.link(info) and info.st_ino, "Unverified workspace")
-    return ws.digest([str(tree), info.st_dev, info.st_ino])
+    return ws.digest([str(tree), ws.volume(tree, info), info.st_ino])
 
 
 @lru_cache(maxsize=1)

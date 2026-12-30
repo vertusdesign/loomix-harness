@@ -4,7 +4,9 @@ import copy
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
+import subprocess
 import sys
 import time
 import unittest
@@ -516,7 +518,26 @@ class RoutingCLI(unittest.TestCase):
         original, copied = self.root, self.root.with_name(name)
         shutil.copytree(original, copied, symlinks=True)
         self.root = copied
+        if os.name == "nt":  # A copy gets the permissions of its new parent folder.
+            self.follow_permission_advice()
         return original
+
+    def follow_permission_advice(self):
+        """Run the commands exactly as the message gives them."""
+        message = self.cli("relay", "show", fail=True)
+        self.assertIn("loom-lite-v1", message)
+        commands = [line.strip() for line in message.splitlines()[1:] if line.strip()]
+        self.assertTrue(commands, message)
+        for command in commands:
+            subprocess.run(command if os.name == "nt" else shlex.split(command), check=True, stdout=subprocess.DEVNULL)
+
+    @unittest.skipIf(os.name == "nt", "copy_checkout checks this on Windows")
+    def test_open_permissions_name_the_folder_and_the_command(self):
+        folder = relay.common(self.root)
+        folder.chmod(0o755)
+        self.follow_permission_advice()
+        self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(self.cli("relay", "show")["revision"], 2)
 
     def test_copied_project_without_costs_can_close_its_task(self):
         for name, keep in (("first", True), ("second", False)):
