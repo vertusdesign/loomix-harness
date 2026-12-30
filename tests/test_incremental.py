@@ -4,6 +4,7 @@ from contextlib import ExitStack
 from threading import Event
 from copy import deepcopy
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -26,6 +27,8 @@ class Protocol(unittest.TestCase):
         stack = ExitStack()
         self.addCleanup(stack.close)
         temp = Path(stack.enter_context(tempfile.TemporaryDirectory())).resolve()
+        stack.enter_context(patch.dict(os.environ))
+        os.environ.pop("LOOMIX_RUNNER_STATE_DIR", None)
         stack.enter_context(patch.object(Path, "home", return_value=temp))
         stack.enter_context(patch.object(resources, "ready", return_value=dict(
             cpu_count=6, cpu_busy_percent=0, ram_mib=4096, disk_mib=4096)))
@@ -370,6 +373,39 @@ class Protocol(unittest.TestCase):
         cold = self.e.run("redo", self.execute, "full")
         self.e.accept(cold, lambda r: True)
         self.assertIn("quarantined", str(self.e.plan("confirm", "enabled")["full"]))
+
+    def test_late_measurement_cannot_start_an_incremental_unit(self):
+        engine = self.engine(limits={"wait_seconds": 1, "ram_mib_per_worker": 1024})
+        with patch.object(inc, "time") as clock:
+            clock.monotonic.return_value = 0
+
+            def sample(*args):
+                if clock.sleep.called:
+                    clock.monotonic.return_value = 1.03
+                return dict(cpu_count=6, cpu_busy_percent=0, ram_mib=2048 if clock.sleep.called else 500,
+                            disk_mib=4096)
+
+            with patch.object(resources, "ready", sample), self.assertRaisesRegex(ValueError, "ram_mib"):
+                engine._claim(["deploy"], {"deploy": {"key": "digest"}}, {"ram": set()})
+        with lanes.lock(self.home, "job-digest", 0):
+            pass
+
+    def test_resource_failure_keeps_the_specific_cause(self):
+        for key, amount in (("disk_mib", 511), ("ram_mib", None), ("ram_mib", 512)):
+            cfg = {"wait_seconds": 1, key + "_per_worker": 1024}
+            engine = self.engine(limits=cfg)
+            view = dict(cpu_count=6, cpu_busy_percent=0, ram_mib=4096, disk_mib=4096)
+            view[key] = amount
+            with patch.object(resources, "ready", return_value=view), patch.object(inc, "time") as clock:
+                clock.monotonic.return_value = 0
+                clock.sleep.side_effect = lambda delay: setattr(clock.monotonic, "return_value", 1)
+                with self.assertRaisesRegex(ValueError, key) as error:
+                    engine._claim(["deploy"], {"deploy": {"key": "digest"}}, {"ram": set(), "disk": set()})
+                if amount == 512:
+                    self.assertIn("Wait limit 1s", str(error.exception))
+                    clock.sleep.assert_called_once()
+                else:
+                    clock.sleep.assert_not_called()
 
     def test_budget_lanes_allow_short_work_before_a_heavy_request(self):
         self.e = self.engine(limits=dict(wait_seconds=0, estimates={

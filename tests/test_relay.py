@@ -53,6 +53,7 @@ class Linked(unittest.TestCase):
         host = patch.dict(os.environ, {"ORCA_WORKTREE_PATH": str(self.root)})
         host.start()
         self.addCleanup(host.stop)
+        os.environ.pop("LOOMIX_RUNNER_STATE_DIR", None)
         self.git("init", "-q")
         self.write("spec.txt", "Return one")
         self.write("app.py", "def unit():return 0")

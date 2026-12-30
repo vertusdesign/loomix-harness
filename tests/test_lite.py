@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -45,6 +46,10 @@ class Local(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve() / "app"
         self.root.mkdir()
+        env = patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("LOOMIX_RUNNER_STATE_DIR", None)
         home = patch.object(Path, "home", return_value=self.root.parent)
         home.start()
         self.addCleanup(home.stop)
@@ -93,9 +98,13 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
 
         with patch.object(Path, "mkdir", refuse):
             message = self.run_local(item, 2)
-        self.assertIn("Cannot write to .loomix-runners-v1. Allow this folder in the agent sandbox.", message)
-        self.assertFalse(list(self.root.parent.rglob("*.pending")))
-        self.assertEqual(self.run_local(item)["status"], "passed")
+            self.assertIn("LOOMIX_RUNNER_STATE_DIR", message)
+            self.assertIn("home", message)
+            self.assertFalse(list(self.root.parent.rglob("*.pending")))
+            target = self.root.parent / "writable"
+            with patch.dict(os.environ, LOOMIX_RUNNER_STATE_DIR=str(target)):
+                self.assertEqual(self.run_local(item)["status"], "passed")
+            self.assertTrue((target / "allocator.lock").is_file())
 
     def test_localized_label_and_build_with_real_failure(self):
         self.assertEqual(self.cli("route", "change")["mode"], "PREVIEW")

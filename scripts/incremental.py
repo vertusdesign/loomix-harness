@@ -277,7 +277,10 @@ class Engine:
 
     def _claim(self, pending, plans, queued):
         """Try each compatible lane before waiting. Never sleep with a worker lease."""
-        deadline = time.monotonic() + self.limits["resources"].get("wait_seconds", 30)
+        wait = self.limits["resources"].get("wait_seconds", 30)
+        deadline = time.monotonic() + wait
+        busy = "Worker queue busy. Resume the same native attempt"
+        reason = busy
         settings = {"resources": dict(self.limits["resources"], wait_seconds=0)}
         start = time.monotonic()
         events = []
@@ -285,7 +288,8 @@ class Engine:
         while True:
             blocked = "resources"
             unavailable = {}
-            for name in resources.order(self.limits, pending):
+            failure = pressure = None
+            for name in resources.order(self.limits, pending, self.root):
                 shape = digest(resources._request(settings["resources"], name))
                 if shape in unavailable:
                     for lane in unavailable[shape]:
@@ -301,19 +305,29 @@ class Engine:
                     try:
                         claim.enter_context(resources.slots(self.root, settings, [name], blocked=reasons))
                     except ValueError as exc:
-                        if not str(exc).startswith(("Worker capacity busy", "Check busy", "Insufficient or unknown")):
+                        if isinstance(exc, resources.MemoryPressure):
+                            pressure = str(exc) + f". Wait limit {wait}s"
+                        elif str(exc).startswith("Insufficient or unknown"):
+                            # Another shape may still fit on this pass.
+                            failure = str(exc)
+                        elif not str(exc).startswith(("Worker capacity busy", "Check busy")):
                             raise
                         unavailable[shape] = reasons or {"allocator"}
                         for lane in unavailable[shape]:
                             queued[lane].add(name)
                         continue
-                    events.append(("resources", start, time.monotonic()))
+                    now = time.monotonic()
+                    need(not wait or now < deadline, reason)
+                    events.append(("resources", start, now))
                     return name, claim.pop_all(), events
-            need(time.monotonic() < deadline, "Worker queue busy. Resume the same native attempt")
+            if failure:
+                raise ValueError(failure)
+            reason = pressure or busy
+            need(time.monotonic() < deadline, reason)
             time.sleep(min(delay, max(0, deadline - time.monotonic())))
             delay = min(0.25, delay * 2)
-            need(time.monotonic() < deadline, "Worker queue busy. Resume the same native attempt")
             now = time.monotonic()
+            need(now < deadline, reason)
             events.append((blocked, start, now))
             start = now
 

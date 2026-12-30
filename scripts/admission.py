@@ -304,7 +304,8 @@ def readiness(root, p, cfg, attempt=None):
                     break
         else:
             need(shutil.which(program), "Missing executable for " + c["id"])
-    capacity = resources.ready(root, cfg)
+    pooled = roles(p, cfg) or "resources" in cfg
+    capacity = resources.preflight(root, cfg) if pooled else resources.ready(root, cfg)
     need(capacity["available_workers"] > 0, "No available worker capacity")
     adapters = {c["id"]: c for c in cfg.get("preflight", {}).get("adapters", [])}
     probes = list(dict.fromkeys([*spec.get("probes", []),

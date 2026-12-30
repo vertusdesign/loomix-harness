@@ -352,7 +352,8 @@ with worker.reserve(Path(sys.argv[2]), Path.cwd()), worker._record(Path.cwd()):
                 raise OSError("simulated loss of shutdown evidence")
             return result
 
-        with patch.object(Path, "home", return_value=self.base), patch.object(tempfile, "tempdir", str(self.base)):
+        with patch.dict(os.environ, LOOMIX_RUNNER_STATE_DIR=str(self.base / "sandbox")), \
+                patch.object(tempfile, "tempdir", str(self.base)):
             with self.assertRaises(worker.Pending), resources.slots(self.root, {}, ["demo"]):
                 with patch.object(subprocess.Popen, "wait", cannot_confirm):
                     preflight.isolated_check(self.root, check, ["sample.py"], files, {})
@@ -370,7 +371,7 @@ with worker.reserve(Path(sys.argv[2]), Path.cwd()), worker._record(Path.cwd()):
                 self.fail("Lease reused before recovery")
             # Only this test knows that the simulated failure happened after a successful wait.
             path.unlink()
-            (self.base / ".loomix-runners-v1" / path.name).unlink()
+            (self.base / "sandbox" / path.name).unlink()
             with resources.slots(peer, {}, ["demo"]):
                 worker.run([*PYTHON, "-c", "pass"], cwd=peer, timeout=3, check=True)
             worker.ensure_clear(self.root)

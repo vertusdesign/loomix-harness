@@ -6,6 +6,7 @@ import errno
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import signal
@@ -67,7 +68,7 @@ def _record(root):
     try:
         with _reservation(shared, path.name, root):
             reserved = True
-            yield path
+            yield path, shared
     except Pending:
         clear = not reserved
         if reserved:
@@ -80,9 +81,9 @@ def _record(root):
                 ws.safe(folder, path.name).unlink()
 
 
-def ensure_pool(folder):
+def ensure_pool(folder, wait=5):
     """An unlocked reservation may have lost its coordinator while still running."""
-    with lanes.lock(folder, "worker-ledger"):
+    with lanes.lock(folder, "worker-ledger", wait):
         _pool_clear(folder)
 
 
@@ -94,7 +95,8 @@ def _pool_clear(folder):
             with reader(ws.safe(folder, name)) as marker:
                 if not writer_present(marker):
                     raise Pending(_HOLD + " (" + name + _owner_of(folder, name) + ")")
-        elif name.endswith(".owner") and name[:-len("owner")] + "pending" not in names:
+        elif (re.fullmatch(r"\.worker-[0-9a-f]{32}\.owner", name)
+              and name[:-len("owner")] + "pending" not in names):
             ws.safe(folder, name).unlink()  # Its marker was already recovered.
 
 
@@ -118,6 +120,8 @@ def reserve(folder, root):
     """Only an actual launch needs a durable record. An unused lease can expire normally."""
     key = object()
     with _LOCK:
+        ws.need(all(pool == folder or owner != Path(root) for pool, owner in _LEASES.values()),
+                "Conflicting runner pools for one checkout")
         _LEASES[key] = (folder, Path(root))
     try:
         yield
@@ -568,7 +572,11 @@ def _run(args, cwd, timeout, owner, input, check, kwargs):
         raise KeyboardInterrupt
     if input is not None:
         kwargs["stdin"] = subprocess.PIPE
-    with _record(Path(owner or cwd)) as record:
+    with _record(Path(owner or cwd)) as (record, shared):
+        if shared:
+            env = kwargs.get("env")
+            kwargs["env"] = dict(os.environ if env is None else env)
+            kwargs["env"][lanes.RUNNER_ENV] = str(shared)
         job = _Job() if os.name == "nt" else _Group()
         try:
             try:

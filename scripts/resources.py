@@ -23,7 +23,11 @@ MIB = 1024**2
 
 def validate(cfg, ids):
     spec = cfg.get("resources", {})
-    lanes.require(type(spec) is dict and spec.keys() <= DEFAULT.keys() | {"estimates"}, "Invalid resource policy")
+    lanes.require(type(spec) is dict and spec.keys() <= DEFAULT.keys() | {"estimates", "runner_state_dir"},
+                  "Invalid resource policy")
+    if "runner_state_dir" in spec:
+        lanes.require(spec["runner_state_dir"] in ("project", "environment"),
+                      "Set runner_state_dir to project or environment")
     for key, (low, high) in BOUNDS.items():
         if key in spec:
             lanes.require(type(spec[key]) is int and low <= spec[key] <= high,
@@ -177,7 +181,12 @@ def _read(probe, *args):
     return None
 
 
+class MemoryPressure(ValueError):
+    """A measured RAM shortage can clear while queued."""
+
+
 def _capacity(spec, view, reserved, blocked=None):
+    shortage = None
     cores, busy = view["cpu_count"], view["cpu_busy_percent"]
     cpu = max(1, cores * (100 - busy) // 100 - 1) if cores and busy is not None else 1
     limit = min(spec.get("max_workers", LIMIT), cpu) - len(reserved)
@@ -190,12 +199,17 @@ def _capacity(spec, view, reserved, blocked=None):
         if blocked is not None and (remaining is None or remaining < amount):
             blocked.add(key.split("_")[0])
         if field in spec:
-            lanes.require(budget is not None and budget >= amount,
-                          "Insufficient or unknown " + key + " for one worker")
+            if key == "ram_mib" and budget is not None and budget < amount:
+                shortage = f"Insufficient ram_mib for one worker ({budget} available, {amount} required)"
+            else:
+                lanes.require(budget is not None and budget >= amount,
+                              "Insufficient or unknown " + key + " for one worker")
         if budget is None or budget < amount:
             limit = min(limit, 1 - len(reserved))
         else:
             limit = min(limit, remaining // amount)
+    if shortage:
+        raise MemoryPressure(shortage)
     return max(0, limit)
 
 
@@ -206,6 +220,25 @@ def ready(root, cfg):
                 ram_mib=_read(_ram), disk_mib=_read(_disk, root), admission=False)
     view["available_workers"] = _capacity(cfg.get("resources", {}), view, [])
     return view
+
+
+def preflight(root, cfg):
+    """Check write access before any adapter and wait only for known RAM pressure."""
+    lanes.runner_state_dir(root, cfg)
+    wait = cfg.get("resources", {}).get("wait_seconds", DEFAULT["wait_seconds"])
+    deadline = time.monotonic() + wait
+    reason = "Resource check exceeded its wait limit"
+    while True:
+        try:
+            view = ready(root, cfg)
+            lanes.require(not wait or time.monotonic() < deadline, reason)
+            return view
+        except MemoryPressure as exc:
+            reason = str(exc) + f". Wait limit {wait}s"
+        remaining = deadline - time.monotonic()
+        lanes.require(remaining > 0, reason)
+        time.sleep(min(0.1, remaining))
+        lanes.require(time.monotonic() < deadline, reason)
 
 
 def _claim(stack, folder, name):
@@ -308,12 +341,13 @@ def _shape(spec, name):
     return mask, name in spec.get("short", [])
 
 
-def order(cfg, names):
+def order(cfg, names, root=None):
     """Only independent isolated units may change order. Prefer ready, short work."""
     spec = cfg.get("resources", {})
     if len(names) < 2 or not any(spec.get(k) for k in (*GATES, "short")):
         return names
-    folder = Path.home().resolve() / ".loomix-runners-v1"
+    folder = lanes.runner_state_dir(root, cfg)
+
     def rank(name):
         mask, short = _shape(spec, name)
         return (bool(mask and _blocked(folder, mask)), not short)
@@ -331,20 +365,22 @@ def slots(root, cfg, names, *, blocked=None):
         cfg = dict(cfg, resources=_for_adapter(spec, names[0]))
     wanted = 1 if mask else next((i for i, n in enumerate(names)
                                  if _request(spec, n) != request), len(names))
-    folder = Path.home().resolve() / ".loomix-runners-v1"
+    folder = lanes.runner_state_dir(root, cfg)
     start = time.monotonic()
     wait = spec.get("wait_seconds", DEFAULT["wait_seconds"])
     deadline = start + wait
     delay = 0.015
-    busy = "Worker capacity busy. Resume after the active run"
+    contention = "Worker capacity busy. Resume after the active run"
+    busy = contention
     with ExitStack() as ticket:
         index = None
         while True:
             with ExitStack() as held:
                 with lanes.lock(folder, "allocator", max(0, deadline - time.monotonic())):
-                    worker.ensure_pool(folder)
+                    worker.ensure_pool(folder, max(0, deadline - time.monotonic()))
                     worker.ensure_clear(root)
                     lanes.require(not wait or time.monotonic() < deadline, busy)
+                    previous, busy = busy, contention
                     if index is None:
                         index = _ticket(folder, ticket, start, short, mask)
                     count = 0
@@ -355,14 +391,24 @@ def slots(root, cfg, names, *, blocked=None):
                                     blocked.add(key)
                                 break
                         else:
-                            count = _allocate(held, folder, root, cfg, wanted, False, blocked)
+                            try:
+                                count = _allocate(held, folder, root, cfg, wanted, False, blocked)
+                            except MemoryPressure as exc:
+                                # Let smaller requests proceed during a measured shortage.
+                                ticket.close()
+                                index = None
+                                if not wait and blocked is not None:
+                                    raise
+                                busy = str(exc) + f". Wait limit {wait}s"
                     elif blocked is not None:
                         blocked.add("priority")
                     if count:
                         ticket.close()
                 if count:
                     with worker.reserve(folder, root):
-                        yield dict(workers=count, wait_seconds=round(time.monotonic() - start, 3))
+                        now = time.monotonic()
+                        lanes.require(not wait or now < deadline, previous)
+                        yield dict(workers=count, wait_seconds=round(now - start, 3))
                     return
             remaining = deadline - time.monotonic()
             lanes.require(remaining > 0, busy)
