@@ -110,8 +110,10 @@ def _windows_private(path, directory, create=False):
             return sid and invoke(adv, "EqualSid", BOOL, (ptr, user), (ptr, sid))
 
         def exposed():
-            name, rights = "*" + account(), "(OI)(CI)F" if directory else "F"
-            return _exposed(path, ([] if current(owner) else ['icacls "%s" /setowner "%s"' % (path, name)]) + [
+            # Reset first. A new folder can hold copied rights that Windows does not mark as inherited.
+            name, rights, deep = "*" + account(), "(OI)(CI)F" if directory else "F", " /T" if directory else ""
+            return _exposed(path, ([] if current(owner) else ['icacls "%s" /setowner "%s"%s' % (path, name, deep)]) + [
+                'icacls "%s" /reset%s' % (path, deep),
                 'icacls "%s" /inheritance:r /grant:r "%s:%s"' % (path, name, rights)])
 
         if not current(owner) or not acl or WORD.from_address(acl.value + 4).value != 1:
@@ -168,7 +170,7 @@ def check_private(path, directory, create=False):
     elif info.st_uid != os.getuid():
         raise ValueError("Another account owns %s. Loomix keeps private data only in your own storage" % path)
     elif info.st_mode & 0o077:
-        raise _exposed(path, ["chmod %s %s" % ("700" if directory else "600", shlex.quote(str(path)))])
+        raise _exposed(path, ["chmod %sgo-rwx %s" % ("-R " if directory else "", shlex.quote(str(path)))])
     return True
 
 

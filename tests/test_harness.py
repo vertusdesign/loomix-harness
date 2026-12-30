@@ -18,6 +18,7 @@ import test_relay
 from freeze_fixture import freeze_relay, reopen
 import escort
 import harness
+import journal
 import model_policy as mp
 import workspace as ws
 import orca
@@ -530,11 +531,21 @@ class RoutingCLI(unittest.TestCase):
         self.assertTrue(commands, message)
         for command in commands:
             subprocess.run(command if os.name == "nt" else shlex.split(command), check=True, stdout=subprocess.DEVNULL)
+        folder = relay.common(self.root)
+        show = ["icacls", str(folder), "/T"] if os.name == "nt" else ["ls", "-la", str(folder)]
+        rights = subprocess.run(show, capture_output=True, text=True, errors="replace").stdout
+        try:
+            for path in (folder, *folder.iterdir()):
+                journal.check_private(path, path == folder)
+        except ValueError as error:
+            self.fail("\n".join([str(error), *commands, rights]))
 
     @unittest.skipIf(os.name == "nt", "copy_checkout checks this on Windows")
     def test_open_permissions_name_the_folder_and_the_command(self):
         folder = relay.common(self.root)
         folder.chmod(0o755)
+        for path in folder.iterdir():
+            path.chmod(0o644)
         self.follow_permission_advice()
         self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
         self.assertEqual(self.cli("relay", "show")["revision"], 2)
