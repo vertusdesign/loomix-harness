@@ -40,6 +40,9 @@ LANG = {".swift":"Swift", ".m":"Objective-C", ".mm":"Objective-C++", ".py":"Pyth
         ".rb":"Ruby", ".dart":"Dart", ".sh":"Shell", ".jsx":"JavaScript"}
 RULES = {"agents.md","agents.override.md","claude.md","claude.local.md","gemini.md","skill.md"}
 EXAMPLES = {"docs","archive","archives","examples","fixtures","samples","testdata","tests","test"}
+# Words, styles, pictures and translations. Their names describe what people see, not what the program does.
+INERT = {".md", ".rst", ".txt", ".css", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".icns",
+         ".strings", ".stringsdict", ".xcstrings", ".po", ".arb", ".xliff", ".xlf"}
 MARKERS = {"package.swift", "build.gradle.kts", "build.gradle", "package.json", "pyproject.toml",
            "go.mod", "cargo.toml", "project.pbxproj", "composer.json", "pubspec.yaml", "requirements.txt"}
 
@@ -62,11 +65,12 @@ def discover(names):
         stem = path.stem
         if stem in {"desktop", "tkinter", "desktop_theme", "desktop_controls"}:
             hints.add("desktop")
-        if stem in {"playwright", "selenium", "browser", "webdriver", "playwright.config"} or stem.startswith("browser_"):
+        if ext not in INERT and (stem in {"playwright", "selenium", "browser", "webdriver", "playwright.config"}
+                                 or stem.startswith("browser_")):
             hints.add("browser")
-        if "sqlite" in stem or ext in {".sqlite", ".sqlite3"}:
+        if ("sqlite" in stem and ext not in INERT) or ext in {".sqlite", ".sqlite3"}:
             hints.add("sqlite")
-        if "telegram" in stem or "telegram" in parts:
+        if ext not in INERT and ("telegram" in stem or "telegram" in parts):
             hints.add("telegram")
         if base in {"robots.txt", "sitemap.xml", "llms.txt"}:
             hints.add("public-web")

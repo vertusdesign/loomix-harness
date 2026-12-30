@@ -1,20 +1,24 @@
 """Local iteration on explicitly reviewed paths. Never issues admission or promotion evidence."""
 
-from fnmatch import fnmatchcase
 from collections import Counter
+import contextlib
 from difflib import SequenceMatcher
+from fnmatch import fnmatchcase
 from functools import lru_cache
 from hashlib import new as hasher
 from pathlib import Path, PurePosixPath
+import os
 import re
 import secrets
 import subprocess
 import sys
+import tempfile
 import time
 
 import check_inputs
 import flow
 import gate
+import lanes
 from lanes import git, OID
 from profiles import MARKERS, RULES, discover
 import worker
@@ -33,8 +37,6 @@ OUTPUTS = {".build", ".gradle", "build", "dist", "DerivedData"}
 # Disposable or personal folders that a project can accept by exact path after review.
 LOCAL_FOLDERS = OUTPUTS | {"node_modules", ".venv", "venv", "Pods", "target", "coverage", "out", "xcuserdata",
                            ".vscode", ".cursor", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
-# Finder saves the view settings of a folder in a file with this header.
-FINDER = b"\0\0\0\1Bud1"
 EDITOR_STATE = (".idea/workspace.xml", ".kotlin/sessions/*.salive",
                 ".swiftpm/xcode/package.xcworkspace/xcuserdata/*.xcuserdatad/UserInterfaceState.xcuserstate")
 # Window layout, scheme order and breakpoints of one person. Personal schemes stay visible.
@@ -129,6 +131,16 @@ NOTE = re.compile(r"[!?]*(?:[\s!?]|/\*(?:[^*]|\*(?!/))*\*/)*(?://.*|#(?:\s.*)?)?
 DELIMITER = re.compile(r'"""|\'\'\'|"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|//[^\n]*|/\*|\*/|'
                        r"^[ \t]*#[ \t]*(?:if|el|endif)[^\n]*", re.M)
 SPAN = 40
+# Every commit since the baseline is inspected. More of them need a new baseline.
+HISTORY = 256
+# Raster images hold no code. A build only copies or scales them.
+PICTURES = {".png": b"\x89PNG\r\n\x1a\n", ".jpg": b"\xff\xd8\xff", ".jpeg": b"\xff\xd8\xff", ".gif": b"GIF8",
+            ".webp": b"RIFF", ".ico": b"\0\0\1\0", ".icns": b"icns"}
+TEST_FOLDERS = {"tests", "test"}
+TEST_FILE = re.compile(r"(?:(?:\A|.*[_.-])(?:test|spec)s?[_.-].*|\w*(?:Tests?|Spec)\.\w+)\Z")
+TEST_SETUP = re.compile(r"config|setup|conftest|global", re.I)
+# Words that can switch a test off or end it early.
+SKIPPED = re.compile(r"skip|xfail|disable|ignore|expectedFailure|\b(?:if|return|exit|only|todo|abort)\b", re.I)
 REVIEW = re.compile(r"URLSession|https?://|NWConnection|OkHttp|\bactor\b|DispatchQueue|"
                     r"@unchecked\s+Sendable|Task\.detached|NSLock|\bsynchronized\b|"
                     r"\bsubprocess\b|(?<![\w.])(?:spawn|fetch)\(|\baxios\b|\brequests\s*\.\s*(?:post|put|patch|delete)|"
@@ -143,6 +155,8 @@ def register(sub):
                        help="Start a fresh worktree at the identical reviewed sibling baseline")
     group.add_argument("--advance", action="store_true", help="Move the baseline after verifying the current seal")
     group.add_argument("--run", action="store_true")
+    p.add_argument("--show-output", action="store_true",
+                   help="With --run print the end of a failed command. It can contain private data")
     group.add_argument("--approve", metavar="RUN", help="Record a separate session's local STANDARD review")
     group.add_argument("--gate", action="store_true")
     p.add_argument("--trust", help="Reviewed local fingerprint from the preview")
@@ -256,18 +270,25 @@ def _identity(root):
     return rows[1]
 
 
+def _integrated(root, cfg, commit):
+    """Does the last fetched state of the project's remote main branch already contain this commit?"""
+    return any(git(root, "rev-list", "--count", ref + ".." + commit) == "0" for ref in lanes.mainline(root, cfg))
+
+
 def anchor(root, commit, *, sibling=None, advance=False):
     need(OID.fullmatch(commit) and _identity(root) == commit, "Use the full reviewed HEAD commit for --anchor")
     files = {}
     plan, cfg = ws.plan(root, snapshot=files)
     tree = _tree(root, commit=commit)
     message = "Anchor a reviewed, clean and fully tracked checkout without a managed task"
+    need(not flow.active(root), message + ". Finish or archive the active task first")
     need(tree is not None, "Git tracks two spellings of one accented file name. Keep one of them")
-    need("lite" in cfg and not flow.active(root) and not ws.safe(root, ws.CACHE + "relay.json").exists(), message)
+    need("lite" in cfg and not ws.safe(root, ws.CACHE + "relay.json").exists(), message)
     odd = sorted(set(tree) ^ set(files))
     need(not odd, message + ". Check " + ", ".join(odd[:3]))
-    need(not git(root, "status", "--porcelain=v1", "--untracked-files=no")
-         and tree == _tree(root, True) and _identity(root) == commit, message)
+    edited = git(root, "status", "--porcelain=v1", "--untracked-files=no", "-z", raw=True).decode("utf8").split("\0")
+    need(edited == [""], message + ". Commit or restore " + ", ".join(row[3:] for row in edited if row[2:3] == " ")[:300])
+    need(tree == _tree(root, True) and _identity(root) == commit, message)
     existing = _load(root, BASE)
     if sibling is not None:
         from relay import git_dirs
@@ -291,8 +312,9 @@ def anchor(root, commit, *, sibling=None, advance=False):
              "Checkout changed during verification")
     elif existing and existing.get("commit") != commit:
         need(existing.get("config") != ws.digest(cfg) or existing.get("engine") != ws.engine()
-             or existing.get("binding") != ws.digest(ws.read(root, ws.LOCK)),
-             "Keep the existing baseline during edits. Use lite --advance after managed verification")
+             or existing.get("binding") != ws.digest(ws.read(root, ws.LOCK)) or _integrated(root, cfg, commit),
+             "Keep the existing baseline during edits. Use lite --advance after managed verification, or anchor "
+             "a commit that the remote main branch already contains. Run git fetch first")
     record = dict(checkout=ws.checkout(root), engine=ws.engine(), commit=commit, files=files, tree=tree,
                   epoch=secrets.token_hex(16), config=ws.digest(cfg), binding=ws.digest(ws.read(root, ws.LOCK)))
     _store(root, LAST, {})
@@ -300,7 +322,7 @@ def anchor(root, commit, *, sibling=None, advance=False):
     return dict(status="anchored", base=commit, level=plan["level"], release_evidence=False)
 
 
-def _protected(path):
+def _protected(path, tests=False):
     p = PurePosixPath(path.lower())
     # A recursive prose or translation area must not turn a program into a label.
     program = p.suffix not in CATALOGS
@@ -308,7 +330,8 @@ def _protected(path):
             or program and set(p.parts[:-1]) & {"docs", "locales", "l10n", "i18n"}
             or p.name.endswith((".entitlements", ".plist", ".gradle", ".gradle.kts", ".lock",
                                 ".sh", ".ps1", ".cmd", ".bat", ".xcconfig", ".sql", ".pem", ".key"))
-            or set(p.parts) & {"tests", "test", "scripts", "tools", "gradle", "ci", "buildsrc"}
+            or not tests and set(p.parts) & TEST_FOLDERS
+            or set(p.parts) & {"scripts", "tools", "gradle", "ci", "buildsrc"}
             or "capturecontroller" in p.name
             or set(p.parts) & {"capture", "recorder"})
 
@@ -325,13 +348,29 @@ def _matches(name, pattern):
     return all(fnmatchcase(part, pat) for part, pat in zip(path, glob))
 
 
+def _mapped_test(name, areas):
+    """Is this a test file in a folder that the project mapped by its own name, not only through a wider path?"""
+    leaf = PurePosixPath(name).name
+    return bool(TEST_FILE.match(leaf) and not TEST_SETUP.search(leaf) and any(
+        _matches(name, pattern) and set(pattern.lower().split("/")[:-1]) & TEST_FOLDERS
+        for area in areas for pattern in area["paths"]))
+
+
+def _picture(suffix, data):
+    return (type(data) is bytes and suffix in PICTURES and data.startswith(PICTURES[suffix])
+            and (suffix != ".webp" or data[8:12] == b"WEBP"))
+
+
 def _versions(root, base, changes, pending):
-    """Read each distinct prior version once per preview. Bound the complete response first."""
+    """Read each distinct prior version once per preview. Bound the complete response first.
+
+    A deleted version is an empty text. Anything other than text stays bytes.
+    """
     ids = {name: ([base["tree"][name][1]] if name in base["tree"] else []) + pending.get(name, [])
            for name in changes}
-    unique = sorted({oid for row in ids.values() for oid in row})
+    unique = sorted({oid for row in ids.values() for oid in row if oid})
     if not unique:
-        return {name: [] for name in changes}
+        return ids
     need(all(OID.fullmatch(oid) for oid in unique), "Check the lite anchor")
     request = ("\n".join(unique) + "\n").encode("ascii")
     headers = git(root, "cat-file", "--batch-check", payload=request, raw=True).splitlines()
@@ -347,19 +386,17 @@ def _versions(root, base, changes, pending):
     if sum(sizes) > 32 * 1024**2:
         return None
     stream = git(root, "cat-file", "--batch", payload=request, raw=True)
-    position, texts = 0, {}
+    position, texts = 0, {"": ""}
     for key, header, size in zip(unique, headers, sizes):
         start = position + len(header) + 1
         end = start + size
         if stream[position:start] != header + b"\n" or stream[end:end + 1] != b"\n":
             return None
         raw = stream[start:end]
-        if b"\0" in raw:
-            return None
         try:
-            texts[key] = raw.decode("utf-8-sig")
+            texts[key] = raw if b"\0" in raw else raw.decode("utf-8-sig")
         except UnicodeError:
-            return None
+            texts[key] = raw
         position = end + 1
     if position != len(stream):
         return None
@@ -828,6 +865,26 @@ def _signals(side, signal):
         yield line, (hit.start() - begin, last, tail, hit.group())
 
 
+def _switched(prior, current, blocks):
+    """Can an edited comment sign, text mark or condition switch the unchanged code around it on or off?"""
+    conditions = any(re.match(r"\s*#\s*endif\b", line) for line in (*prior, *current))
+    old = new = 0
+    for i, j, size in blocks:
+        if _open_marks(prior[old:i], conditions) != _open_marks(current[new:j], conditions):
+            return True
+        old, new = i + size, j + size
+    return False
+
+
+def _weaker(prior, current):
+    """Could an edit of a test file remove an existing test or switch it off?"""
+    rest = iter(current)
+    if len(prior) + len(current) > 6000 or not all(line in rest for line in prior):
+        return True
+    return (any(SKIPPED.search(line) for line in Counter(current) - Counter(prior))
+            or _switched(prior, current, SequenceMatcher(None, prior, current).get_matching_blocks()))
+
+
 def _sensitive_change(prior, current, resource):
     """Require full review unless each sensitive operation is in an unchanged block."""
     if prior == current:
@@ -836,14 +893,8 @@ def _sensitive_change(prior, current, resource):
     if len(prior) + len(current) > 6000:
         return True
     blocks = SequenceMatcher(None, prior, current).get_matching_blocks()
-    if not resource:
-        # A moved comment sign or condition can switch an unchanged operation on or off.
-        conditions = any(re.match(r"\s*#\s*endif\b", line) for line in (*prior, *current))
-        old = new = 0
-        for i, j, size in blocks:
-            if _open_marks(prior[old:i], conditions) != _open_marks(current[new:j], conditions):
-                return True
-            old, new = i + size, j + size
+    if not resource and _switched(prior, current, blocks):
+        return True
     for index, side in enumerate((prior, current)):
         for start, hit in _signals(side, signal):
             line = side[start]
@@ -881,7 +932,7 @@ def _classify(root, cfg, base, files, changes, pending):
     ranks = [0]
     history = _versions(root, base, changes, pending)
     if history is None:
-        return "full", ["large, binary or unconfirmed Git inputs"], []
+        return "full", ["large or unconfirmed Git inputs. LITE reads up to 2 MB per file"], []
 
     def raise_to(tier, reason):
         ranks.append(TIERS.index(tier))
@@ -889,11 +940,14 @@ def _classify(root, cfg, base, files, changes, pending):
             reasons.append(reason)
 
     for name in changes:
-        if _protected(name) or name not in files or before.get(name, [None, 0])[1] != files[name][1]:
-            return "full", ["protected, deleted or mode changed: " + name], []
+        gone, test = name not in files, _mapped_test(name, spec["areas"])
+        if (_protected(name, test) or before.get(name, [None, 0])[1] != (0 if gone else files[name][1])
+                or gone and test):
+            return "full", ["protected, deleted test or mode changed: " + name], []
         matches = [a for a in spec["areas"] if any(_matches(name, pat) for pat in a["paths"])]
         if not matches:
-            return "full", ["unmapped: " + name], []
+            return "full", ["unmapped: " + name + ". Add its path to lite.areas after review. "
+                            "Keep private notes and screenshots outside the project"], []
         for area in matches:
             if area["tier"] == "full":
                 return "full", ["protected area: " + name], []
@@ -902,9 +956,20 @@ def _classify(root, cfg, base, files, changes, pending):
             checks.extend(area["checks"])
         path = ws.safe(root, name)
         suffix = path.suffix.lower()
-        if path.stat().st_size > 2 * 1024**2:
-            return "full", ["large or uncertain inputs"], []
-        data = path.read_bytes()
+        if gone:
+            raise_to("standard", "deleted: " + name)
+            data = b""
+        elif path.stat().st_size > 2 * 1024**2:
+            return "full", ["larger than 2 MB: " + name], []
+        else:
+            data = path.read_bytes()
+        versions = ([] if name in before else [""]) + history[name]
+        if _picture(suffix, data) or any(type(v) is bytes for v in versions):
+            # Another image under the same name needs a person who looks at it, not the managed cycle.
+            if not all(_picture(suffix, v) for v in (*versions, data) if v):
+                return "full", ["binary input: " + name], []
+            raise_to("standard", "picture: " + name)
+            continue
         if b"\0" in data:
             return "full", ["binary input: " + name], []
         try:
@@ -918,13 +983,15 @@ def _classify(root, cfg, base, files, changes, pending):
             code.append(name)
             if len(code) > 20:
                 return "full", ["large scope"], []
-        versions = history[name]
-        if name not in before:
-            versions.insert(0, "")
         signal = EXECUTABLE if resource else DANGER
         if any(UNCERTAIN_BREAK.search(v) and signal.search(v) for v in (*versions, text)):
             return "full", ["ambiguous line break in sensitive file: " + name], []
         prior = versions[0].splitlines()
+        if test:
+            raise_to("standard", "test: " + name)
+            # The checks run the current files, so only the baseline and the current text matter here.
+            if name in before and _weaker(prior, text.splitlines()):
+                return "full", ["removed or conditional test code: " + name], []
         sensitive = signal.search(versions[0])
         review = not resource and (suffix in {".xml", ".json"} or REVIEW.search(versions[0]))
         for version in versions[1:] + [text]:
@@ -948,8 +1015,17 @@ def _classify(root, cfg, base, files, changes, pending):
                 raise_to("standard", "review signal: " + name)
             prior = current
     signals = set(assess(changed=code)["reasons"])
-    if signals - {"wide-change"} or len(code) > 20:
-        return "full", sorted(signals) or ["large scope"], []
+    if len(code) > 20:
+        return "full", ["large scope"], []
+    for name in code if signals - {"wide-change"} else ():
+        words = sorted(set(assess(changed=[name])["reasons"]) - {"wide-change"})
+        if not words:
+            continue
+        # LoginView can be an ordinary screen. Only a map that names this file shows that somebody checked.
+        if not any(name in area["paths"] for area in spec["areas"]):
+            return "full", [", ".join(words) + ": " + name + ". List this exact path in lite.areas after review "
+                            "if the file holds no such logic"], []
+        raise_to("standard", ", ".join(words) + ": " + name)
     if len(code) > 6 or "wide-change" in signals:
         raise_to("standard", "wide change")
     return TIERS[max(ranks)], reasons, list(dict.fromkeys(checks))
@@ -962,20 +1038,17 @@ def _measured(cfg):
     return set.intersection(*groups) if groups else set()
 
 
+def _hinted(names, hints):
+    """Name the file behind a stronger control. A bare refusal does not show what to look at."""
+    return next(name for name in sorted(names) if set(discover([name])["hints"]) & hints)
+
+
 def _hidden(root, name, spec, measured=()):
     """Name an ignored input that could change the checks. An empty string means local state only."""
     try:
         return _ignored(root, name, spec, measured)
     except OSError:
         return name  # A folder that cannot be read could hold anything.
-
-
-def _finder(path):
-    """Recognize Finder's own file by its header, so that a build input cannot hide under this name."""
-    if not path.is_file():
-        return False
-    with path.open("rb") as stream:
-        return stream.read(len(FINDER)) == FINDER
 
 
 def _bytecode(path):
@@ -994,7 +1067,7 @@ def _ignored(root, name, spec, measured):
     if ws.link(path.lstat()):
         return name
     # Finder writes its file into any folder that somebody opens, including a mapped one.
-    if leaf.casefold() == ".ds_store" and _finder(path):
+    if leaf.casefold() == ".ds_store" and lanes.finder(path):
         return ""
     if leaf == "__pycache__" and name + "/**" in spec.get("ignored", []):
         return "" if _bytecode(path) else name
@@ -1012,7 +1085,8 @@ def _ignored(root, name, spec, measured):
         return name if stale or not _bytecode(path) else ""
     if name == ".claude":
         return inside() if path.is_dir() else name
-    if name == ".claude/settings.local.json":
+    # Personal permissions, and the preview servers that Claude starts. A build reads neither.
+    if name in (".claude/settings.local.json", ".claude/launch.json"):
         return "" if path.is_file() else name
     if name == ".claude/worktrees":
         return inside() if path.is_dir() else name
@@ -1042,8 +1116,8 @@ def _ignored(root, name, spec, measured):
 
 def _chain(root, anchor, head):
     """List the commits to replay. A merge is transparent only when it adds nothing to its checked branch."""
-    rows = git(root, "rev-list", "--topo-order", "--max-count=33", "--format=%T%x20%P", anchor + ".." + head).splitlines()
-    if len(rows) % 2 or not 0 < len(rows) <= 64:
+    rows = git(root, "rev-list", "--topo-order", "--max-count=%d" % (HISTORY + 1), "--format=%T%x20%P", anchor + ".." + head).splitlines()
+    if len(rows) % 2 or not 0 < len(rows) <= 2 * HISTORY:
         return None
     known = {}
     for title, row in zip(rows[::2], rows[1::2]):
@@ -1094,9 +1168,15 @@ def _history(root, base, head, tree):
             headers.append(record)
             continue
         desc, name = record.split(), ws.portable(next(stream, ""))
-        if not headers or len(desc) != 5 or name not in tree:
+        if not headers or len(desc) != 5 or not name:
             return None
         old, mode, before, oid, status = desc
+        if status == "D":
+            if old != ":100644" or mode.strip("0") or oid.strip("0") or expected.get(name) != ["100644", before]:
+                return None
+            del expected[name]
+            pending.setdefault(name, []).append("")
+            continue
         if (mode not in ("100644", "100755") or not OID.fullmatch(oid) or status not in ("A", "M")
                 or (status == "A" and (name in expected or mode != "100644" or old != ":000000"
                                        or before != "0" * len(oid)))
@@ -1140,8 +1220,14 @@ def preview(root, cfg, risks=(), level=None, files=None, exclusions=None, *, cur
     if base["engine"] != current["engine"]:
         return full("checkout, engine or project policy changed")
     lock = ws.read(root, ws.LOCK)
-    if not compatible(lock, current) or not ws.has_notice(ws.safe(root, ws.binding(root)).read_bytes()):
-        return full("binding or discovery changed")
+    if not ws.compatible(lock, current):
+        old, new = (set(view["discovery"]["signals"]) for view in (lock, current))
+        return full("binding or discovery changed" + "".join(
+            ". %s project features: %s" % (word, ", ".join(sorted(names)))
+            for word, names in (("New", new - old), ("Missing", old - new)) if names)
+            + ". Inspect adapt, or upgrade after an update of Loomix")
+    if not ws.has_notice(ws.safe(root, ws.binding(root)).read_bytes()):
+        return full("binding or discovery changed. The Loomix notice in the project rules is missing")
     profiles, floor, _ = ws.policy(current["discovery"], cfg, level)
     if (floor in ("critical", "release") or cfg["floor"] == "strict" or cfg["models"]
             or set(profiles) & {"native", "backend", "persistence", "data", "stateful", "automation"}
@@ -1150,20 +1236,26 @@ def preview(root, cfg, risks=(), level=None, files=None, exclusions=None, *, cur
     prior = base["files"]
     changed = sorted(n for n in prior.keys() | files.keys() if prior.get(n) != files.get(n))
     if set(current["discovery"]["hints"]) & {"sqlite", "telegram"}:
-        return full("change has stronger mandatory controls")
+        return full("project has stronger mandatory controls: " + _hinted(files, {"sqlite", "telegram"}))
     tree, index = _tree(root, commit=head), _tree(root, True)
     if len(changed) > 512 or tree is None or index is None:
         return full("large change, hidden index flags or two spellings of one file name")
-    if (set(tree) - files.keys() or set(index) - files.keys() or prior.keys() - index.keys()
-            or prior.keys() - tree.keys() or tree.keys() - index.keys()):
-        return full("deleted or hidden tracked input")
+    known = prior.keys() | tree.keys() | index.keys()
+    for name in sorted(known):
+        # A file on disk that Git or the inventory no longer lists would leave the comparison unnoticed.
+        if os.path.lexists(root / name) if name not in files else name not in index:
+            return full("tracked input is hidden or no longer tracked: " + name)
+        if name not in files and any(entry.get(name, ["100644"])[0] != "100644" for entry in (base["tree"], tree, index)):
+            return full("deleted link or program: " + name)
     if index.keys() - tree.keys() and git(root, "diff", "--ita-invisible-in-index", "--name-only",
                                           "--no-renames", "--no-ext-diff", "--no-textconv",
                                           "--diff-filter=A", "-z", "--", raw=True):
         return full("intent-to-add index entry")
     pending = _history(root, base, head, tree)
     if pending is None:
-        return full("hidden or deleted committed input, mode change or complex history")
+        if len(git(root, "rev-list", "--max-count=%d" % (HISTORY + 1), base["commit"] + ".." + head).split()) > HISTORY:
+            return full("more than %d commits since the baseline. Set a new one as references/lite.md describes" % HISTORY)
+        return full("hidden committed input, mode change or complex history")
     for name in index:
         if ((name in prior and index[name][0] != base["tree"][name][0])
                 or (name not in prior and index[name][0] != "100644")):
@@ -1183,12 +1275,17 @@ def preview(root, cfg, risks=(), level=None, files=None, exclusions=None, *, cur
                 return full("partial staging or index mismatch")
         if name in tree and index[name][0] != tree[name][0]:
             return full("staged mode change")
+    # The same holds for a deletion, whether it is committed or only on disk.
+    for name in [n for n, row in pending.items() if n not in files and not row[-1]]:
+        pending[name].pop()
+        if not pending[name]:
+            del pending[name]
     # A reverted edit leaves the files as they were, but its committed version is still inspected.
     changed = sorted(set(changed) | pending.keys())
     if len(changed) > 512:
         return full("large or uncertain inputs")
     if set(discover(changed)["hints"]) & {"browser", "sqlite", "telegram"}:
-        return full("change has stronger mandatory controls")
+        return full("change has stronger mandatory controls: " + _hinted(changed, {"browser", "sqlite", "telegram"}))
     if not changed:
         return dict(tier="clean", status="clean", checks=[], reasons=[], release_evidence=False,
                     next="Preview again after editing")
@@ -1206,15 +1303,15 @@ def preview(root, cfg, risks=(), level=None, files=None, exclusions=None, *, cur
                 next="Review the diff and checks, then run lite --run --trust " + token)
 
 
-def compatible(lock, current):
-    """Only local previews may tolerate new paths within the same discovery contract."""
-    def facts(view):
-        d = view["discovery"]
-        return [view["version"], view["engine"], dict(d, signals=sorted(d["signals"]))]
-    return facts(lock) == facts(current)
+def _tail(stream):
+    """Print the last lines of a failed command in the terminal only. Nothing is stored."""
+    stream.seek(max(0, stream.seek(0, os.SEEK_END) - 32768))
+    text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]|[^\S\n]*\r", "", stream.read().decode("utf8", "replace"))
+    print("\n".join("".join(c for c in line if c.isprintable() or c == "\t") for line in text.splitlines()[-60:]),
+          file=sys.stderr)
 
 
-def _check(root, cfg, key):
+def _check(root, cfg, key, show=False):
     extra = cfg["lite"].get("checks", {})
     if key not in extra:
         check = next(c for c in cfg["checks"] if c["id"] == key)
@@ -1226,13 +1323,32 @@ def _check(root, cfg, key):
         args[0] = sys.executable
     need(not args[0].rstrip(" .").lower().endswith((".cmd", ".bat")), "Use a reviewed executable")
     args[0] = check_inputs.launcher(root, args[0])
-    worker.run(args, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-               stderr=subprocess.DEVNULL, check=True, shell=False,
-               timeout=cfg["lite"].get("timeout_seconds", 300))
+    # A file, because a background helper of the build could keep a pipe open.
+    with tempfile.TemporaryFile() if show else contextlib.nullcontext(subprocess.DEVNULL) as stream:
+        try:
+            worker.run(args, cwd=root, stdin=subprocess.DEVNULL, stdout=stream, stderr=stream, check=True, shell=False,
+                       timeout=cfg["lite"].get("timeout_seconds", 300))
+        except (subprocess.SubprocessError, OSError):
+            if show:
+                _tail(stream)
+            raise
     return "exit-zero"
 
 
-def _run(root, cfg, item, author):
+def _advice(cfg, key, error):
+    """Say how to see the reason, without repeating output that could be private."""
+    if isinstance(error, subprocess.TimeoutExpired):
+        return "Check %s reached its time limit. Review lite.timeout_seconds, then preview again" % key
+    argv = cfg["lite"].get("checks", {}).get(key)
+    if argv and isinstance(error, subprocess.CalledProcessError):
+        return "Check failed: %s. %s, or repeat lite --run with --show-output. Fix it and preview again" % (
+            key, gate.failure(argv, error.returncode))
+    if ws.told(error):
+        return "%s. Fix it and preview again" % error
+    return "Check failed: %s. Review its command in .loom/project.json" % key
+
+
+def _run(root, cfg, item, author, show=False):
     from parallel import activity
     from resources import slots
     row = dict(diff=item["diff"], run=secrets.token_hex(16), author=author,
@@ -1244,7 +1360,7 @@ def _run(root, cfg, item, author):
                 need(preview(root, ws.config(root)) == item, "Checkout changed while waiting. Preview lite again")
                 start = time.monotonic()
                 try:
-                    row["completed"][key] = _check(root, cfg, key)
+                    row["completed"][key] = _check(root, cfg, key, show)
                 except worker.Pending:
                     row.update(status="pending", failed=key)
                     _store(root, LAST, row)
@@ -1253,10 +1369,12 @@ def _run(root, cfg, item, author):
                     row["failed"] = key
                     row["status"] = "failed"
                     row["error"] = "timeout" if isinstance(error, subprocess.TimeoutExpired) else "check failed"
+                    advice = _advice(cfg, key, error)
                 row["seconds"][key] = round(time.monotonic() - start, 3)
             if row["status"] == "failed":
                 _store(root, LAST, row)
-                return dict(item, **row, next="Inspect the failed check locally, fix and preview again")
+                return dict(item, **row, next=advice)
+    check_inputs.remember(root, cfg, item["checks"], local=True)
     need(preview(root, ws.config(root)) == item, "Checkout changed during checks. Preview lite again")
     row["status"] = "review" if item["tier"] == "standard" else "passed"
     _store(root, LAST, row)
@@ -1269,6 +1387,7 @@ def command(root, a):
     cfg = ws.config(root)
     need("lite" in cfg, "Review references/lite.md and configure lite in .loom/project.json first")
     need(not a.finding or a.approve, "Use --finding only with --approve RUN")
+    need(a.run or not a.show_output, "Use --show-output only with --run")
     if a.anchor_from is not None or a.advance:
         return anchor(root, _identity(root), sibling=a.anchor_from, advance=a.advance)
     if a.anchor is not None:
@@ -1283,7 +1402,7 @@ def command(root, a):
         need(a.trust == item["diff"], "Review lite preview and supply its exact --trust fingerprint")
         need(a.session and re.fullmatch(r"[\w.-]{1,96}", a.session), "Use --session ID before lite")
     if a.run:
-        return _run(root, cfg, item, a.session)
+        return _run(root, cfg, item, a.session, a.show_output)
     row = _load(root, LAST)
     valid = (row.get("diff") == item["diff"] and row.get("status") in ("passed", "review")
              and set(row["completed"]) == set(item["checks"]) == set(row["seconds"])
@@ -1296,7 +1415,8 @@ def command(root, a):
         row.update(status="passed", reviewer=a.session, finding=a.finding.strip())
         _store(root, LAST, row)
     if not valid:
-        return dict(item, status="missing")
+        other = check_inputs.explain(check_inputs.drift(root, cfg, item["checks"], local=True)) if row else ""
+        return dict(item, status="missing", **(dict(next=other) if other else {}))
     if item["tier"] == "standard" and not (row.get("reviewer") and row.get("finding")
                                          and row["reviewer"].casefold() != row["author"].casefold()):
         return dict(item, status="review", run=row["run"], next="Obtain a separate review of this run")

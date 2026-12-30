@@ -596,7 +596,8 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
                 self.ui.write_bytes(b"final")
                 self.git("add", ".")
                 self.git("commit", "-qm", "Later version")
-                self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+                # A file that came back is an ordinary edit. Its earlier versions are inspected as usual.
+                self.assertEqual(self.cli("lite", code=int(data is not None))["tier"], "full" if data else "lite")
                 self.git("reset", "-q", "--hard", self.base)
 
     def test_history_is_batched_and_bounded_even_with_empty_commits(self):
@@ -616,7 +617,8 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
             self.assertEqual(reads.call_count, 1)
             self.assertEqual(engine.call_count, 1)
         self.git("commit", "--allow-empty", "-qm", "Commit 33")
-        self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+        with patch.object(lite, "HISTORY", 32):
+            self.assertEqual(self.cli("lite", code=1)["tier"], "full")
 
     def test_history_rejects_incomplete_batches(self):
         self.ui.write_bytes(b"changed")
@@ -782,7 +784,9 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
     def test_strict_rules_and_new_paths(self):
         self.file("Sources/App/UI/Header.swift", "struct Header {}")
         self.assertEqual(self.cli("route", "ui", "--with-plan")["mode"], "LITE")
-        self.cli("plan", code=2)
+        plan = self.cli("plan")  # The managed plan needs no adapt either, and it covers the new file.
+        self.file("Sources/App/UI/Header.swift", "struct Header { let title = 1 }")
+        self.assertNotEqual(self.cli("plan")["candidate"], plan["candidate"])
         self.assertEqual(self.cli("lite", "--risk", "data", code=1)["tier"], "full")
         self.file(".loom/new.json", "{}")
         self.assertEqual(self.cli("lite", code=1)["tier"], "full")
@@ -802,7 +806,7 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
             self.assertEqual(self.cli("lite", code=1)["tier"], "full")
             p.unlink() if old is None else p.write_bytes(old)
         self.ui.unlink()
-        self.assertEqual(self.cli("lite", code=1)["tier"], "full")
+        self.assertEqual(self.cli("lite")["tier"], "standard")
 
     def test_standard_requires_separate_review_on_this_run(self):
         self.ui.write_bytes(b"URLSession.shared")
