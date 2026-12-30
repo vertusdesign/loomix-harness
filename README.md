@@ -2,7 +2,7 @@
 
 **Keep everyday work simple. Bring in a second opinion when the decision warrants it.**
 
-[Illustrated offline guide](GUIDE.html) · [Public releases](https://github.com/vertusdesign/loomix-harness/releases) · [Changes](CHANGELOG.md) · [Upgrade from Loom Lite](#upgrade-an-adapted-project)
+[Illustrated offline guide](GUIDE.html) · [Public releases](https://github.com/vertusdesign/loomix-harness/releases) · [Changes](CHANGELOG.md) · [Sources and authors](SOURCES.md) · [Upgrade from Loom Lite](#upgrade-an-adapted-project)
 
 Loomix Harness, formerly Loom Lite, gives coding agents a repeatable way to understand a project, pick the right checks and verify what will actually ship. A portable skill guides the conversation. A local Python CLI checks evidence. The core needs Python 3.9+ with the standard library and SQLite. Bring your own target SDKs, trusted host and independent reviewers.
 
@@ -285,4 +285,4 @@ python -I -B -m unittest discover -s tests -v
 python -I -B scripts/loomix.py inspect
 ~~~
 
-[Changelog](CHANGELOG.md) · [License](LICENSE) · [Attribution](ATTRIBUTION.md) · [Source notes](SOURCES.md)
+[Changelog](CHANGELOG.md) · [License](LICENSE) · [Attribution](ATTRIBUTION.md) · [Source register](SOURCES.md) · [Review upstream changes](SOURCES.md#maintaining-the-register)

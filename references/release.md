@@ -6,6 +6,10 @@ Trace one requirement through source, build, resulting package and intended dist
 
 Separate preparation, upload, submission and rollout. Only carry out effects within actual authorization. Inspect current state before retrying a consequential write. A completed upload does not prove availability to users.
 
+## Checking Loomix sources
+
+For changes that draw on external work, update the [source register](../SOURCES.md) alongside the affected feature. Follow the [review procedure](../SOURCES.md#maintaining-the-register). Check the credit, terms, revision and scope against the original evidence. Resolve pending dates and versions from the integration history before release. Keep attribution, earlier records and license notices intact. In a full source checkout run `python -I -B -X utf8 tests/source_register.py --history` and the source register tests.
+
 ## Verifying a Loomix candidate locally
 
 1. Freeze the integrated revision after independent product and technical review. Exercise negative controls for unfinished fixtures, missing cases, a changed SDK and an interrupted worker. Preserve the native qualification path. Repeat the review and affected checks after a material fix.

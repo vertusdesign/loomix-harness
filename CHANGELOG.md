@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Trace methods, formats, code and guidance to their authors in the [source register](SOURCES.md). Compare recorded revisions with upstream changes or [export the register](SOURCES.md#maintaining-the-register) for review.
 - Check dates, repeated sources and counterevidence with recent-research and signals. Compare reported video measurements and optional local file bytes with media-check.
 - Route docx, xlsx, pptx and cli-adapter independently. Extend motion style exploration, defect verification and defensive retesting. No third-party installation is required.
 
