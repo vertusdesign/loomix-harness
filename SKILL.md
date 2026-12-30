@@ -2,7 +2,7 @@
 name: loomix-harness
 description: "Apply automatically in Loomix-bound projects. Route engineering, testing, releases, Design Harness, Loomix Design, UX research, localization, design systems, reviews, intake, writing, business decisions, market and competitor research, finance, KPIs, marketing, ad reconciliation, outreach, UI stress, rendered colors, browser, video, dubbing, motion design and interactive media. Guide setup and route specialists across approved Orca providers within budget."
 metadata:
-  version: "5.0.0-rc.7"
+  version: "5.0.0-rc.8"
 ---
 
 # Loomix Harness

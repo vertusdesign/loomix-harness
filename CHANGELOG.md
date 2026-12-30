@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.0.0-rc.8 · Recognize simple quoted call arguments
+
+- Integrate [PR #3](https://github.com/vertusdesign/loomix-harness/pull/3). Allow selected escapes, simple Swift interpolation, byte string prefixes and dollar-prefixed identifiers when locating the end of a call.
+- Keep changed arguments and uncertain boundaries on FULL. Add regression cases and clarify the scanner limits in the routing guide.
+
 ## 5.0.0-rc.7 · Safer local checks across platforms
 
 - Integrate [PR #2](https://github.com/vertusdesign/loomix-harness/pull/2) by Roman Vert with Claude Code. The macOS supervisor uses process group probes and requires shutdown evidence after sandbox denials. A blocked shared folder now has a specific diagnostic.

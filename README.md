@@ -1,4 +1,4 @@
-# Loomix Harness 5.0 RC7
+# Loomix Harness 5.0 RC8
 
 **Keep everyday work simple. Bring in a second opinion when the decision warrants it.**
 
@@ -9,6 +9,10 @@ Loomix Harness, formerly Loom Lite, gives coding agents a repeatable way to unde
 **First visit?** Open [GUIDE.html](GUIDE.html) from the download in any modern browser. It works offline. Then tell your agent “Connect Loomix to this project, keep our current checks and show me what is missing.” Choose defaults to keep working or guided setup to decide how much the agent may do.
 
 **Start here** · [Install](#use-a-trusted-installation) · [Connect](#connect-and-adapt) · [Upgrade or roll back](#upgrade-an-adapted-project) · [Verify a change](#work-and-verify) · [Try the examples](#try-it-offline)
+
+## What changes in RC8
+
+An unchanged file operation with simple quoted arguments can use STANDARD when you edit another line. The scanner recognizes selected escapes, simple Swift interpolation, Python byte strings and dollar-prefixed identifiers. Changed arguments and uncertain call boundaries still require FULL. See [the routing guide](references/routing.md#local-iteration).
 
 ## What changes in RC7
 
@@ -191,7 +195,7 @@ python -I -B -X utf8 scripts/loomix.py localization --input examples/localizatio
 
 Fix a label, run the translation check and commit. If the checked files are identical, that commit preserves the local result. Edit again and Loomix checks the new version. A small bug fix can use the same [reviewed path map](references/routing.md#local-iteration). A change to capture permissions, signing or an unknown dependency still takes the full route.
 
-Start with the [macOS](references/macos.md) or [Wear OS](references/wff.md) examples offered by setup. A fresh worktree can confirm an identical starting point with a sibling checkout. It gets its own checks and reviews. See [local iteration](references/lite.md) for the limits and the optional [Claude Code reminder](references/agents.md#claude-code-local-checks). Package version `5.0.0-rc.7`.
+Start with the [macOS](references/macos.md) or [Wear OS](references/wff.md) examples offered by setup. A fresh worktree can confirm an identical starting point with a sibling checkout. It gets its own checks and reviews. See [local iteration](references/lite.md) for the limits and the optional [Claude Code reminder](references/agents.md#claude-code-local-checks). Package version `5.0.0-rc.8`.
 
 ## What changes in RC4
 
