@@ -59,7 +59,8 @@ UNCERTAIN_BREAK = re.compile(r"[\v\f\x1c-\x1e\x85\u2028\u2029]|\r(?!\n)")
 # Match from the current position only. A gap makes the end of the call uncertain.
 CALL_TOKEN = re.compile(
     r'''[\w\s.,:\[\]{}=&>+!@]+|[()]|-(?!-)|\?(?![()"'>])|//[^(\\]*\Z|'''
-    r'''(?<!\w)"[^"\\{$]*"(?!")|(?<!\w)'[^'"\\{()]*'(?!')|'''
+    r'''(?:(?<!\w)|(?<=\Wb))"(?:[^"\\{$]|(?<!\#)\{|\\[nrt0\\]|\\\([\w.]+(?:\(\))?\))*"(?!")|'''
+    r'''\$(?=\w)|(?<!\w)'[^'"\\{()]*'(?!')|'''
     r'''(?P<single>(?<=[a-zA-Z_]\.)#(?=\w)|`(?:[^`$\\()]|\$\{\w+(?:\.\w+)*\})*`)'''
 )
 REVIEW = re.compile(r"URLSession|https?://|NWConnection|OkHttp|\bactor\b|DispatchQueue|"
