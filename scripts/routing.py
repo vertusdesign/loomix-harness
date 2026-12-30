@@ -110,6 +110,10 @@ METHODS = {
     "bridges": ("bridges",),
     "memory": ("memory",),
 }
+# Guides that can accompany a mapped edit. They add advice, never a check, an effect or a wider scope.
+ADVICE = {"render-audit", "ui-stress", "accessibility", "visual", "proofread", "agent-patterns", "loop-check",
+          "media-check"}
+MAPPED = {"change", "debug", "ui", "feature", "localization", "translate"} | ADVICE
 INTENTS = sorted(set(METHODS) | TEXT | {"consult", "resume"})
 SCOPES = {"mechanical": "MICRO", "local": "FAST", "unknown": "FULL"}
 ALL = {m for group in METHODS.values() for m in group} | {"workflow", "writing", "wff", "macos", "lite"}
@@ -436,9 +440,7 @@ def command(root, a):
     route_view = []
 
     def project(now):
-        if (not now and set(a.intent) & BUILD and set(a.intent) <= {"change", "debug", "ui", "feature", "localization", "translate",
-                                                                   "render-audit", "ui-stress", "accessibility",
-                                                                   "visual", "proofread"}
+        if (not now and set(a.intent) & BUILD and set(a.intent) <= MAPPED
                 and not a.risk and not a.level):
             cfg = ws.config(root)
             if "lite" in cfg:

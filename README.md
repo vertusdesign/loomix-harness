@@ -159,7 +159,7 @@ Risk floors increase from light and standard through strict (boundaries, recover
 
 ## Try it offline
 
-From a reviewed distribution, use a fresh output filename. These examples need no project binding.
+From a reviewed distribution, use a fresh output filename. These examples need no project binding. Where only `python3` exists, as on macOS and many Linux systems, use it in place of `python`. On Windows you can use `py -3`.
 
 ~~~sh
 python -I -B -X utf8 scripts/loomix.py --version

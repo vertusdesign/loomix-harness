@@ -2,11 +2,13 @@
 from copy import deepcopy
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -171,6 +173,57 @@ class Deliverables(unittest.TestCase):
         self.cli(*args, code=2)
         video.unlink()
         self.cli(*args, code=2)
+
+    def refusal(self, *args):
+        proc = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", str(ROOT / "scripts/loomix.py"),
+                               "--root", str(self.home), "media-check", "--input", self.report.name, *args],
+                              cwd=self.home, capture_output=True, timeout=20)
+        text = proc.stderr.decode("utf8")
+        self.assertEqual((proc.returncode, proc.stdout, text.count("\n")), (2, b"", 1), text)
+        self.assertNotIn("private-case", text)
+        self.assertNotIn(self.home.name, text)
+        return text
+
+    def test_a_refused_export_names_its_cause_and_never_its_path(self):
+        self.report.write_text(json.dumps(sample("media-check")))
+        video = self.home / "private-case.mp4"
+        args = ("--file", video.name)
+        self.assertIn("was not found", self.refusal(*args))
+        video.write_bytes(b"")
+        self.assertIn("is empty", self.refusal(*args))
+        with video.open("wb") as stream:
+            stream.truncate(media_check.LIMIT + 1)  # Sparse where the file system allows it.
+        self.assertIn("larger than 64 MiB", self.refusal(*args))
+        (self.home / "private-case").mkdir()
+        for name in ("private-case", str(video), "../private-case.mp4", "https://invalid.example/private-case.mp4"):
+            with self.subTest(name=name):
+                self.assertIn("cannot be read", self.refusal("--file", name))
+        with video.open("r+b") as stream:
+            stream.truncate(1)
+        # The report is a separate input. Its problems keep the general message.
+        self.report.write_text("{}")
+        self.assertIn("Check local files, format", self.refusal(*args))
+        self.report.unlink()
+        self.assertIn("Check local files, format", self.refusal(*args))
+
+    def test_the_largest_accepted_export_is_read_in_full(self):
+        clip = self.home / "clip.mp4"
+        with patch.object(media_check, "LIMIT", 4):
+            clip.write_bytes(b"full")
+            self.assertEqual(media_check.export(self.home, clip.name), b"full")
+            clip.write_bytes(b"extra")
+            with self.assertRaisesRegex(ValueError, "larger than"):
+                media_check.export(self.home, clip.name)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "Named pipes and links need a POSIX system")
+    def test_links_and_pipes_are_refused_without_opening_them(self):
+        self.report.write_text(json.dumps(sample("media-check")))
+        (self.home / "clip.mp4").write_bytes(b"x")
+        (self.home / "link.mp4").symlink_to("clip.mp4")
+        os.mkfifo(self.home / "pipe.mp4")
+        for name in ("link.mp4", "pipe.mp4", "clip.mp4/private-case.mp4"):
+            with self.subTest(name=name):
+                self.assertIn("cannot be read", self.refusal("--file", name))
 
     def test_file_size_is_measured_even_if_the_report_omits_it(self):
         data = measured(b"abc")

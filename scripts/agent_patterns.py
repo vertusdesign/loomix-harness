@@ -82,6 +82,7 @@ def loop(data):
     best = len(requirements)
     elapsed = tokens = last_gain = 0
     seen, failures = set(), Counter()
+    closed = set()
     flags = []
     terminal = uncertain = repeated = False
     for pos, step in enumerate(steps, 1):
@@ -104,6 +105,8 @@ def loop(data):
             failures[step["tool"]] += 1
         elif event in ("observed", "verified"):
             failures.pop(step["tool"], None)
+        reopened = closed & remaining
+        closed |= requirements - remaining
         if len(remaining) < best:
             best, last_gain = len(remaining), pos
             seen.clear()
@@ -144,10 +147,13 @@ def loop(data):
     elif event == "transient":
         flags.append("transient-failure")
         advice = "check-retry-safety"
+    elif reopened:
+        flags.append("reopened-requirement")
+        advice = "inspect-regression"
     else:
         advice = "check-next-requirement"
     return report(flags, next=advice, usage=usage, exceeded=over, reached=at_limit,
-                  remaining=len(remaining), last_reduction=last_gain, since_reduction=stalled)
+                  remaining=len(remaining), reopened=len(reopened), last_reduction=last_gain, since_reduction=stalled)
 
 
 def reviews(data):

@@ -3,6 +3,7 @@
 from fnmatch import fnmatchcase
 from collections import Counter
 from difflib import SequenceMatcher
+from functools import lru_cache
 from hashlib import new as hasher
 from pathlib import Path, PurePosixPath
 import re
@@ -29,42 +30,107 @@ GUARDED = {"package.swift", "package.resolved", "makefile", "gnumakefile", "dock
            "go.sum", "go.work", "go.work.sum", "package-lock.json", "npm-shrinkwrap.json",
            "pnpm-lock.yaml", "gradle.properties", "gradle-wrapper.properties", "libs.versions.toml"}
 OUTPUTS = {".build", ".gradle", "build", "dist", "DerivedData"}
+# Disposable or personal folders that a project can accept by exact path after review.
+LOCAL_FOLDERS = OUTPUTS | {"node_modules", ".venv", "venv", "Pods", "target", "coverage", "out", "xcuserdata",
+                           ".vscode", ".cursor", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
 EDITOR_STATE = (".idea/workspace.xml", ".kotlin/sessions/*.salive",
                 ".swiftpm/xcode/package.xcworkspace/xcuserdata/*.xcuserdatad/UserInterfaceState.xcuserstate")
+# Window layout, scheme order and breakpoints of one person. Personal schemes stay visible.
+XCODE_STATE = {"UserInterfaceState.xcuserstate", "xcschememanagement.plist", "Breakpoints_v2.xcbkptlist",
+               "Expressions.xcexplist"}
 # A project can accept a whole editor folder after review. Command line builds do not read these.
 EDITOR_FOLDERS = {".idea/**", ".kotlin/**", ".swiftpm/xcode/**"}
 RESOURCES = {".strings", ".stringsdict", ".xcstrings", ".po", ".txt", ".md", ".rst"}
 CATALOGS = RESOURCES | {".json", ".xml", ".yaml", ".yml", ".arb", ".ftl", ".xlf", ".xliff", ".properties"}
 # Keep operation names visible even when a source file separates them from their arguments.
 OPERATIONS = (r"removeItem|trashItem|moveItem|copyItem|replaceItemAt|createFile|createDirectory|"
-              r"setAttributes|rmtree|deleteRecursively|deleteIfExists|writeBytes|writeText|"
+              r"setAttributes|rmtree|deleteRecursively|deleteIfExists|writeBytes|writeText|writeToFile|writeToURL|"
               r"requestAccess|CGRequestScreenCaptureAccess|CGWindowListCreateImage(?:FromArray)?|"
-              r"CGDisplayCreateImage(?:ForRect)?|captureScreenshot|captureImage|startCapture|createScreenCaptureIntent|"
-              r"openURL|startActivity|sendBroadcast|uploadTask|launchApplication")
-CALLS = (r"(?:unlink(?:at)?|Process|ProcessBuilder|FileOutputStream|"
-         r"\.\s*(?:delete|write|truncate|upload|uploadFile|uploadData|writeToFile|writeToURL)|"
-         r"(?:NSWorkspace|UIApplication)\s*\.\s*shared\s*\.\s*open|"
+              r"CGDisplayCreateImage(?:ForRect)?|captureScreenshot|captureImage|startCapture|createScreenCapture(?:Intent)?|"
+              r"(?<!on)openURL|startActivity|sendBroadcast|uploadTask|launchApplication|clearContents|writeObjects|openFileOutput")
+# The same functions passed by name, as in addCleanup(os.remove, path).
+FUNCTIONS = (r"\bos\s*\.\s*(?:remove|unlink|rmdir|removedirs|rename|replace|system)\b|"
+             r"\b(?:File|Files|Path)\s*::\s*delete\w*|\b(?:fs|fsp|promises)\s*\.\s*(?:unlink|rm|rmdir)(?:Sync)?\b")
+# One character, comment, text or group inside a call.
+ARGUMENT = r"""(?:[^()"'/#]|/(?!/)|#(?!\s)|(?://|#\s)[^\n]*|"[^"\n]*"|'[^'\n]*'|\((?:[^()]|\([^()]*\)){0,200}\))"""
+# Generic names count only together with their owner, so that .system(size: 12) stays a font.
+CALLS = (r"(?:(?:unlink(?:at)?|(?-i:(?<![a-z])Process)|ProcessBuilder|FileOutputStream|"
+         r"(?:\.|->)\s*(?:delete|write|truncate|upload|uploadFile|uploadData)|"
+         r"(?:NSWorkspace|UIApplication)\s*\.\s*shared\s*\.\s*(?:open|recycle)|"
          r"NSPasteboard\s*\.\s*general\s*\.\s*(?:clearContents|writeObjects|setString|setData|setPropertyList)|"
-         r"os\s*\.\s*(?:remove|rename|replace))\s*\(")
-EXECUTABLE = re.compile(r"\b(?:rm\s+-[a-z]*[rf]|drop\s+table|codesign|uses-permission)\b|"
-                        r"(?:" + OPERATIONS + r")\s*\(|" + CALLS, re.I)
-DANGER = re.compile(OPERATIONS + "|" + CALLS + r"|UIPasteboard|rm\s+-(?:rf|[a-z]*[rf]\b)|drop\s+table|"
+         r"\bos\s*\.\s*(?:remove|removedirs|rename|renames|replace|rmdir|chmod|symlink|system|popen|exec\w+|spawn\w+)|"
+         r"shutil\s*\.\s*(?:move|copy\w*)|Path\s*\([^()\n]*\)\s*\.\s*(?:rename|replace|rmdir)|"
+         r"Files\s*\.\s*(?:move|copy|writeString|newOutputStream|newBufferedWriter)|"
+         r"(?:unlink|rmdir|rm|cp|writeFile|appendFile|copyFile|rename|truncate|symlink|exec|execFile|spawn)Sync|"
+         r"\b(?:fs|fsp|promises)\s*\.\s*(?:rm|rmdir|rename|cp)|child_process\s*\.\s*\w+|"
+         r"writeFile|appendFile|copyFile|createWriteStream|write_(?:text|bytes)|appendText|appendBytes|"
+         r"(?:Write|Append)All(?:Text|Bytes|Lines)(?:Async)?|renameTo|outputStream|"
+         r"FileUtils\s*\.\s*(?:rm\w*|mv|cp\w*)|rimraf|send2trash|openApplication|posix_spawnp?|NSAppleScript|"
+         r"createSymbolicLink|removePersistentDomain|addGlobalMonitorForEvents|"
+         r"CGEvent(?:\s*\.\s*tapCreate|TapCreate)|setPrimaryClip|(?-i:\bProcess)\s*\.\s*(?:run|start|launchedProcess)|"
+         r"(?-i:\bFile)\s*\.\s*(?:Move|Copy|Replace|Create|CreateText|OpenWrite|AppendText|rename|write|symlink|chmod)|"
+         r"pyperclip\s*\.\s*copy|Clipboard\s*\.\s*Set\w+|ImageGrab\s*\.\s*grab|"
+         r"StreamWriter|FileWriter|PrintWriter|RandomAccessFile|copyTo|copyRecursively)\s*\(|"
+         r"(?<![\w.$-])(?:rm|system|chmod)\(|"
+         r"\bf?open\s*\((?=(?:" + ARGUMENT + r"{0,400}?,)?(?:\s|(?://|#\s)[^\n]*){0,99}(?:mode\s{0,9}=\s{0,9})?"
+         r"[\"'][rbt]*[wax+][rwaxbt+]*[\"']\s{0,99}[,)])|"
+         r"(?:setString|setData|setPropertyList)\s*\((?=[^;{}]{0,400}\bforType\b))")
+COMMANDS = r"\b(?:rm\s+-[a-z]*[rf]|drop\s+table|codesign|uses-permission)\b"
+EXECUTABLE = re.compile(COMMANDS + r"|(?:" + OPERATIONS + r")\s*\(|" + CALLS, re.I)
+DANGER = re.compile(OPERATIONS + "|" + CALLS + "|" + FUNCTIONS + r"|UIPasteboard|NSPasteboard|NSTask\b|"
+                    r"FileUtils\s*\.\s*(?:rm|mv|cp|remove|move|copy)\w*|executableURL|launchPath|"
+                    r"\b(?:process|task)\w*\s*\.\s*arguments\s*=(?!=)|\.arguments\s*=\s*@?\[|rm\s+-(?:rf|[a-z]*[rf]\b)|drop\s+table|"
+                    r"NSWorkspace\s*\.\s*shared\b(?!\s*\.)|NSWorkspace\s+sharedWorkspace\s*\]\s*(?:open|recycle)|"
+                    r"for(?:Writing(?:AtPath|To)|Updating(?:AtPath)?)\b|"
                     r"SecItem|Keychain|codesign|entitlement|signingConfig|keystore|migrat|"
                     r"schemaVersion|CGRequest|AXIsProcessTrusted|uses-permission|Runtime\.getRuntime|"
                     r"NS\w+UsageDescription|ScreenCaptureKit|SCStream|SCShareableContent|SCScreenshotManager|"
-                    r"CGDisplayStream|CGPreflightScreenCaptureAccess|RPScreenRecorder|MediaProjection", re.I)
-SPLIT_CALL = re.compile(r"(?:%s)\b(?![ \t]*\()" % OPERATIONS, re.I)
+                    r"CGDisplayStream|CGPreflightScreenCaptureAccess|RPScreenRecorder|MediaProjection|"
+                    r"AVCaptureScreenInput|SMAppService", re.I)
+NAMED = re.compile(r"(?:%s|%s)\Z" % (OPERATIONS, FUNCTIONS), re.I)
 # splitlines() can expose a closing parenthesis that is still inside a source comment.
 UNCERTAIN_BREAK = re.compile(r"[\v\f\x1c-\x1e\x85\u2028\u2029]|\r(?!\n)")
 # Match from the current position only. A gap makes the end of the call uncertain.
 CALL_TOKEN = re.compile(
-    r'''[\w\s.,:\[\]{}=&>+!@]+|[()]|-(?!-)|\?(?![()"'>])|//[^(\\]*\Z|'''
+    r'''[\w\s.,:;\[\]{}=&>+!@|]+|[()]|\*(?!/)|-(?!-)|\?(?![()"'>])|//[^(\\]*\Z|(?<=["'] )%(?= ?[\w(])|'''
+    r'''(?<=[\w)\]"'] )(?<!return )(?<!typeof )(?<!case )/(?= )|'''
     r'''(?:(?<!\w)|(?<=\Wb))"(?:[^"\\{$]|(?<!\#)\{|\\[nrt0\\]|\\\([\w.]+(?:\(\))?\))*"(?!")|'''
-    r'''\$(?=\w)|(?<!\w)'[^'"\\{()]*'(?!')|'''
+    r'''\$(?=\w)|(?:(?<!\w)|(?<=\Wb))'(?:[^'"\\{()]|\\[nrt0\\])*'(?!')|'''
     r'''(?P<single>(?<=[a-zA-Z_]\.)#(?=\w)|`(?:[^`$\\()]|\$\{\w+(?:\.\w+)*\})*`)'''
 )
+# A whole line of prose. Interpolation in a longer literal must not hide a call.
+COMMENT = re.compile(r"\s*(?://|#(?=\s|\Z)(?!\s*(?:define|if|el|include|import|pragma|undef)\b))(?!.*(?:\$\{|\\\(|\{\w))")
+DIRECTIVE = re.compile(r"\s*#\s*(?:import|include|pragma|if|el|endif)")
+IMPORT = re.compile(r"\s*(?:from\s+[\w.]+\s+)?import\s")
+CHAIN = re.compile(r"\s*(?:[?!]*\.|&\.|->|::)\s*\w+(?:\s*\.\s*\w+)*")
+DANGLING = re.compile(r"\s*[?!]*(?:\.|->|::)\s*(?://.*)?\Z")
+# A line that starts by handling each value, or the value, of the expression above.
+EACH = re.compile(r"(\s*[)\]}]*)[?!&]*(?:\.|->|::)\s*(?:for_?each\w*|each\w*|on_?each\w*|\w*map\w*|filter\w*|reduce|"
+                  r"let|also|apply|run|use|then|tap|takeIf)\b", re.I)
+PARAMETERS = re.compile(r"\s*\{\s*(?:\[[^\]]*\]\s*)?\(?[\w$, :]*\)?\s*(?:\bin\b|->)")
+ASSIGN = re.compile(r"\s*(?:[-+*/%|&^?:]{1,2}|<<|>>)?=(?![=>])")
+# keychain["token"] = value, var version: Int = value and a += value.
+VALUE = re.compile(r"[\w.!?]*(?:\[[^\[\]]*\][\w.!?]*)*\s*(?::(?!:)(?:[^={}]|=>)*?)?(?:[-+*/%|&^?:]{1,2}|<<|>>)?"
+                   r"(?<![=!<>])=(?![=>])|\w*\s+by\b")
+LABEL = re.compile(r"\w*[\"'`]?\s*:(?![:=])")
+DECLARED = re.compile(r"\b(?:class|struct|enum|extension|protocol|interface|object|actor|trait|namespace|module)\s+[\w.]*\Z")
+# The block after these words holds separate statements.
+STATEMENT = re.compile(r"\s*(?:\}\s*)?(?:if|elif|else|guard|while|for|foreach|switch|match|when|with|async\s+with|"
+                       r"async\s+for|case|default|catch|except)\b|"
+                       r"\s*(?:[\w@]+(?:\([^()]*\))?\s+)*(?:func|fun|def|function|init|class|struct|enum|extension|protocol|"
+                       r"interface)\b")
+# An operator at the end of a line or at the start of the next one continues a value.
+MORE = re.compile(r"(?:[-=+?:|*/%&^<\\]|=>|->|\b(?:and|or|not|in|if|else|as|is|await|try|return))\s*\Z")
+JOIN = re.compile(r"\s*(?:[?:+=]|&&|\|\||\.(?!\.)|[-*/|%&^](?=\s)|(?:as|and|or|else)\b)")
+TEXT = re.compile(r'"""|\'\'\'|`')
+NOTE = re.compile(r"[!?]*(?:[\s!?]|/\*(?:[^*]|\*(?!/))*\*/)*(?://.*|#(?:\s.*)?)?\Z")
+DELIMITER = re.compile(r'"""|\'\'\'|"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|//[^\n]*|/\*|\*/|'
+                       r"^[ \t]*#[ \t]*(?:if|el|endif)[^\n]*", re.M)
+SPAN = 40
 REVIEW = re.compile(r"URLSession|https?://|NWConnection|OkHttp|\bactor\b|DispatchQueue|"
-                    r"@unchecked\s+Sendable|Task\.detached|NSLock|\bsynchronized\b", re.I)
+                    r"@unchecked\s+Sendable|Task\.detached|NSLock|\bsynchronized\b|"
+                    r"\bsubprocess\b|(?<![\w.])(?:spawn|fetch)\(|\baxios\b|\brequests\s*\.\s*(?:post|put|patch|delete)|"
+                    r"AVCaptureSession|onOpenURL", re.I)
 
 
 def register(sub):
@@ -102,14 +168,14 @@ def validate(cfg):
         if pattern in EDITOR_FOLDERS:
             continue
         path = pattern.removesuffix("/**")
-        need(all(re.fullmatch(r"[\w.-]+", part) and not part.endswith(".")
+        need(all(re.fullmatch(r"[\w.-]+(?: [\w.-]+)*", part) and not part.endswith(".")
                  for part in path.split("/")) and not set(path.lower().split("/")) & {
                      ".git", ".loom", ".claude", "tools", "scripts", "test", "tests", "ci", "gradle",
                      "src", "sources", "resources", "secrets", "buildsrc"}, error)
-        # A subtree exemption is for a named disposable output directory only.
+        # A subtree exemption is for a named disposable or personal directory only.
         leaf = path.split("/")[-1]
         if pattern != path:
-            need(leaf in OUTPUTS, error)
+            need(leaf in LOCAL_FOLDERS, error)
         else:
             need(leaf == "local.properties" or re.fullmatch(r"[\w.-]*build[-_.]?number", leaf, re.I), error)
     need(len(set(ignored)) == len(ignored), error)
@@ -136,11 +202,14 @@ def _tree(root, index=False, commit="HEAD"):
                 return None
             record = record[2:]
         desc, path = record.split("\t", 1)
+        path = ws.portable(path)
         mode, kind, oid = desc.split()
         if index:
             kind, oid = oid, kind
         need(mode in ("100644", "100755", "120000") and kind == ("0" if index else "blob")
-             and path not in entries and OID.fullmatch(oid), "Resolve conflicts or submodules before lite")
+             and OID.fullmatch(oid), "Resolve conflicts or submodules before lite")
+        if path in entries:  # Two spellings of one accented name open the same file on a Mac.
+            return None
         entries[path] = [mode, oid]
     return entries
 
@@ -187,10 +256,13 @@ def anchor(root, commit, *, sibling=None, advance=False):
     files = {}
     plan, cfg = ws.plan(root, snapshot=files)
     tree = _tree(root, commit=commit)
-    need("lite" in cfg and not flow.active(root) and not ws.safe(root, ws.CACHE + "relay.json").exists()
-         and not git(root, "status", "--porcelain=v1", "--untracked-files=no")
-         and tree == _tree(root, True) and set(tree) == set(files)
-         and _identity(root) == commit, "Anchor a reviewed, clean and fully tracked checkout without a managed task")
+    message = "Anchor a reviewed, clean and fully tracked checkout without a managed task"
+    need(tree is not None, "Git tracks two spellings of one accented file name. Keep one of them")
+    need("lite" in cfg and not flow.active(root) and not ws.safe(root, ws.CACHE + "relay.json").exists(), message)
+    odd = sorted(set(tree) ^ set(files))
+    need(not odd, message + ". Check " + ", ".join(odd[:3]))
+    need(not git(root, "status", "--porcelain=v1", "--untracked-files=no")
+         and tree == _tree(root, True) and _identity(root) == commit, message)
     existing = _load(root, BASE)
     if sibling is not None:
         from relay import git_dirs
@@ -208,7 +280,7 @@ def anchor(root, commit, *, sibling=None, advance=False):
              and not ws.safe(peer, ws.CACHE + "relay.json").exists(),
              "Use a clean sibling pinned to this exact baseline")
     if advance:
-        need(gate.evidence(root, plan, cfg, "verify")["status"] == "verified",
+        need(flow.accepted(root, files, cfg, plan) or gate.evidence(root, plan, cfg, "verify")["status"] == "verified",
              "Verify the exact managed candidate first")
         need(_identity(root) == commit and ws.inventory(root) == files and _tree(root, True) == tree,
              "Checkout changed during verification")
@@ -289,36 +361,466 @@ def _versions(root, base, changes, pending):
     return {name: [texts[oid] for oid in row] for name, row in ids.items()}
 
 
-def _call_end(lines, start, offset):
-    """Return the last proven line, or None when a call could continue."""
-    first = lines[start][offset:]
-    if "(" not in first:
-        return start  # A standalone signal such as ScreenCaptureKit.
-    depth = 0
-    single = False
-    for end in range(start, min(start + 41, len(lines))):
-        line = first if end == start else lines[end]
+class Unclear(Exception):
+    """The bounds of an expression cannot be proven."""
+
+
+def _scan(lines, start, offset):
+    """Return the position after a proven closing bracket, or None when the expression could continue."""
+    single, every, depth = False, lines[start][offset] != "(", 0
+    for end in range(start, min(start + SPAN + 1, len(lines))):
+        line = lines[end]
         if len(line) > 4096:
             return None
-        pos = 0
+        pos = offset if end == start else 0
         while pos < len(line):
             token = CALL_TOKEN.match(line, pos)
             if not token:
                 return None
-            pos = token.end()
+            text = token.group()
             if token.lastgroup == "single":
                 single = True
-            elif token.group() == "(":
-                depth += 1
-            elif token.group() == ")":
-                if depth == 0:
-                    return None
-                depth -= 1
-                if depth == 0:
-                    return end if not single or start == end else None
-        if single or depth == 0:
+            elif text in "()" or every and text[0] not in "\"'/":
+                # Messages and values also need their other brackets. A call needs parentheses only.
+                for index, char in enumerate(text):
+                    if char in ("([{" if every else "("):
+                        depth += 1
+                    elif char in (")]}" if every else ")"):
+                        depth -= 1
+                    else:
+                        continue
+                    if depth == 0:
+                        return (end, pos + index + 1) if not single or start == end else None
+            pos = token.end()
+        if single:
             return None
     return None
+
+
+@lru_cache(maxsize=8192)
+def _brackets(line):
+    """List brackets outside literals and where the code ends. None means that a literal is unclear."""
+    found, pos = [], 0
+    while pos < len(line):
+        token = CALL_TOKEN.match(line, pos)
+        if not token:
+            break
+        text = token.group()
+        if text.startswith("//"):
+            # Python divides with the same sign. A bracket that only closes shows that code follows.
+            return None if re.search(r"[)\]}]", text) else (found, pos)
+        if text[0] not in "\"'`":
+            found.extend((pos + i, c) for i, c in enumerate(text) if c in "()[]{}")
+        pos = token.end()
+    else:
+        return found, len(line)
+    note = re.search(r"\s#\s", line)
+    if note and not line[:note.start()].strip():
+        return found[:0], 0
+    if note:
+        info = _brackets(line[:note.start()])  # A quote before the sign can only hide it if it is still open.
+        return info and (info[0], min(info[1], note.start()))
+    # Operators such as < do not hide brackets. Refuse anything that could start a comment or another literal.
+    parts = re.split("[\"'`]", line)
+    if len(line) > 4096 or len(parts) % 2 == 0 or re.search(
+            r"\\[\"'`]|--|#|<<|\?[()]|%(?:[^\s\w]|[qQwWiIrx]\W)|\S/|/\S|/.*/", line):
+        return None
+    for literal in parts[1::2]:
+        if any(literal.count(a) != literal.count(b) for a, b in ("()", "[]", "{}")):
+            return None
+    return [(i, c) for i, c in enumerate(line) if c in "()[]{}"], len(line)
+
+
+def _inside(line, start, end):
+    """List brackets in one part of a line, even if a literal in the rest is unclear."""
+    if COMMENT.match(line) or DIRECTIVE.match(line):
+        return []
+    info = _brackets(line)
+    if info:
+        return [(i, c) for i, c in info[0] if start <= i < end]
+    info = _brackets(line[start:end])
+    if info is None:
+        raise Unclear
+    return [(start + i, c) for i, c in info[0]]
+
+
+def _match(lines, line, col, limit=SPAN, call=False):
+    """Return the position after the bracket that closes the one at line and col. A call needs every token proven."""
+    end = _scan(lines, line, col)
+    if end:
+        return end
+    if call:
+        raise Unclear
+    depth = 0
+    for index in range(line, min(line + limit + 1, len(lines))):
+        for place, char in _inside(lines[index], col if index == line else 0, len(lines[index])):
+            depth += 1 if char in "([{" else -1
+            if not depth:
+                return index, place + 1
+    raise Unclear
+
+
+def _step(lines, line, way):
+    """Find the nearest code line above or below. Whole comments do not separate an expression."""
+    index = line + way
+    limit = min(max(-1, line + way * 4 * SPAN), len(lines))
+    near, far = ("/*", "*/") if way > 0 else ("*/", "/*")
+    while index != limit:
+        text = lines[index].strip()
+        if not text or COMMENT.match(lines[index]):
+            index += way
+            continue
+        if not (text.startswith(near) if way > 0 else text.endswith(near)):
+            if re.match(r"\*(?:\s|\Z)", text) or near not in text and (
+                    text.endswith(far) if way > 0 else text.startswith(far)):
+                raise Unclear  # Swift nests comments, so this line is still inside one.
+            return index
+        # Find the other end of this comment. Code beside it belongs to the expression.
+        while index != limit and far not in lines[index]:
+            index += way
+        if index == limit:
+            raise Unclear
+        before, _, after = lines[index].partition(far) if way > 0 else lines[index].rpartition(far)
+        if (after if way > 0 else before).strip():
+            if way < 0 and near in after and not re.search("[\"'`]", after):
+                return index
+            raise Unclear
+        index += way
+    return None
+
+
+def _above(lines, line, dangling=False):
+    """Find the end of the previous code line. dangling accepts None if no dot can end its code."""
+    index = _step(lines, line, -1)
+    if index is None:
+        return None
+    text = lines[index]
+    info = _brackets(text)
+    if info is None and ("//" in text or "#" in text):
+        if dangling and not re.search(r"(?:\.|->|::)\s*(?://|#)", text):
+            return None
+        raise Unclear
+    text = text[:info[1] if info else None].rstrip()
+    if text.endswith("*/"):
+        text = text[:text.rindex("/*")]
+    return index, len(text.rstrip(" \t\\"))
+
+
+def _next(lines, line):
+    return _step(lines, line, 1)
+
+
+def _commented(lines, line, col):
+    """Check for a position inside a block comment that starts its own line."""
+    text = lines[line][:col]
+    if "*/" in text or re.search(r"\$\{|\\\(|\{\w", lines[line]):
+        return False
+    for index in range(line, max(-1, line - 4 * SPAN), -1):
+        text = lines[index].lstrip()
+        if text.startswith("/*"):
+            return index == line or "*/" not in text
+        if not re.match(r"\*(?:\s|\Z)", text) or index < line and "*/" in text:
+            return False
+    return False
+
+
+def _opening(lines, line, col):
+    """Find the bracket around a position, or None. The caller checks its kind."""
+    depth = 0
+    for index in range(line, max(-1, line - SPAN - 1), -1):
+        if index < line and not depth and lines[index].rstrip().endswith(";") and not COMMENT.match(lines[index]):
+            return None  # The previous statement ended.
+        for place, char in reversed(_inside(lines[index], 0, col if index == line else len(lines[index]))):
+            if char in ")]}":
+                depth += 1
+            elif depth:
+                depth -= 1
+            else:
+                return index, place
+    return None
+
+
+def _receiver(lines, line, col):
+    """Return the first line of the expression before a call, such as File(...) in File(...).delete()."""
+    start = line
+    dotted = lines[line].startswith((".", "->"), col)
+    while start - line <= SPAN:
+        text = lines[line][:col].rstrip()
+        if not dotted:
+            for mark in (".", "->", "::"):
+                if text.endswith(mark):
+                    text, dotted = text[:-len(mark)], True
+                    break
+            else:
+                # .forEach { delete($0) } handles the values of the expression above it.
+                lead = EACH.match(lines[line])
+                if text and lead and lead.end(1) < col:
+                    col, dotted = lead.end(1), True
+                    continue
+                if text:
+                    return line
+                above = _above(lines, line, True)
+                if above is None or not lines[above[0]][:above[1]].endswith((".", "->", "::")):
+                    return line
+                line, col = above
+                continue
+        text = text.rstrip("?!& ")
+        if not text:
+            above = _above(lines, line)
+            if above is None:
+                raise Unclear
+            line, col = above
+            continue
+        col = len(text)
+        if text.endswith(('"""', "\'\'\'")) and text.count(text[-3:]) == 1:
+            for line in range(line - 1, max(-1, line - SPAN), -1):
+                if text[-3:] in lines[line]:
+                    return line
+            raise Unclear
+        while text and text[-1] in ")]}":
+            found = _opening(lines, line, len(text) - 1)
+            if found is None:
+                raise Unclear
+            line, col = found
+            text = lines[line][:col].rstrip()
+        name = re.search(r"[\w$]+[?!]*(?:<[^<>()]*>)?\Z", text[-200:])
+        col = len(text) - len(name.group()) if name else len(text)
+        dotted = False
+    raise Unclear
+
+
+def _value_end(lines, line, col, block=True):
+    """Return the last line of an assigned or labelled value. A statement such as if ends before its block."""
+    first, begun = line, False
+    while line - first <= 4 * SPAN:
+        text = lines[line]
+        info = _brackets(text)
+        stop = info[1] if info else len(text)
+        rest = text[col:stop]
+        mark = None if info else TEXT.search(rest)
+        if mark and rest.count(mark.group()) % 2:
+            # Find the other end of a text over several lines.
+            below = next((i for i in range(line + 1, min(line + SPAN + 1, len(lines))) if mark.group() in lines[i]), None)
+            if below is None:
+                raise Unclear
+            line, col, begun = below, lines[below].index(mark.group()) + len(mark.group()), True
+            continue
+        found = _inside(text, col, stop) if re.search(r"[()\[\]{}]", rest) else ()
+        if found:
+            place, char = found[0]
+            if char in ")]}" or char == "{" and not block:
+                return line  # The surrounding expression ended, or a block with its own statements began.
+            line, col = _match(lines, line, place)
+            begun = True
+            continue
+        after = _next(lines, line)
+        if after is None or (begun or rest.strip()) and not (MORE.search(rest) or JOIN.match(lines[after])):
+            return line
+        line, col, begun = after, 0, False
+    raise Unclear
+
+
+def _chain_end(lines, line, col, closure=False):
+    """Include calls on the result, such as .exec(command) on the next line, and a block passed to the call."""
+    first = line
+    while line - first <= 4 * SPAN:
+        rest = lines[line][col:]
+        if NOTE.match(rest):
+            after = _next(lines, line)
+            if after is None or not (CHAIN.match(lines[after]) or ASSIGN.match(lines[after])):
+                return line
+            line, col, rest = after, 0, lines[after]
+        if rest.lstrip().startswith("/*"):
+            raise Unclear
+        if rest.startswith("["):
+            line, col = _match(lines, line, col)
+            continue
+        if closure is not False and rest.lstrip().startswith("{") and (closure or PARAMETERS.match(rest)):
+            line, col = _match(lines, line, lines[line].index("{", col), 10 * SPAN)
+            first = line
+            continue
+        link = CHAIN.match(rest)
+        if link:
+            col += link.end()
+        elif DANGLING.match(rest):
+            # The name of the next call can follow its dot on another line.
+            after = _next(lines, line)
+            link = re.match(r"\s*\w+", lines[after]) if after is not None else None
+            if not link:
+                return line
+            line, col = after, link.end()
+        else:
+            value = ASSIGN.match(rest)
+            return _value_end(lines, line, col + value.end()) if value else line
+        if lines[line][col:].lstrip().startswith("("):
+            line, col = _match(lines, line, lines[line].index("(", col), call=True)
+            closure = closure is not False
+    raise Unclear
+
+
+def _enclosing(lines, line, col, kinds="(["):
+    """Return the lines of the outermost call, message or list around a name, or None outside of them."""
+    found, spot = None, _opening(lines, line, col)
+    while spot and lines[spot[0]][spot[1]] in kinds:
+        found, spot = spot, _opening(lines, *spot)
+    if found is None:
+        return None
+    end = _chain_end(lines, *_match(lines, *found))
+    after = _next(lines, end)
+    if after is not None and lines[after].lstrip().startswith("("):
+        raise Unclear  # A call of the result can follow.
+    return _receiver(lines, *found), end
+
+
+def _handler(lines, start, offset, first, end):
+    """Include the receiver of a multiline handler and the body of a grouped context manager."""
+    for i in range(start - 1, max(-1, start - SPAN - 1), -1):
+        line = lines[i]
+        group = re.match(r"\s*(?:async\s+)?with\s*\(", line)
+        if group:
+            last, _ = _match(lines, i, group.end() - 1)
+            if last >= start:
+                return i, max(end, _body(lines, i, last))
+        if "{" in line:
+            for lead in EACH.finditer(line):
+                brace = line.find("{", lead.end())
+                if brace >= 0:
+                    last, col = _match(lines, i, brace)
+                    if (last, col) > (start, offset):
+                        first = min(first, _receiver(lines, i, lead.end(1)))
+    return first, end
+
+
+def _span(lines, start, hit):
+    """Bound the expression with one signal as (first, last) lines, or raise Unclear.
+
+    start is the line of the signal and hit = (offset, line, column after it, text).
+    """
+    offset, last, col, name = hit
+    line, rest = lines[last], lines[last][col:]
+    if start == last and (COMMENT.match(line) or _commented(lines, start, offset)):
+        return start, start
+    before = lines[start][:offset]
+    call = re.match(r"[\w.!?]*(?:<[^()]*>)?\s*\(", rest)
+    if name.rstrip().endswith("("):
+        # A look at the mode in open(path, "w") can continue on the next line.
+        last = start + name[:name.rindex("(")].count("\n")
+        call, col = True, (offset if last == start else 0) + len(name[:name.rindex("(")].rpartition("\n")[2])
+    elif call:
+        col += call.end() - 1
+    if call:
+        first = _receiver(lines, start, offset)
+        # A block after a method call belongs to the call. After a declaration or a condition it does not.
+        member = first < start or re.search(r"(?:\.|->|::)\s*\w+\s*(?:<[^()]*>)?\Z", lines[last][:col])
+        end = _chain_end(lines, *_match(lines, last, col, call=True), False if STATEMENT.match(lines[first]) else bool(member) or None)
+        if re.match(r"\s*(?:async\s+)?with\b", lines[first]):
+            end = _body(lines, first, end)
+        return _handler(lines, start, offset, first, end)
+    if re.match(r"\s*[-+]\s*\([\w\s*<>,]*\)\s*\w", lines[start]):
+        return start, start  # An Objective-C declaration.
+    # An Objective-C selector follows its receiver. A key in a collection follows a comma or bracket.
+    if (re.match(r"\w*\s*[:\]]", rest) and not re.search(r"[,(\[.]\s*\w*\Z", before)
+            or re.match(r"\w*\s+\w", rest) and re.search(r"\[\s*\w*\Z", before)):
+        around = _enclosing(lines, start, offset, "[")
+        if around:
+            return around
+    value = VALUE.match(rest)
+    if NAMED.search(name):
+        # A name without its call. Imports and key paths are complete. A bare name could be called later.
+        if IMPORT.match(line) or before.endswith("\\."):
+            return start, start
+        around = _enclosing(lines, start, offset)
+        if around:
+            return around
+        if not value:
+            if re.search(r"\b(?:var|let|val|const)\s+\Z", before):
+                return start, start
+            after = rest.lstrip(" \t)]}\"'`")
+            below = _next(lines, last)
+            if after.startswith(","):
+                raise Unclear  # A callback with no proven enclosing argument list.
+            if after.startswith(";") or not after and rest.strip() and (
+                    below is None or lines[below].lstrip()[0] not in "(.[?!<{:"):
+                return start, start
+            raise Unclear
+    elif name.lower() == "codesign" and re.search(r"[\"'][\w/]*\Z", before):
+        around = _enclosing(lines, start, offset)
+        if around:
+            return around
+    # FileHandle(forWritingAtPath: path) names its target in a label.
+    if not value and not DECLARED.search(before) and not STATEMENT.match(lines[start]):
+        value = LABEL.match(rest)
+    if value:
+        return start, _value_end(lines, last, col + value.end(), not STATEMENT.match(lines[start]))
+    end = _chain_end(lines, last, col + re.match(r"[\w.!?]*", rest).end())
+    while re.search(r"\S,\s*\Z", rest) and name.lower().startswith("fileutils") and end + 1 < len(lines):
+        end, rest = end + 1, lines[end + 1]  # Ruby arguments do not need parentheses.
+    return start, end
+
+
+def _body(lines, first, end):
+    """Return the last line of the indented block after a Python statement."""
+    def indent(text):
+        return len(text) - len(text.lstrip())
+
+    for index in range(end + 1, len(lines)):
+        if lines[index].strip() and not COMMENT.match(lines[index]):
+            if indent(lines[index]) <= indent(lines[first]):
+                break
+            end = index
+    return end
+
+
+def _shell(lines, line):
+    """Return the lines of one shell command, including pipes and continuations."""
+    def more(index):
+        text = lines[index].strip()
+        return re.search(r"(?:\\|\||&&)\Z", text) and not text.startswith("|")  # A table row is complete.
+
+    first = last = line
+    while first and more(first - 1):
+        first -= 1
+    while last + 1 < len(lines) and more(last):
+        last += 1
+    return first, last
+
+
+def _open_marks(lines, conditions):
+    """List delimiters in changed lines that open or close a comment, a text or a condition around other code."""
+    text, pos, left = "\n".join(lines), 0, []
+    for _ in range(len(text)):
+        mark = DELIMITER.search(text, pos)
+        if not mark:
+            break
+        pos, word = mark.end(), mark.group().strip()
+        if word in ('"""', "\'\'\'", "/*"):
+            end = text.find("*/" if word == "/*" else word, pos)
+            if end >= 0:
+                pos = end + len(word)
+                continue
+        elif word[0] == "#":
+            inner = left and left[-1][0] == "#"
+            if not conditions or inner and not re.match(r"#\s*if", word):
+                if conditions and re.match(r"#\s*endif", word):
+                    left.pop()
+                continue
+        elif word != "*/":
+            continue
+        left.append(word)
+    return left
+
+
+def _signals(side, signal):
+    """Yield every signal with its line, including one split over several lines."""
+    text = "\n".join(side)
+    line = begin = 0
+    for hit in signal.finditer(text):
+        while begin + len(side[line]) < hit.start():
+            begin += len(side[line]) + 1
+            line += 1
+        last = line + hit.group().count("\n")
+        tail = hit.end() - (text.rfind("\n", 0, hit.end()) + 1)
+        yield line, (hit.start() - begin, last, tail, hit.group())
 
 
 def _sensitive_change(prior, current, resource):
@@ -329,26 +831,36 @@ def _sensitive_change(prior, current, resource):
     if len(prior) + len(current) > 6000:
         return True
     blocks = SequenceMatcher(None, prior, current).get_matching_blocks()
-    for index, side in enumerate((prior, current)):
-        if any("\n" in hit.group() for hit in signal.finditer("\n".join(side))):
-            return True
-        for start, line in enumerate(side):
-            if not signal.search(line):
-                continue
-            # An unchanged function name cannot establish that later arguments are unchanged.
-            # Parentheses before the operation, such as those in a comment, do not leave it open.
-            if (len(line) > 4096 or line.rstrip().endswith("\\")
-                    or re.search(r"\bdrop\s+table\b", line, re.I)
-                    or (not resource and re.search(r"\brm\s+-[a-z]*[rf]\b", line, re.I))
-                    or SPLIT_CALL.search(line)):
+    if not resource:
+        # A moved comment sign or condition can switch an unchanged operation on or off.
+        conditions = any(re.match(r"\s*#\s*endif\b", line) for line in (*prior, *current))
+        old = new = 0
+        for i, j, size in blocks:
+            if _open_marks(prior[old:i], conditions) != _open_marks(current[new:j], conditions):
                 return True
-            for hit in signal.finditer(line):
-                end = _call_end(side, start, hit.start())
-                if end is None:
+            old, new = i + size, j + size
+    for index, side in enumerate((prior, current)):
+        for start, hit in _signals(side, signal):
+            line = side[start]
+            command = re.fullmatch(COMMANDS, hit[3].strip(), re.I)
+            if len(line) > 4096 or re.match(r"drop\s+table\b", hit[3], re.I):
+                return True
+            if not (command and resource):
+                if line.rstrip().endswith("\\"):
                     return True
-                if end > start and (resource or not any(
-                        block[index] <= start and end < block[index] + block.size for block in blocks)):
+                if command and hit[3].lower().startswith("rm") and not COMMENT.match(line):
                     return True
+            # An unchanged function name cannot establish that its target and later arguments are unchanged.
+            spans = [_shell(side, start)] if command else []
+            if not (command and resource):
+                try:
+                    spans.append(_span(side, start, hit))
+                except Unclear:
+                    return True
+            if any(span != (start, start) and not any(
+                    block[index] <= span[0] and span[1] < block[index] + block.size for block in blocks)
+                    for span in spans):
+                return True
     unchanged = sum(sum(1 for _ in signal.finditer("\n".join(prior[i:i + size])))
                     for i, _, size in blocks)
     # Also catch operations spanning the edges of the changed hunk.
@@ -438,44 +950,105 @@ def _classify(root, cfg, base, files, changes, pending):
     return TIERS[max(ranks)], reasons, list(dict.fromkeys(checks))
 
 
-def _hidden(root, name, spec):
+def _measured(cfg):
+    """Ignored files whose bytes every local check already includes in its fingerprint."""
+    names = {key for area in cfg["lite"]["areas"] for key in area["checks"]}
+    groups = [set(cfg.get("check_inputs", {}).get(key, {}).get("files", ())) for key in names]
+    return set.intersection(*groups) if groups else set()
+
+
+def _hidden(root, name, spec, measured=()):
+    """Name an ignored input that could change the checks. An empty string means local state only."""
+    try:
+        return _ignored(root, name, spec, measured)
+    except OSError:
+        return name  # A folder that cannot be read could hold anything.
+
+
+def _ignored(root, name, spec, measured):
     path = root / name
+    leaf, parts = PurePosixPath(name).name, name.split("/")
+
+    def inside():
+        return next(filter(None, (_hidden(root, name + "/" + child.name, spec, measured)
+                                  for child in sorted(path.iterdir()))), "")
+
     if ws.link(path.lstat()):
-        return True
-    if PurePosixPath(name).name.casefold() == ".ds_store":
-        return not path.is_file()
+        return name
     # A pruned directory could itself contain a mapped path.
     for area in spec["areas"]:
         for pattern in area["paths"]:
-            prefix = "/".join(pattern.split("/")[:len(name.split("/"))])
+            prefix = "/".join(pattern.split("/")[:len(parts)])
             if any(_matches(name.casefold(), pat.casefold()) for pat in (pattern, prefix)):
-                return True
+                return name
+    if leaf.casefold() == ".ds_store":
+        return "" if path.is_file() else name
+    if leaf == "__pycache__" and path.is_dir():
+        # Even python -B can read stale bytecode for an importable module.
+        for child in path.iterdir():
+            module = child.name.partition(".")[0]
+            if (child.suffix != ".pyc" or not child.is_file() or ws.link(child.lstat())
+                    or (path.parent / (module + ".py")).exists()):
+                return name
+        return ""
     if name == ".claude":
-        return not path.is_dir() or any(_hidden(root, ".claude/" + p.name, spec) for p in path.iterdir())
+        return inside() if path.is_dir() else name
     if name == ".claude/settings.local.json":
-        return not path.is_file()
+        return "" if path.is_file() else name
     if name == ".claude/worktrees":
-        return not path.is_dir() or any(_hidden(root, name + "/" + p.name, spec) for p in path.iterdir())
+        return inside() if path.is_dir() else name
     if path.parent == root / ".claude/worktrees":
         from relay import git_dirs
         common, _ = git_dirs(root, observe=True)
-        return not path.is_dir() or not ws._peer(path, common)
-    # IDE folders also hold build settings, executable schemes and dependency pins.
-    if name.split("/")[0] in (".idea", ".kotlin", ".swiftpm"):
-        if name + "/**" in spec.get("ignored", []):
-            return not path.is_dir()
-        if path.is_file():
-            return not any(_matches(name, pattern) for pattern in EDITOR_STATE)
-        # Xcode tools also leave empty folders, which hold no settings.
-        return not path.is_dir() or any(_hidden(root, name + "/" + child.name, spec) for child in path.iterdir())
-    if name in OUTPUTS:
-        return not path.is_dir()
+        return "" if path.is_dir() and ws._peer(path, common) else name
     for pattern in spec.get("ignored", []):
-        if pattern == name + "/**":
-            return not path.is_dir()
-        if pattern == name:
-            return not path.is_file()
-    return True
+        folder = pattern.removesuffix("/**")
+        if (name == pattern and path.is_file() or pattern != folder
+                and (name == folder and path.is_dir() or name.startswith(folder + "/"))):
+            return ""
+    if path.is_file() and (name in measured or leaf.casefold().endswith(".log")):
+        return ""
+    if "xcuserdata" in parts and any(part.endswith((".xcodeproj", ".xcworkspace")) or part == "xcode"
+                                     for part in parts[:parts.index("xcuserdata")]):
+        return inside() if path.is_dir() else "" if leaf in XCODE_STATE else name
+    # IDE folders also hold build settings, executable schemes and dependency pins.
+    if parts[0] in (".idea", ".kotlin", ".swiftpm"):
+        if path.is_file():
+            return "" if any(_matches(name, pattern) for pattern in EDITOR_STATE) else name
+        # Xcode tools also leave empty folders, which hold no settings.
+        return inside() if path.is_dir() else name
+    # Git reports a whole folder even if it holds nothing but the local state above.
+    return "" if path.is_dir() and (name in OUTPUTS or not inside()) else name
+
+
+def _chain(root, anchor, head):
+    """List the commits to replay. A merge is transparent only when it adds nothing to its checked branch."""
+    rows = git(root, "rev-list", "--topo-order", "--max-count=33", "--format=%T%x20%P", anchor + ".." + head).splitlines()
+    if len(rows) % 2 or not 0 < len(rows) <= 64:
+        return None
+    known = {}
+    for title, row in zip(rows[::2], rows[1::2]):
+        oid, (tree, *parents) = title.partition("commit ")[2], row.split()
+        if not all(OID.fullmatch(value) for value in (oid, tree, *parents)):
+            return None
+        known[oid] = tree, parents
+    commits, others, seen, current = [], [], {anchor}, head
+    while current != anchor:
+        if current not in known:
+            return None
+        seen.add(current)
+        tree, parents = known.pop(current)
+        if len(parents) == 1:
+            commits.append((current, parents[0]))
+            current = parents[0]
+            continue
+        same = [oid for oid in parents if known.get(oid, ("",))[0] == tree]
+        if len(parents) != 2 or not same:
+            return None
+        # Prefer the merged branch. The other side must already be part of its history.
+        current = same[-1]
+        others.extend(oid for oid in parents if oid != current)
+    return commits[::-1] if not known and seen.issuperset(others) else None
 
 
 def _history(root, base, head, tree):
@@ -483,24 +1056,15 @@ def _history(root, base, head, tree):
     anchor = base["commit"]
     if head == anchor:
         return {} if tree == base["tree"] else None
-    rows = git(root, "rev-list", "--parents", "--max-count=33", anchor + ".." + head).splitlines()
-    if not rows or len(rows) > 32:
+    chain = _chain(root, anchor, head)
+    if not chain:
         return None
-    rows.reverse()
-    commits, previous = [], anchor
-    for row in rows:
-        parts = row.split()
-        if len(parts) != 2 or parts[1] != previous or not OID.fullmatch(parts[0]):
-            return None
-        previous = parts[0]
-        commits.append(previous)
-    if previous != head:
-        return None
+    commits = [oid for oid, _ in chain]
     # One NUL-terminated header for every edge, including empty commits. A filename
     # is always consumed with its descriptor, even if it looks like a commit ID.
     raw = git(root, "diff-tree", "--stdin", "--always", "-r", "--raw", "-z", "--no-abbrev",
               "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--ignore-submodules=none",
-              payload=("\n".join(rows) + "\n").encode("ascii"), raw=True)
+              payload=("\n".join(map(" ".join, chain)) + "\n").encode("ascii"), raw=True)
     fields = raw.decode("utf8").split("\0")
     if fields.pop() or len(fields) > len(commits) + 2 * 512:
         return None
@@ -510,7 +1074,7 @@ def _history(root, base, head, tree):
         if OID.fullmatch(record):
             headers.append(record)
             continue
-        desc, name = record.split(), next(stream, None)
+        desc, name = record.split(), ws.portable(next(stream, ""))
         if not headers or len(desc) != 5 or name not in tree:
             return None
         old, mode, before, oid, status = desc
@@ -545,8 +1109,13 @@ def preview(root, cfg, risks=(), level=None, files=None, exclusions=None, *, cur
     if files is None:
         exclusions = set()
         files = ws.inventory(root, exclusions=exclusions)
-    if exclusions is None or any(_hidden(root, n, cfg["lite"]) for n in exclusions):
-        return full("ignored inputs overlap mapped areas or check infrastructure")
+    if exclusions is None:
+        return full("ignored inputs were not listed")
+    measured = _measured(cfg)
+    hidden = next(filter(None, (_hidden(root, n, cfg["lite"], measured) for n in sorted(exclusions))), "")
+    if hidden:
+        return full("ignored input could change the checks: " + hidden + ". Move it out, or review "
+                    "lite.ignored and check_inputs in references/lite.md")
     if current is None:
         current = ws.view(ws.project_names(files))
     if base["engine"] != current["engine"]:
@@ -564,8 +1133,8 @@ def preview(root, cfg, risks=(), level=None, files=None, exclusions=None, *, cur
     if set(current["discovery"]["hints"]) & {"sqlite", "telegram"}:
         return full("change has stronger mandatory controls")
     tree, index = _tree(root, commit=head), _tree(root, True)
-    if len(changed) > 512 or index is None:
-        return full("large change or hidden index flags")
+    if len(changed) > 512 or tree is None or index is None:
+        return full("large change, hidden index flags or two spellings of one file name")
     if (set(tree) - files.keys() or set(index) - files.keys() or prior.keys() - index.keys()
             or prior.keys() - tree.keys() or tree.keys() - index.keys()):
         return full("deleted or hidden tracked input")

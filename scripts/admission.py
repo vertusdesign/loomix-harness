@@ -1,6 +1,8 @@
 """Freeze an exact candidate after independent review, before expensive work."""
 
+import re
 import secrets
+import sys
 import shutil
 from contextlib import contextmanager, nullcontext
 
@@ -10,6 +12,9 @@ from workspace import need
 
 CAUSES = ("defect", "requirement", "evidence", "integration", "environment")
 DONE = ("qualified", "reviewing", "reviewed", "sealed")
+REFUSAL = re.compile(r"\W*(?:I\s+)?(?:(?:do not|don't|cannot|can't)\s+approve\b|not approved\b|"
+                     r"reject\s+the\s+(?:change|candidate|work|patch|PR)\b|(?:reject(?:ed)?|changes (?:requested|required))"
+                     r"(?=\s*(?:[.,:;!?()-]|\Z|(?:this|it|because)\b)))", re.I)
 
 
 def register(sub):
@@ -50,6 +55,53 @@ def revisions(root, cfg):
     return []
 
 
+def carried(root, p, cfg, data):
+    """Return the revision that covers this work.
+
+    Committing exactly the reviewed files adds a descendant with the same candidate. The
+    freeze keeps its recorded revision then. Delivery and native reports stay bound to exact revisions.
+    """
+    before = data.get("git") if data.get("candidate") == p["candidate"] else None
+    return covered_revision(root, cfg, before)
+
+
+def covered_revision(root, cfg, before):
+    """Use the same commit rules for a live review and an archived local baseline."""
+    import lanes
+    now = revisions(root, cfg)
+    if ({"delivery", "reports"} & set(cfg) or now == before or not now or not before
+            or now[1] != before[1] or now[1] == "# branch.head (detached)"):
+        return now
+    old, new = (row[0].rpartition(" ")[2] for row in (before, now))
+    rows = lanes.git(root, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all",
+                     raw=True).decode("utf8", "replace").split("\0")
+    if any(row and not row.startswith("?? ") for row in rows):
+        return now
+    # Git status can hide tracked edits or omit untracked files. Check every reviewed input.
+    tracked = lanes.git(root, "ls-files", "-v", "-z").split("\0")
+    if any(row and not row.startswith("H ") for row in tracked):
+        return now
+    names = {ws.portable(row[2:]) for row in tracked if row}
+    if ws.inventory(root, False).keys() - names - {flow.TASK, flow.INCOMING, ".loom/design.json"}:
+        return now
+    try:
+        if old != "(initial)":
+            lanes.git(root, "merge-base", "--is-ancestor", old, new)
+        if sys.platform == "win32":
+            # A Windows working tree cannot attest to Git's executable bit.
+            def executables(commit):
+                if commit == "(initial)":
+                    return set()
+                files = lanes.git(root, "ls-tree", "-rz", commit).split("\0")
+                return {row.split("\t", 1)[1] for row in files if row.startswith("100755 ")}
+
+            if executables(old) != executables(new):
+                return now
+    except ValueError:
+        return now
+    return before
+
+
 def read(root, p):
     path = location(p)
     if not ws.safe(root, path).exists():
@@ -76,7 +128,7 @@ def frozen(root, p, cfg, promoted=False, *, starting=False):
          and data["candidate"] == p["candidate"] and set(data["reviews"]) == set(roles(p, cfg))
          and all(r["decision"] == "approve" for r in data["reviews"].values()),
          "Finish independent admit review on this candidate first. Reopen stale work")
-    rev = revisions(root, cfg)
+    rev = carried(root, p, cfg, data)
     need(rev == data["git"] or (promoted and "delivery" in cfg and rev[0] == rev[1] == data["git"][0]),
          "Git changed after pre-review. Reopen for integration")
     if starting and "task" in p:
@@ -103,6 +155,8 @@ def progress(root, p, cfg):
             frozen(root, p, cfg, promoted=current(root, p).get("status") == "sealed")
         except ValueError:
             return "REOPEN", "admit reopen"
+    elif current(root, p).get("status") == "rejected":
+        return "CHANGES_REQUESTED", "admit reopen"
     return "IMPLEMENTING", "qualify"
 
 
@@ -139,13 +193,32 @@ def note(text):
     return text
 
 
+def verdict(decision, finding):
+    """A rejection written into the finding must not count as an approval."""
+    need(decision == "changes" or not REFUSAL.match(finding), "Does this finding reject the work? Then add --decision changes. "
+         "To approve, start with what you checked")
+    return finding
+
+
+def reject(root, p, cfg, obj, role, entry):
+    """Close this candidate after a negative final review. Only a recorded cause reopens it."""
+    if roles(p, cfg):
+        data = read(root, p)
+        data.update(status="changes", rejected=dict(entry, role=role))
+        write(root, p, data)
+    ws.safe(root, flow.ACCEPTED).unlink(missing_ok=True)
+    obj.update(status="rejected", rejected=dict(entry, role=role))
+    ws.save(root, ws.CACHE + p["candidate"] + ".json", obj)
+    return dict(status="changes", candidate=p["candidate"], admission=False, next="admit reopen")
+
+
 def revision(root, p, cfg, role):
     data = read(root, p)
     need(not p["missing"] and role in roles(p, cfg) and data.get("status") not in ("frozen", "changes")
          and (p["candidate"] != data.get("candidate") or role not in data.get("reviews", {})
-              or data.get("git") != revisions(root, cfg)),
+              or data.get("git") != carried(root, p, cfg, data)),
          "Pre-review is not open for this role")
-    return ws.digest([p["candidate"], revisions(root, cfg), data.get("epoch")])
+    return ws.digest([p["candidate"], carried(root, p, cfg, data), data.get("epoch")])
 
 
 def review(root, p, cfg, a):
@@ -166,19 +239,21 @@ def review(root, p, cfg, a):
         authors = {flow.identifier(a.author).casefold()}
     old = read(root, p)
     need(old.get("status") not in ("frozen", "changes"), "Already decided. Reopen with a cause")
-    rev = revisions(root, cfg)
+    rev = carried(root, p, cfg, old)
     if old.get("candidate") != a.candidate or old.get("git") != rev:
-        old = dict(candidate=a.candidate, git=rev, authors=sorted(authors),
+        old = dict(candidate=a.candidate, git=rev, level=p["level"], authors=sorted(authors),
                    reviews={}, nonce=secrets.token_hex(16), epoch=old.get("epoch"), cause=old.get("cause"))
     entries = old["reviews"]
     need(old["authors"] == sorted(authors) and a.role not in entries and who not in authors
          and who not in {r["reviewer"].casefold() for r in entries.values()},
          "Use separate independent reviewers and a consistent author")
-    entries[a.role] = dict(reviewer=a.reviewer, decision=a.decision, finding=note(a.finding))
+    entries[a.role] = dict(reviewer=a.reviewer, decision=a.decision,
+                           finding=verdict(a.decision, note(a.finding)))
     if task and "relay" in task:
         relay.check_reviews(root, task, entries, a.role, revision(root, p, cfg, a.role))
     pending = sorted(set(required) - set(entries))
     old["status"] = "changes" if a.decision == "changes" else "pending" if pending else "frozen"
+    ws.safe(root, flow.ACCEPTED).unlink(missing_ok=True)
     write(root, p, old)
     return dict(status=old["status"], candidate=a.candidate, pending=pending, admission=False)
 
@@ -246,9 +321,13 @@ def command(root, a):
     if a.action == "review":
         return review(root, p, cfg, a)
     if a.action == "ready":
-        need(current(root, p).get("status") not in DONE, "Evidence already complete. Finish or admit reopen")
+        status = current(root, p).get("status")
+        need(status != "rejected", "The final review requested changes. Use admit reopen with the cause")
+        need(status not in DONE, "Evidence already complete. Finish or admit reopen")
         need(a.trust == p["candidate"] and not p["missing"], "Review and trust the complete candidate")
         stamp = frozen(root, p, cfg, starting=True)
+        import execution
+        execution.qualify(root, cfg)
         result = readiness(root, p, cfg)
         result.update(candidate=p["candidate"], freeze=ws.digest(stamp))
         need(ws.plan(root, p["level"])[0] == p and frozen(root, p, cfg) == stamp, "Readiness drift")
@@ -264,6 +343,7 @@ def command(root, a):
         if a.cause in ("environment", "evidence") and cfg.get("admission", {}).get("units"):
             import partitions
             ws.save(root, partitions.LOCAL, {"reset": True})
+        ws.safe(root, flow.ACCEPTED).unlink(missing_ok=True)
         write(root, p, dict(status="open", cause=a.cause, reason=reason, epoch=secrets.token_hex(16)))
         ws.save(root, ws.CACHE + p["candidate"] + ".json", {"status": "incomplete"})
         return dict(status="reopened", cause=a.cause, admission=False)
@@ -303,9 +383,12 @@ def command(root, a):
             step = after_verify(root, cfg) if "delivery" in cfg or "reports" in cfg else "stop"
     reviewed = data.get("reviews", {})
     if data.get("candidate") != p["candidate"] or (reviewed and state != "verified"
-                                                  and data.get("git") != revisions(root, cfg)):
+                                                  and data.get("git") != carried(root, p, cfg, data)):
         reviewed = {}
     advice = recovery(root, p, cfg, state, step)
+    level = data.get("level")
+    if data.get("candidate") != p["candidate"] and level in ws.LEVELS and level != p["level"] and a.level is None:
+        advice = "the recorded reviews belong to --level %s. Repeat this command with that level first" % level
     if advice and step == "qualify":
         step = "inspect-attempt"
     return dict(state=state, next=step, recovery=advice, candidate=p["candidate"], missing=p["missing"],

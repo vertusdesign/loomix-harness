@@ -2,9 +2,12 @@
 
 from hashlib import sha256
 import re
+import stat
 
 from intake import read_local
-from workspace import need, parse
+from workspace import Stated, need, parse, safe
+
+LIMIT = 64 * 1024 * 1024
 
 
 def register(sub):
@@ -77,7 +80,26 @@ def check(data, content=None):
                 authorizes_action=False)
 
 
+def export(root, name):
+    """Read the delivered copy or say why not. Never repeat its name."""
+    try:
+        info = safe(root, name).lstat()
+        oversized = stat.S_ISREG(info.st_mode) and info.st_size > LIMIT
+        content = None if oversized else read_local(root, name, LIMIT)
+    except FileNotFoundError:
+        raise Stated("The export passed to --file was not found. Give its path relative to the root.") from None
+    except (ValueError, OSError):
+        raise Stated("The export passed to --file cannot be read. Use a relative path to one regular file inside "
+                     "the root, not a folder, link or address.") from None
+    if oversized:
+        raise Stated("The export passed to --file is larger than 64 MiB. Omit --file and compare its digest and "
+                     "size with a separate tool.")
+    if not content:
+        raise Stated("The export passed to --file is empty. Export it again.")
+    return content
+
+
 def command(root, a):
     report = parse(read_local(root, a.input, 32768).decode("utf-8-sig"))
-    content = read_local(root, a.file, 64 * 1024 * 1024) if a.file is not None else None
+    content = export(root, a.file) if a.file is not None else None
     return check(report, content)

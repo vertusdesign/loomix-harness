@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import contextmanager, ExitStack
 import errno
+import json
 import os
 from pathlib import Path
 import secrets
@@ -64,7 +65,7 @@ def _record(root):
         _ACTIVE.add(path)
     clear, reserved = True, False
     try:
-        with _reservation(shared, path.name):
+        with _reservation(shared, path.name, root):
             reserved = True
             yield path
     except Pending:
@@ -87,11 +88,29 @@ def ensure_pool(folder):
 
 def _pool_clear(folder):
     from parallel import reader, writer_present
-    for path in folder.iterdir():
-        if path.name.startswith(".worker-") and path.name.endswith(".pending"):
-            with reader(ws.safe(folder, path.name)) as marker:
+    names = {path.name for path in folder.iterdir() if path.name.startswith(".worker-")}
+    for name in names:
+        if name.endswith(".pending"):
+            with reader(ws.safe(folder, name)) as marker:
                 if not writer_present(marker):
-                    raise Pending(_HOLD + " (" + path.name + ")")
+                    raise Pending(_HOLD + " (" + name + _owner_of(folder, name) + ")")
+        elif name.endswith(".owner") and name[:-len("owner")] + "pending" not in names:
+            ws.safe(folder, name).unlink()  # Its marker was already recovered.
+
+
+def _note(name):
+    return name[:-len("pending")] + "owner"
+
+
+def _owner_of(folder, name):
+    """Name the project that holds a shared slot. The note is a hint and never evidence."""
+    try:
+        path = ws.safe(folder, _note(name))
+        ws.need(path.stat().st_size <= 8192, "Oversized owner note")
+        project = json.loads(path.read_bytes())["project"]
+        return ", started in " + (project if project.isprintable() else ascii(project))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return ""
 
 
 @contextmanager
@@ -108,7 +127,7 @@ def reserve(folder, root):
 
 
 @contextmanager
-def _reservation(folder, name):
+def _reservation(folder, name, root):
     if not folder:
         yield
         return
@@ -120,6 +139,10 @@ def _reservation(folder, name):
             marker.write(b"1")
             marker.flush()
             os.fsync(marker.fileno())
+            try:
+                ws.save(folder, _note(name), dict(project=str(root)))
+            except (OSError, ValueError):
+                pass  # Without the note a stuck slot is only harder to find.
         clear = True
         try:
             yield
@@ -131,6 +154,7 @@ def _reservation(folder, name):
                 with lanes.lock(folder, "worker-ledger"):
                     held.close()
                     path.unlink()
+                    ws.safe(folder, _note(name)).unlink(missing_ok=True)
 
 
 @contextmanager
@@ -151,6 +175,35 @@ def scratch(*, prefix):
 
 
 @contextmanager
+def _cancellable(stop):
+    """End a check on a termination request or a closed terminal exactly as on Ctrl-C.
+
+    The default action would end only the coordinator and leave its marker behind.
+    """
+    raised = False
+
+    def interrupt(number, frame):
+        nonlocal raised
+        if not (raised or stop.is_set()):  # A repeated request must not cut the shutdown short.
+            raised = True
+            raise KeyboardInterrupt
+
+    replaced = []
+    if threading.current_thread() is threading.main_thread():
+        for name in ("SIGTERM", "SIGHUP", "SIGBREAK"):
+            number = getattr(signal, name, None)
+            # Respect nohup and handlers of an embedding program.
+            if number is not None and signal.getsignal(number) == signal.SIG_DFL:
+                signal.signal(number, interrupt)
+                replaced.append(number)
+    try:
+        yield
+    finally:
+        for number in replaced:
+            signal.signal(number, signal.SIG_DFL)
+
+
+@contextmanager
 def pool(max_workers):
     """Propagate interruption of the coordinator to every active isolated check."""
     stop = threading.Event()
@@ -167,7 +220,7 @@ def pool(max_workers):
             futures.append(job)
             return job
 
-    with Batch(max_workers, initializer=initialize) as executor:
+    with _cancellable(stop), Batch(max_workers, initializer=initialize) as executor:
         try:
             yield executor
             # An infinite wait can mask console interrupts on older Windows interpreters.
@@ -251,7 +304,8 @@ class _Group:
                 pass  # Only zombies, or a live program that does not accept our signals.
             if not self.reaped:
                 try:
-                    return any(self._members())
+                    # On a busy Mac ps can still list the ended leader as exiting. It is not its own descendant.
+                    return any(member != self.pid for member in self._members())
                 except PermissionError:
                     pass
             self.refused = True
@@ -280,9 +334,14 @@ class _Group:
         if hasattr(os, "waitid") and hasattr(os, "WNOWAIT"):
             # ECHILD must abort signalling, even if the numeric PID appears to exist.
             self.ended()
-        elif not (sys.platform == "darwin" and self.ended()) and (
-                os.getpgid(self.pid) != self.pid or os.getsid(self.pid) != self.pid):
-            raise Pending(_HOLD)
+        elif not (sys.platform == "darwin" and self.ended()):
+            try:
+                own = os.getpgid(self.pid) == self.pid == os.getsid(self.pid)
+            except ProcessLookupError:
+                # It exited since the previous probe. macOS hides an unreaped child here.
+                own = sys.platform == "darwin" and self.ended()
+            if not own:
+                raise Pending(_HOLD)
         try:
             os.killpg(self.pid, sig)
         except (ProcessLookupError, PermissionError):

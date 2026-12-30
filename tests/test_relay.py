@@ -379,8 +379,71 @@ class Linked(unittest.TestCase):
         with patch.object(relay, "close", side_effect=OSError):
             self.do("archive", "--task", "T1", "--reason", "interrupted", fail=True)
         self.concern()
-        self.do("archive", "--task", "T1", "--reason", "cancel")
+        self.assertIn("I1", self.do("archive", "--task", "T1", "--reason", "cancel", fail=True))
+        result = self.do("archive", "--task", "T1", "--reason", "cancel", "--unresolved")
+        self.assertEqual(result["unresolved"], ["I1"])
         self.assertIn("I1", ws.read(self.root, ws.CACHE + "archive/T1.json")["ledger"]["issues"])
+
+    def test_close_after_the_worktree_was_deleted(self):
+        self.link()
+        self.cli("relay", "open", *who())
+        self.take(self.offer())
+        self.cli("relay", "detach", "--task", "T1", "--revision", 3, "--reason", "moved")
+        number = self.cli("relay", "show", "--task", "T1")["revision"]
+        close = ["relay", "close", "--task", "T1", "--revision", number, "--reason", "Worktree deleted"]
+        self.assertIn("still exists", self.cli(*close, session="other", fail=True))
+        self.git("worktree", "remove", "--force", str(self.b))
+        self.cli(*close, session="maker", fail=True)
+        self.cli(*close[:5], number - 1, *close[6:], session="other", fail=True)
+        # A launch without a known outcome still needs the owner's answer, now from this worktree.
+        directory, name = relay.store(self.root, "T1")
+        state = ws.read(directory, name)["state"]
+        state["dispatches"] = {"other": dict(member=state["owner"], status="unknown")}
+        ws.save(directory, name, dict(state=state, digest=ws.digest(state)))
+        self.assertIn("--task", self.cli(*close, session="other", fail=True))
+        settle = ["orca", "reconcile", "--target", "other", "--outcome", "stopped", "--reason", "Checked the host", "--task"]
+        self.cli(*settle, "T1", session="maker", fail=True)
+        self.cli(*settle, "T9", session="other", fail=True)
+        self.assertEqual(self.cli(*settle, "T1", session="other")["status"], "stopped")
+        close[5] = number + 1
+        self.assertEqual(self.cli(*close, session="other")["closed"], "T1")
+        self.assertIn("archived", self.cli(*settle, "T1", session="other", fail=True))
+        self.assertEqual(self.cli("relay", "show", "--task", "T1")["phase"], "closed")
+        self.cli("start", "--task", "T1", fail=True)
+        self.cli("start", "--task", "T2")
+
+    def test_moved_folder_names_the_way_out(self):
+        self.cli("relay", "open", *who())
+        moved = self.root.with_name("moved")
+        self.root.rename(moved)
+        self.root = moved
+        self.assertIn("relay close and then relay detach", self.do("archive", "--task", "T1", "--reason", "Moved", fail=True))
+        number = self.cli("relay", "show")["revision"]
+        self.do("relay", "close", "--task", "T1", "--revision", number, "--reason", "Moved")
+        self.do("relay", "detach", "--task", "T1", "--revision", number + 1, "--reason", "Moved")
+        self.cli("start", "--task", "T2")
+
+    def test_only_the_assigned_reviewer_withdraws_a_finding(self):
+        self.begin()
+        self.concern()
+        args = ["resolve", "--issue", "I1", "--reason", "Zero is covered by the requirement", "--withdrawn-by"]
+        self.do(*args, "peer", fail=True)
+        self.assign("peer", "product", "v1")
+        self.do(*args, "peer", fail=True)
+        self.cli(*args, "other", session="peer", fail=True)
+        self.do("resolve", "--issue", "I1", "--reason", "Zero is covered by the requirement", fail=True)
+        directory, name = relay.store(self.root, "T1")
+        kept = ws.read(directory, name)
+        for entry in (dict(status="stopped"), dict(status="launched", finished=True), dict(status="launched", outcome="stopped")):
+            state = dict(kept["state"], dispatches={"peer": dict(entry, member=relay.assigned(kept["state"], "product"))})
+            ws.save(directory, name, dict(state=state, digest=ws.digest(state)))
+            self.assertIn("stopped or finished", self.cli(*args, "peer", session="peer", fail=True))
+        ws.save(directory, name, kept)
+        self.cli(*args, "peer", session="peer")
+        event = ws.read(directory, name)["state"]["events"][-1]
+        self.assertEqual((event["event"], event["member"]["actor"]), ("resolve", "peer"))
+        self.assertEqual(self.do("status")["issues"]["I1"]["status"], "resolved")
+        self.assertEqual(self.do("status")["next"], "admit review")
 
     def test_old_checkout_cannot_fork_task(self):
         self.link()

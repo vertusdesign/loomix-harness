@@ -51,6 +51,7 @@ def register(sub):
             p.add_argument("--defects", type=int, default=0)
             p.add_argument("--retries", type=int, default=0)
             p.add_argument("--confirmed", action="store_true")
+            p.add_argument("--task", dest="abandoned", help="A task whose worktree was deleted")
         if key == "calibrate":
             p.add_argument("--input", required=True)
             p.add_argument("--routing", action="store_true")
@@ -458,6 +459,19 @@ def finish(home, project, state, a):
     return dict(status="finished", operation=a.operation, **charges)
 
 
+def _settle(root, home, project, state, a):
+    """Record the final cost of one specialist and close its entry in the shared journal."""
+    import relay
+    with ws.file_lock(ws.safe(home, project + ".lock")):
+        result = finish(home, project, state, a)
+        for item in state.get("dispatches", {}).values():
+            if item.get("operation_key") == a.operation and not item.get("finished"):
+                item["finished"] = True
+                item["outcome"] = a.outcome
+                relay.write(root, state, "cost-settled", member=item["member"])
+        return result
+
+
 def command(root, a):
     if a.command == "setup":
         return setup(root, a)
@@ -484,10 +498,24 @@ def command(root, a):
                     bound=bool(policy), matches=bool(policy and policy["host"] == host),
                     expired=bool(policy and policy["expires"] <= time.time()),
                     paid=bool(policy and policy["allow_paid"]), auto_requires_verified_host=True)
+    if a.action == "finish" and a.abandoned:
+        need(trusted(home), "No private ledger")
+        with ws.lease(root), relay.guard(root, a):
+            state = relay.abandoned(root, a.abandoned)
+            relay.settled(state)
+            relay.owner(state, a)
+            return _settle(root, home, relay.cost_project(root, state), state, a)
     task = ws.read(root, flow.TASK) if flow.active(root) else {}
     if a.action == "report":
         history = records(home, project)
         key = task.get("relay", "preview")
+        if "relay" in task:
+            state = relay.load(root, task["id"])
+            prior = relay.cost_project(root, state)
+            if prior != project and state["task"]["relay"] == key:
+                # Show only this task's pending operations. A move does not transfer a launch policy.
+                history.update({k: v for k, v in records(home, prior).items()
+                                if v["task"] == key and not v.get("outcome")})
         usage = spend.summary(home, project, key)
         usage.pop("pool_units", None)
         pools = {}
@@ -532,16 +560,11 @@ def command(root, a):
         need(task == ws.read(root, flow.TASK), "Task changed")
         state = relay.local(root, task)
         relay.owner(state, a)
+        need(relay.cost_project(root, state) == project, "Close the moved task and review the new project first")
         if not trusted(home):
             need(a.action != "finish", "No private ledger")
             return decide(root, home, project, task, state, a, None)
+        if a.action == "finish":
+            return _settle(root, home, project, state, a)
         with ws.file_lock(ws.safe(home, project + ".lock")):
-            if a.action == "finish":
-                result = finish(home, project, state, a)
-                for item in state.get("dispatches", {}).values():
-                    if item.get("operation_key") == a.operation and not item.get("finished"):
-                        item["finished"] = True
-                        item["outcome"] = a.outcome
-                        relay.write(root, state, "cost-settled", member=item["member"])
-                return result
             return decide(root, home, project, task, state, a, get_profile(home, project))

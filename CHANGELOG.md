@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Integrate [PR #4](https://github.com/vertusdesign/loomix-harness/pull/4). Local checks follow more multiline operations and distinguish mapped inputs from personal editor state. Workflow and export advice can accompany a mapped edit. A reopened requirement is visible in the loop report.
+- Keep reviews across an exact commit where policy permits. Reopen rejected candidates before trying again. Independent reviewers can withdraw mistaken findings. Use `archive --unresolved` to close a task with open findings without acceptance. Archived local baselines require unchanged measured inputs.
+- Improve worker shutdown, cost reconciliation after worktree removal and diagnostics for missing exports. Preserve outstanding reservations when the main repository folder moves.
 - Add four offline workflow checks for choosing an approach, recognizing stalled work, comparing independent reports and evaluating changes to skills. All use the Python standard library and explicit local inputs.
 
 - Trace methods, formats, code and guidance to their authors in the [source register](SOURCES.md). Compare recorded revisions with upstream changes or [export the register](SOURCES.md#maintaining-the-register) for review.

@@ -103,8 +103,10 @@ def run(root, p, cfg, trust, qualify, *, selected=None, reason="auto", source=No
     from delivery import admission
     protected = precheck.roles(p, cfg)
     stamp = None
+    previous = precheck.current(root, p)
+    need(previous.get("status") != "rejected",
+         "The final review requested changes for exactly these files. Fix them or use admit reopen with the cause")
     if protected:
-        previous = precheck.current(root, p)
         need(previous.get("status") not in precheck.DONE, "Evidence already complete. Finish or admit reopen")
         if qualify or (selected is None and not p.get("task", {}).get("two_pass")):
             stamp = precheck.frozen(root, p, cfg, starting=True)
@@ -146,6 +148,9 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket,
     if "delivery" in cfg:
         record["delivery"] = ticket
     path = CACHE + key + ".json"
+    if "lite" in cfg:
+        from flow import ACCEPTED
+        safe(root, ACCEPTED).unlink(missing_ok=True)
     save(root, path, {"status": "incomplete"})
     spec = cfg.get("preflight", {})
     diagnostics = parts = None
@@ -275,12 +280,16 @@ def verify_reports(root, cfg, record):
         need(stamp(root, cfg) == record.get("reports"), "Native receipts changed")
 
 
-def evidence(root, p, cfg, command, candidate=None, reviewer=None, finding=None, role=None):
+def evidence(root, p, cfg, command, candidate=None, reviewer=None, finding=None, role=None,
+             decision="approve"):
     worker.ensure_clear(root)
     key = p["candidate"]
     path = CACHE + key + ".json"
     need(not p["missing"] and safe(root, path).is_file(), "No complete evidence. Run qualify")
     obj = read(root, path)
+    if command == "review":
+        precheck.verdict(decision, finding)
+    need(obj["status"] != "rejected", "The final review requested changes. Use admit reopen with the cause and fix them")
     need(obj["status"] in ("qualified", "reviewing", "reviewed", "sealed"), "Rerun qualify")
     original(obj, "qualified")
     verify_checkout(root, cfg)
@@ -298,7 +307,7 @@ def evidence(root, p, cfg, command, candidate=None, reviewer=None, finding=None,
         from flow import approvals, compare
 
         compare(p, obj["record"])
-        result = approvals(root, p, obj, command, candidate, reviewer, finding, role)
+        result = approvals(root, p, obj, command, candidate, reviewer, finding, role, decision, cfg)
         if result:
             return result
     elif command == "review":
@@ -312,6 +321,8 @@ def evidence(root, p, cfg, command, candidate=None, reviewer=None, finding=None,
             and len(finding.strip()) >= 12,
             "Independent review and counterexample required",
         )
+        if decision == "changes":
+            return precheck.reject(root, p, cfg, obj, "independent", dict(reviewer=reviewer, finding=finding))
         obj.update(
             status="reviewed",
             review=dict(reviewer=reviewer, finding=finding, record=digest(obj["record"])),
