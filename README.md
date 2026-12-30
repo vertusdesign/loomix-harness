@@ -217,6 +217,17 @@ Ask “Which segment should we enter, and can we afford the acquisition cost?”
 
 Run `python -I -B -X utf8 scripts/loomix.py business --input examples/business.json` in a trusted copy. Compare a 5× attributed return with incremental margin and the lowest cash balance. Exit 1 highlights a decision risk in this example. Try [market entry](examples/market-entry.json) for overlapping segments, alternatives and pricing. See the [model contract and worked decisions](references/business-models.md).
 
+## Recent evidence and editable outputs
+
+In the development source after RC8, try `loomix route recent-research competitive-analysis xlsx pptx --read`. Trace a claim from [dated evidence](references/recent-research.md) into a source workbook and slides. Add docx for a [Word brief](references/office.md). For a software integration start with [cli-adapter](references/cli-adapter.md). For a video compare targets with a [measurement report](references/media-check.md).
+
+~~~sh
+python -I -B -X utf8 scripts/loomix.py signals --input examples/signals.json
+python -I -B -X utf8 scripts/loomix.py media-check --input examples/media-check.json
+~~~
+
+Both examples intentionally exit 1. One contains repeated and contrary evidence. The other has a rate mismatch, missing audio peak and no matching export. The tools operate on supplied reports. They do not search platforms or decode video.
+
 ## Motion Design & Interactive Media
 
 Ask for a product tour visitors can pause and explore, a spoken walkthrough with captions or editable Figma animation. The agent chooses among [six focused methods](references/motion.md). Ordinary software work loads none of them.

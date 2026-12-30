@@ -20,7 +20,7 @@ Create an edit list with source in/out, destination time, reason, audio, caption
 
 For vertical explainers, give the demonstration enough room, place the speaker away from controls and keep phrase-level captions clear of faces, important details and platform overlays. Preview on a phone with audio off. Check caption timing, clipping, abrupt volume changes, rights and the final encoded file. Return remaining uncertainties when a render or playback check is unavailable.
 
-For a curve tied to this edit use [audience-retention](audience.md#read-retention-data). Check the seams of proposed cuts with [timeline](audience.md#package-a-video). Keep context around a short excerpt and identify what its new framing leaves out.
+For delivery against an export brief, pair video-edit with [media-check](media-check.md). For a curve tied to this edit use [audience-retention](audience.md#read-retention-data). Check the seams of proposed cuts with [timeline](audience.md#package-a-video). Keep context around a short excerpt and identify what its new framing leaves out.
 
 ## Develop a short scene
 

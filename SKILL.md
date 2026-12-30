@@ -1,6 +1,6 @@
 ---
 name: loomix-harness
-description: "Apply automatically in Loomix-bound projects. Route engineering, testing, releases, Design Harness, Loomix Design, UX research, localization, design systems, reviews, intake, writing, business decisions, market and competitor research, finance, KPIs, marketing, ad reconciliation, outreach, UI stress, rendered colors, browser, video, dubbing, motion design and interactive media. Guide setup and route specialists across approved Orca providers within budget."
+description: "Apply automatically in Loomix-bound projects. Route engineering, testing, releases, Design Harness, Loomix Design, UX research, localization, design systems, reviews, intake, writing, Word, Excel, PowerPoint, CLI adapters, recent evidence, business decisions, market and competitor research, finance, KPIs, marketing, ad reconciliation, outreach, UI stress, rendered colors, browser, video, dubbing, motion design and interactive media. Guide setup and route specialists across approved Orca providers within budget."
 metadata:
   version: "5.0.0-rc.8"
 ---
@@ -18,6 +18,8 @@ Verify the root, scope, project and nested rules including provider overrides. P
 **Small changes.** Check `admit plan`. For a visual edit, follow [precise verification](references/precision.md). Check the affected views, contrast and individual consumers. Record the reason for expensive work. Preserve required native and mutation checks. Use a cold control for unknown changes and scheduled regression. Never infer coverage from file order.
 
 **Business decisions.** Choose business-analysis for strategy, market-research for demand, competitive-analysis for alternatives, financial-analysis for profit and cash, marketing-analytics for acquisition and retention, pricing-analysis for willingness to pay, kpi-design for metrics and business-experiment for impact. Combine relevant methods for one recommendation. Include research or ux-research for customer evidence and change for implementation. Use the [local calculator](references/business-models.md) on approved aggregates. Preserve uncertainty and spending boundaries.
+
+**Evidence and deliverables.** For a dated public discussion or recent market signal use recent-research. Check original sources, repeats and disagreement before inferring demand. For editable Office work select docx, xlsx or pptx. Add write for prose or business methods for financial claims. For a native command interface use cli-adapter and add feature or change for implementation. For a measured export use media-check with video-edit or video-render. These methods never install a connector or authorize a transfer.
 
 **Motion Design & Interactive Media.** Select motion-design for direction, figma-motion for editable animation or prototypes, interactive-presentation for demos, motion-graphics for programmed movement, narration-sync for speech and captions, video-render for export. Combine with ui or change for implementation. Check available tools and cost before committing to a format. Use [local motion tools](references/motion-toolkit.md) with approved material.
 

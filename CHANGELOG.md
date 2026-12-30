@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Check dates, repeated sources and counterevidence with recent-research and signals. Compare reported video measurements and optional local file bytes with media-check.
+- Route docx, xlsx, pptx and cli-adapter independently. Extend motion style exploration, defect verification and defensive retesting. No third-party installation is required.
+
 ## 5.0.0-rc.8 · Recognize simple quoted call arguments
 
 - Integrate [PR #3](https://github.com/vertusdesign/loomix-harness/pull/3). Allow selected escapes, simple Swift interpolation, byte string prefixes and dollar-prefixed identifiers when locating the end of a call.

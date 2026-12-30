@@ -12,6 +12,9 @@ TEXT = {"write", "proofread", "translate"}
 BUILD = {"bulk", "change", "debug", "feature", "ui"}
 # Related methods share a file, but only explicit intents select its sections.
 FOCUSED = {
+    "docx": ("office", "Review a Word document"),
+    "xlsx": ("office", "Reconcile an Excel workbook"),
+    "pptx": ("office", "Inspect a PowerPoint deck"),
     "business-analysis": ("business", "Choose a business model"),
     "market-research": ("business", "Measure demand"),
     "competitive-analysis": ("business", "Compare alternatives"),
@@ -73,6 +76,9 @@ METHODS = {
     "ui": ("design", "product-design"),
     "visual": ("visual",),
     "research": ("research",),
+    "recent-research": ("recent-research",),
+    "cli-adapter": ("cli-adapter",),
+    "media-check": ("media-check",),
     "ux-research": ("loom-ux", "research"),
     "ux-audit": ("loom-ux", "accessibility"),
     "design-audit": ("loom-ux", "visual", "design-system"),
@@ -255,7 +261,8 @@ def _select(a, d, cfg, active, bound, local=None):
                 add("presence", "public-snapshot")
             tools.extend(k for k in ("render-audit", "ui-stress", "voice", "ads", "outreach") if k in reasons)
             tools.extend(k for k in ("bulk", "watch", "intake", "presence") if k in reasons)
-            for request, tool in (("content-intelligence", "outliers"),
+            for request, tool in (("recent-research", "signals"), ("media-check", "media-check"),
+                                  ("content-intelligence", "outliers"),
                                   ("audience-retention", "retention"),
                                   ("video-packaging", "timeline")):
                 if request in intents:
@@ -277,11 +284,12 @@ def _select(a, d, cfg, active, bound, local=None):
                 tools.append("impact")
             if "writing" in reasons:
                 tools.append("prose")
-        if {"business", "ads"} & reasons.keys() or intents & (BUILD | {"research", "architecture", "refactor", "security", "audit",
+        research = bool({"business", "ads", "recent-research"} & reasons.keys())
+        if research or intents & (BUILD | {"research", "architecture", "refactor", "security", "audit",
                                 "optimize", "infrastructure", "data-architecture", "capacity",
                                 "release", "resume", "models", "switch"}) or active or risks:
             from escalation import assess
-            assessment = assess(skill="research" if {"business", "ads"} & reasons.keys() else None,
+            assessment = assess(skill="research" if research else None,
                                 level=level, profiles=profiles, risks=risks, intents=intents,
                                 prior=active.get("escalation"), engineering=cfg.get("engineering", {}))
             if assessment["risk"] in ("specialist", "critical") and (active or building):

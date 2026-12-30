@@ -16,4 +16,6 @@ Identify owners, actors, assets, tenants, recipients and trust boundaries. Map d
 
 ## Resolve findings
 
+For an existing control issue keep a small private record linking the requirement, affected version, expected behavior, sanitized observation, owner, fix and retest. Separate a proposed correction, a verified local change and its confirmed deployment. Reopen on a failed retest. If several reports share one cause, track each affected consumer and verify each recovery path before closing the group.
+
 Record location, affected scope, impact, confidence and independent expectation. Protect evidence privately. Prioritize unauthorized effects, disclosures and integrity loss. Block consequential unresolved findings, repair the governing decision, add a regression case and check neighboring callers. Revalidate with fresh independent evidence. Document the owner and expiry of any accepted residual risk. Missing evidence remains open. Use [assurance](assurance.md) for selected access and redaction cases and retain the project's full security checks.

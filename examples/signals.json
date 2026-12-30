@@ -1,0 +1,11 @@
+{
+  "as_of": "2026-12-30",
+  "days": 30,
+  "coverage": {"forum": "searched", "news": "searched", "reviews": "unavailable"},
+  "items": [
+    {"channel": "forum", "published": "2026-12-01", "origin": "pilot", "first_seen": "2026-12-01", "stance": "supports"},
+    {"channel": "news", "published": "2026-12-20", "origin": "pilot", "first_seen": "2026-12-01", "stance": "supports"},
+    {"channel": "news", "published": "2026-12-26", "origin": "legacy", "first_seen": "2026-11-02", "stance": "supports"},
+    {"channel": "forum", "published": "2026-12-30", "origin": "refunds", "first_seen": "2026-12-29", "stance": "contradicts"}
+  ]
+}

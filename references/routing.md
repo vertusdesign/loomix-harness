@@ -8,6 +8,10 @@ The host agent selects intents from the actual request. The CLI maps them to tru
 |---|---|
 | Mass repair, migration or backfill | `loomix route bulk --input --read` selects [batch planning](bulk.md) and raises data risk. Include `data` in the task's `risks` list before E1. |
 | Long job without a native notification | `loomix route watch --read` explains [completion signals](watch.md). |
+| Check a recent market claim | `loomix route recent-research competitive-analysis --input --read` selects [dated evidence](recent-research.md) and competitor methods. |
+| Prepare an editable report | `loomix route financial-analysis xlsx pptx --read` selects the requested [Office formats](office.md). Add docx for Word. |
+| Design a native CLI | `loomix route cli-adapter --read` for [interface design](cli-adapter.md). Include feature or change to implement it. |
+| Compare the exported file with the brief | `loomix route video-edit media-check --input --read` selects [measurement checks](media-check.md). |
 | Review scope, freeze and retry | `loomix route admission --read` |
 | Share worker capacity and combine features | `loomix route resources delivery combine --read` |
 | Compare a store with a read model | `loomix route data-architecture infrastructure --input --read` |

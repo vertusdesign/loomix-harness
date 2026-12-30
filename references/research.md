@@ -4,6 +4,8 @@ Define the decision, deadline and what could change the answer. Separate definit
 
 For product discovery use [Loomix UX](../skills/loom-ux/SKILL.md). Separate divergent exploration and convergence on the decision, then alternative solutions and delivery learning. See the [Double Diamond](https://www.designcouncil.org.uk/our-resources/the-double-diamond/). Reopen the question if the evidence changes. Use the [GOV.UK research manual](https://www.gov.uk/service-manual/user-research) for practical planning and inclusive research.
 
+For recent public discussion use [recent-research](recent-research.md) to distinguish new evidence from renewed attention. Preserve contrary observations when writing a [brief or presentation](office.md).
+
 ## Pick a method by uncertainty
 
 | Decision | Method and artifact | Challenge |
