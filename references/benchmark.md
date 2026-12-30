@@ -1,5 +1,7 @@
 # Compare models on identical tasks
 
+To test changes to a local skill, select [skill-eval](patterns.md#compare-skill-behavior). Compare matched runs on both intended triggers and near misses. Record omissions and false activations separately from defects in the result. Check for per-case regressions even when total scores agree.
+
 The historical benchmark uses `qualify` as a stage label. Keep its fixed comparison protocol separate from live execution. For real projects follow `status` and [admission](admission.md), including required early reviews before qualification.
 
 `loomix benchmark` works without `init`. Use an empty directory for JSON files and a verified [Loomix Harness](../README.md) installation. Export and comparison are local. Only `run --allow-external` launches the specified program.

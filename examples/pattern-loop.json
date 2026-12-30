@@ -1,0 +1,54 @@
+{
+  "requirements": [
+    "margin",
+    "cash"
+  ],
+  "limits": {
+    "steps": 7,
+    "elapsed_ms": 60000,
+    "tokens": 3200,
+    "patience": 3
+  },
+  "steps": [
+    {
+      "tool": "read",
+      "state": "ledger",
+      "open": [
+        "cash"
+      ],
+      "event": "observed",
+      "elapsed_ms": 3000,
+      "tokens": 350
+    },
+    {
+      "tool": "read",
+      "state": "summary",
+      "open": [
+        "cash"
+      ],
+      "event": "observed",
+      "elapsed_ms": 6000,
+      "tokens": 700
+    },
+    {
+      "tool": "read",
+      "state": "ledger",
+      "open": [
+        "cash"
+      ],
+      "event": "observed",
+      "elapsed_ms": 9000,
+      "tokens": 1050
+    },
+    {
+      "tool": "read",
+      "state": "summary",
+      "open": [
+        "cash"
+      ],
+      "event": "observed",
+      "elapsed_ms": 12000,
+      "tokens": 1400
+    }
+  ]
+}

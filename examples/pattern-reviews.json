@@ -1,0 +1,29 @@
+{
+  "revision": "pilotB",
+  "required": [
+    "growth",
+    "finance",
+    "operations"
+  ],
+  "reports": [
+    {
+      "role": "growth",
+      "actor": "A",
+      "revision": "pilotB",
+      "verdict": "support",
+      "origins": [
+        "orders"
+      ]
+    },
+    {
+      "role": "finance",
+      "actor": "B",
+      "revision": "pilotB",
+      "verdict": "object",
+      "origins": [
+        "orders",
+        "receipts"
+      ]
+    }
+  ]
+}

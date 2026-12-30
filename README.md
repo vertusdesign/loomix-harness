@@ -217,6 +217,20 @@ Ask “Which segment should we enter, and can we afford the acquisition cost?”
 
 Run `python -I -B -X utf8 scripts/loomix.py business --input examples/business.json` in a trusted copy. Compare a 5× attributed return with incremental margin and the lowest cash balance. Exit 1 highlights a decision risk in this example. Try [market entry](examples/market-entry.json) for overlapping segments, alternatives and pricing. See the [model contract and worked decisions](references/business-models.md).
 
+## Check an agent workflow offline
+
+In the development source after RC8, ask “We keep trying the same change. What evidence would let us move on?” Use [four focused methods](references/patterns.md) directly or supply local observations. The optional checks run without setup, third-party packages, external services or model calls.
+
+~~~sh
+python -I -B -X utf8 scripts/loomix.py route agent-patterns loop-check --read
+python -I -B -X utf8 scripts/loomix.py patterns choose --input examples/pattern-choice.json
+python -I -B -X utf8 scripts/loomix.py patterns loop --input examples/pattern-loop.json
+python -I -B -X utf8 scripts/loomix.py patterns reviews --input examples/pattern-reviews.json
+python -I -B -X utf8 scripts/loomix.py patterns eval --input examples/pattern-eval.json
+~~~
+
+The last three examples intentionally return 1 for repeated work, a missing reviewer and a regression hidden by an equal overall score. They are independent commands. No action is started or approved.
+
 ## Recent evidence and editable outputs
 
 In the development source after RC8, try `loomix route recent-research competitive-analysis xlsx pptx --read`. Trace a claim from [dated evidence](references/recent-research.md) into a source workbook and slides. Add docx for a [Word brief](references/office.md). For a software integration start with [cli-adapter](references/cli-adapter.md). For a video compare targets with a [measurement report](references/media-check.md).

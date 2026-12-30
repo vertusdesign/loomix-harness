@@ -12,6 +12,10 @@ TEXT = {"write", "proofread", "translate"}
 BUILD = {"bulk", "change", "debug", "feature", "ui"}
 # Related methods share a file, but only explicit intents select its sections.
 FOCUSED = {
+    "agent-patterns": ("patterns", "Choose a workflow"),
+    "loop-check": ("patterns", "Recover a stalled task"),
+    "review-synthesis": ("patterns", "Reconcile independent reports"),
+    "skill-eval": ("patterns", "Compare skill behavior"),
     "docx": ("office", "Review a Word document"),
     "xlsx": ("office", "Reconcile an Excel workbook"),
     "pptx": ("office", "Inspect a PowerPoint deck"),
@@ -267,6 +271,8 @@ def _select(a, d, cfg, active, bound, local=None):
                                   ("video-packaging", "timeline")):
                 if request in intents:
                     tools.append(tool)
+            if "patterns" in reasons:
+                tools.append("patterns")
             if "motion" in reasons:
                 tools.append("motion")
             if "business" in reasons:

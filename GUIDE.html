@@ -378,6 +378,16 @@ loomix business --input examples/business.json
 loomix business --input examples/market-entry.json</code></pre>
         </details>
         <details>
+          <summary>Agent workflows · When should we change course?</summary>
+          <p>Use the development source after RC8. Separate a real reduction in unresolved work from repeated attempts. Look for stale reviews, disagreement and per-case regressions. These checks need no external services.</p>
+          <pre><code>loomix route agent-patterns loop-check review-synthesis skill-eval --read
+loomix patterns choose --input examples/pattern-choice.json
+loomix patterns loop --input examples/pattern-loop.json
+loomix patterns reviews --input examples/pattern-reviews.json
+loomix patterns eval --input examples/pattern-eval.json</code></pre>
+          <p>Run each example separately. The last three return 1 to flag an issue. Both skill versions score eight out of nine. One nevertheless loses a correct cash-risk result. Inspect that pair before adopting the change.</p>
+        </details>
+        <details>
           <summary>Evidence · Do four posts mean four independent reports?</summary>
           <p>In this development source after RC8, try the following local examples. Both checks intentionally return 1. One separates a repeat and an older story from two new origins that disagree. The other flags a frame rate mismatch and missing evidence.</p>
           <pre><code>loomix route recent-research competitive-analysis docx xlsx pptx --read

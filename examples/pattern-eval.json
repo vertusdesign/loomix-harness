@@ -1,0 +1,47 @@
+{
+  "trials": 3,
+  "cases": [
+    {
+      "id": "cash-risk",
+      "expected": true,
+      "baseline": [
+        "pass",
+        "pass",
+        "pass"
+      ],
+      "candidate": [
+        "pass",
+        "fail",
+        "pass"
+      ]
+    },
+    {
+      "id": "actual-intent",
+      "expected": true,
+      "baseline": [
+        "inactive",
+        "pass",
+        "pass"
+      ],
+      "candidate": [
+        "pass",
+        "pass",
+        "pass"
+      ]
+    },
+    {
+      "id": "quoted-text",
+      "expected": false,
+      "baseline": [
+        "inactive",
+        "inactive",
+        "inactive"
+      ],
+      "candidate": [
+        "inactive",
+        "inactive",
+        "inactive"
+      ]
+    }
+  ]
+}

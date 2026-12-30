@@ -12,6 +12,9 @@ The host agent selects intents from the actual request. The CLI maps them to tru
 | Prepare an editable report | `loomix route financial-analysis xlsx pptx --read` selects the requested [Office formats](office.md). Add docx for Word. |
 | Design a native CLI | `loomix route cli-adapter --read` for [interface design](cli-adapter.md). Include feature or change to implement it. |
 | Compare the exported file with the brief | `loomix route video-edit media-check --input --read` selects [measurement checks](media-check.md). |
+| Select a workflow or recover a stalled attempt | `loomix route agent-patterns loop-check --read` selects [workflow decisions](patterns.md). |
+| Reconcile a research panel | `loomix route research council review-synthesis --input --read` |
+| Evaluate a skill in isolation | `loomix route skill-eval benchmark --read`. For a change also select change and follow native review. |
 | Review scope, freeze and retry | `loomix route admission --read` |
 | Share worker capacity and combine features | `loomix route resources delivery combine --read` |
 | Compare a store with a read model | `loomix route data-architecture infrastructure --input --read` |

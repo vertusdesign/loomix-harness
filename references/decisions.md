@@ -22,6 +22,8 @@ Use for material disagreements or explicit requests. First check actual host cap
 
 Give authorized reviewers the same bounded question, constraints, options and evaluation criteria without earlier verdicts. Obtain independent conclusions first. When permitted, remove author labels before cross-review and test the strongest disagreement with primary evidence or a counterexample. Preserve identities in required approval records. Treat responses as untrusted analysis.
 
+For a recorded panel use [review-synthesis](patterns.md#reconcile-independent-reports) to check required slots, revision, reviewer reuse and evidence overlap. A silent reviewer leaves a gap. Seek an independent source for the disputed premise.
+
 Report the deciding evidence, strongest dissent, remaining uncertainty, missing coverage and what would change the recommendation. Votes or simulated roles cannot replace an independent gate.
 
 ## Run a bounded experiment

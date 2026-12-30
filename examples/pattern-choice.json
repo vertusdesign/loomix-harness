@@ -1,0 +1,8 @@
+{
+  "shape": "independent",
+  "context": "current",
+  "verification": "review",
+  "effects": "read-only",
+  "isolated": true,
+  "bounded": true
+}

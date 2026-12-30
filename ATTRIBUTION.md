@@ -6,6 +6,10 @@ Loomix Harness is the continuation of [vertusdesign's Loom Lite](https://github.
 
 See [sources and adaptations](SOURCES.md) for the Design Harness work by [Denys Osadchyi](https://denys-make-design.dev/), the design tools and other references. The existing [license](LICENSE) continues to apply. Public access does not remove its restrictions.
 
+## Agent Patterns
+
+[Agent Patterns](https://agentpatterns.ai/) © 2025–2026 Agent Patterns. The [reviewed reference](https://github.com/agentpatterns-ai/website/tree/be786904ad5a9b0ed47f2b33ceca56950f9c365d) is available under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See [the source register](SOURCES.md#engineering-and-review) for the individual articles. Loomix reorganizes the selected ideas into focused guidance, local diagnostic rules, original code and synthetic examples. No third-party runtime or article collection is included. No endorsement is implied. The source material retains its own terms.
+
 ## Upstream notices
 
 This release of Loom-foo is distributed under the [Loom-foo Community License 1.0](LICENSE).

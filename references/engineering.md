@@ -8,6 +8,8 @@ For a review, lead with demonstrable impact, location, triggering conditions and
 
 Before reporting a fix, name the precise claim and a check that would disprove it. Confirm that the control failed for the expected reason. Read the entire outcome on the current candidate, including exclusions and skips. Review requirement coverage separately from implementation quality. If the same failure survives several attempted fixes, revisit the shared assumption and compare a smaller alternative before another patch.
 
+When progress stalls, distinguish an active job from repeated work on the same state. Use [loop-check](patterns.md#recover-a-stalled-task) to inspect attempts and remaining limits. Reconcile uncertain effects before another write. For skill changes exercise both correct activation and deliberate non-activation with [skill-eval](patterns.md#compare-skill-behavior).
+
 For a command interface to existing software, see [adapter design](cli-adapter.md). A simulated backend can test argument handling. It cannot establish a real export.
 
 ## Permissions and side effects
