@@ -25,7 +25,7 @@ In other editor folders, only unmapped `.idea/workspace.xml`, `.kotlin/sessions/
 
 Before enabling these three folder patterns, save the reviewed project configuration. RC6 rejects the broader patterns. To roll back, restore a compatible `.loom/project.json` alongside the matching installation and lock in an isolated checkout. Check the plan and renew admission. Restoring the lock alone does not restore the configuration.
 
-An accessibility, visual or proofreading guide can accompany a mapped UI edit. Run the requested observations separately. An explicit risk, a release or a stronger project requirement still controls the route. Review file deletion, writes, uploads and clipboard operations even in a view. A directory of translations or user documentation may also contain programs or build manifests. Keep those out of simple text maps.
+An accessibility, visual or proofreading guide can accompany a mapped UI edit. So can `loop-check`, `agent-patterns` and `media-check` with any mapped edit, for example `loomix route debug loop-check` when a fix stalls. Run the requested observations separately. An explicit risk, a release or a stronger project requirement still controls the route. Review file deletion, writes, uploads and clipboard operations even in a view. A directory of translations or user documentation may also contain programs or build manifests. Keep those out of simple text maps.
 
 ## Repeated edits and worktrees
 

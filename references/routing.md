@@ -99,7 +99,7 @@ Mode reflects scope and risk. Use `--scope mechanical` for one reversible change
 
 ## Local iteration
 
-Try `route ui accessibility visual proofread --with-plan --read` for a label with a copy and accessibility review. These guides can accompany the approved local checks. A requested observation still needs its own evidence. Preserve explicit risks and project gates.
+Try `route ui accessibility visual proofread --with-plan --read` for a label with a copy and accessibility review. These guides, `loop-check`, `agent-patterns` and `media-check` can accompany the approved local checks. Other added methods use the full route. A requested observation still needs its own evidence. Preserve explicit risks and project gates.
 
 Use [the short guide](lite.md) for routine edits on an isolated branch. A small label change in a strict macOS or Android app can use LITE locally. Keep the strict profile and its full obligations at delivery. Without an approved map, use the existing workflow.
 

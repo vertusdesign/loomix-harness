@@ -14,6 +14,7 @@ from workspace import (
     CACHE,
     LOCK,
     VERSION,
+    Stated,
     config,
     init,
     inventory,
@@ -443,9 +444,9 @@ def main():
     ) as err:
         import lanes
         import worker
-        known = type(err) is ValueError or isinstance(err, (worker.Pending, lanes.Denied))
+        known = type(err) is ValueError or isinstance(err, (worker.Pending, lanes.Denied, Stated))
         text = str(err) if known else "Check root, files, schema and evidence"
-        if a.command in LOCAL and a.command != "system":
+        if a.command in LOCAL and a.command != "system" and not isinstance(err, Stated):
             text = "Check local files, format, size and required parameters."
         if a.command == "route":
             text = (

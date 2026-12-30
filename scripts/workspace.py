@@ -64,6 +64,10 @@ def has_notice(data):
     )
 
 
+class Stated(ValueError):
+    """A fixed sentence without paths or input values, so a local command can show it."""
+
+
 def need(condition, reason):
     if not condition:
         raise ValueError(reason)

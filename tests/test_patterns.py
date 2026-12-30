@@ -133,6 +133,41 @@ class Workflow(unittest.TestCase):
         last.update(open=["margin"])
         self.assertIn("incomplete-verification", patterns.loop(data)["flags"])
 
+    def trace(self, *opened, patience=5, **last):
+        steps = [dict(tool="edit", state="s%d" % n, open=list(ids), event="observed", elapsed_ms=n, tokens=n)
+                 for n, ids in enumerate(opened, 1)]
+        steps[-1].update(last)
+        return patterns.loop(dict(requirements=list("ABC"), steps=steps,
+                                  limits=dict(steps=9, elapsed_ms=99, tokens=99, patience=patience)))
+
+    def test_closed_work_that_reopens_is_reported_at_once(self):
+        for opened, count in ((("AB", "ABC"), 1),        # The first list already had C closed.
+                              (("ABC", "A", "B"), 1),    # One fix undid another. The total did not move.
+                              (("ABC", "AB", "C"), 1),   # A new low can hide the same loss.
+                              (("ABC", "", "AB"), 2),
+                              (("ABC", "A", "AB", "AB"), 1)):
+            with self.subTest(opened=opened):
+                r = self.trace(*opened)
+                self.assertEqual((r["next"], r["flags"], r["reopened"]),
+                                 ("inspect-regression", ["reopened-requirement"], count))
+        for opened in (("ABC", "ABC"), ("ABC", "AB", "A"), ("ABC", "A", "AB", "A"), ("AB", "AB")):
+            with self.subTest(opened=opened):
+                r = self.trace(*opened)
+                self.assertEqual((r["next"], r["attention"], r["reopened"]), ("check-next-requirement", False, 0))
+
+    def test_a_stronger_signal_keeps_its_advice_and_the_reopened_count(self):
+        for last, advice in ((dict(event="uncertain-write"), "reconcile-before-retry"),
+                             (dict(event="blocked"), "handoff-blocker"),
+                             (dict(event="verified"), "inspect-evidence"),
+                             (dict(event="transient"), "check-retry-safety"),
+                             (dict(tokens=99), "handoff-budget"),
+                             (dict(patience=1), "replan")):
+            with self.subTest(advice=advice):
+                r = self.trace("ABC", "A", "AB", **last)
+                self.assertEqual((r["next"], r["reopened"]), (advice, 1))
+                self.assertNotIn("reopened-requirement", r["flags"])
+                self.assertTrue(r["attention"])
+
     def test_terminal_effect_dominates_later_success(self):
         data = sample("loop")
         data["steps"][0]["event"] = "uncertain-write"

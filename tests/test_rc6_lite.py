@@ -31,6 +31,28 @@ class LocalScope(unittest.TestCase):
         t.ui.write_bytes(b"File(path).delete()")
         self.assertEqual(t.cli("route", "ui", *guides)["mode"], "FULL")
 
+    def test_workflow_and_export_advice_accompanies_a_mapped_edit(self):
+        t = self.t
+        t.ui.write_bytes(b'Text("Revised")')
+        advice = ("loop-check", "agent-patterns", "media-check")
+        for work in ("ui", "debug", "change"):
+            plain = t.cli("route", work)
+            for guide in advice:
+                with self.subTest(work=work, guide=guide):
+                    result = t.cli("route", work, guide, "--read")
+                    self.assertEqual((result["mode"], result["local"]), ("LITE", plain["local"]))
+                    self.assertIn("media-check" if guide == "media-check" else "patterns", result["guides"])
+        # Advice alone is still a consultation. Work outside a mapped edit keeps the full route.
+        self.assertEqual(t.cli("route", "loop-check")["mode"], "CONSULT")
+        for other in ("review-synthesis", "skill-eval", "docx", "cli-adapter", "recent-research"):
+            self.assertEqual(t.cli("route", "ui", "loop-check", other)["mode"], "FULL")
+        for flags in (["release"], ["--risk", "permission"], ["--level", "strict"]):
+            self.assertEqual(t.cli("route", "ui", *advice, *flags)["mode"], "FULL")
+        t.ui.write_bytes(b"URLSession.shared")
+        self.assertEqual(t.cli("route", "debug", *advice)["mode"], "STANDARD")
+        t.ui.write_bytes(b"File(path).delete()")
+        self.assertEqual(t.cli("route", "debug", *advice)["mode"], "FULL")
+
     def test_repeated_edits_count_transitions_and_keep_real_reverts(self):
         t = self.t
         for n in range(5):
