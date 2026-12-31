@@ -317,7 +317,8 @@ def readiness(root, p, cfg, attempt=None):
                                 *(n for n in cfg.get("preflight", {}).get("always", []) if n in adapters)]))
     for name in probes:
         with slots(root, p, cfg, [name], attempt, probe=True), (attempt.stage("adapter/" + name) if attempt else nullcontext()):
-            gate.counts(gate.invoke(adapters[name], root, {"id": name}), name)
+            with gate.observing(root, cfg, name):
+                gate.counts(gate.invoke(adapters[name], root, {"id": name}), name)
     return dict(status="ready", capacity=capacity, probes=probes, admission=False)
 
 

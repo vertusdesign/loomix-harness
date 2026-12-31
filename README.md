@@ -143,6 +143,7 @@ Review every command, executable and input before trusting a candidate. Adapters
 | Stage | Purpose |
 |---|---|
 | `plan` and `preflight` | Inspect the candidate and preview early checks. A trusted preflight runs mapped checks and shared dependencies or falls back to the broad set. |
+| `target plan NAME`, `target check NAME --trust HASH` and `target verify NAME` | [Check one deliverable](references/targets.md). Trace its inputs and affected consumers. Verify the named package separately from whole-project admission. |
 | `test --trust HASH` | Run configured checks. Required for a two-pass checkpoint. |
 | `admit plan` and `admit status` | Preview final work and see which pre-reviews are outstanding. |
 | `admit review` and `admit ready` | Freeze after independent checks and validate prerequisites for an external runner. |

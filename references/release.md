@@ -2,6 +2,8 @@
 
 Resolve app, repository, branch, environment, audience and exact artifact from current sources. For related apps compare identities before copying a process. For several deliverables sharing a release, check allocation against the authoritative ledger and parallel work. Do not reserve a value merely to assess readiness.
 
+For a [named target](targets.md), compare the verified package hashes against the actual files to be delivered. Recheck shared contracts and required approvals. Record installation and readback separately from package verification and whole-project integration.
+
 Trace one requirement through source, build, resulting package and intended distribution. Verify only the layers material to the claim. Check version, identity, required locales, signing status, content and relevant regressions without displaying secrets. Record missing evidence as a specific limit.
 
 Separate preparation, upload, submission and rollout. Only carry out effects within actual authorization. Inspect current state before retrying a consequential write. A completed upload does not prove availability to users.

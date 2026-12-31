@@ -8,6 +8,7 @@ import workspace as ws
 from workspace import CACHE, need, safe, digest
 
 BASE = CACHE + "preflight-base.json"
+TARGET_BASE = CACHE + "targets/baseline.json"
 RESULTS = CACHE + "preflight-reuse.json"
 RESULT_LIMIT = 1024**2
 
@@ -21,7 +22,8 @@ def validate(cfg, ids, files):
     if "preflight" not in cfg:
         return
     fields = {"always", "required", "adapters", "areas"}
-    need(isinstance(spec, dict) and fields <= set(spec) <= fields | {"isolated", "workers", "reuse", "tiers"}
+    need(isinstance(spec, dict) and fields <= set(spec) <= fields | {"isolated", "workers", "reuse", "tiers", "selection"}
+         and ("selection" not in spec or spec["selection"] == "impact")
          and strings(spec["required"]) and strings(spec["always"]) and spec["always"]
          and isinstance(spec["adapters"], list) and isinstance(spec["areas"], list),
          "Invalid preflight schema")
@@ -53,7 +55,7 @@ def validate(cfg, ids, files):
     tiers = spec.get("tiers", {})
     need(type(tiers) is dict and tiers.keys() <= areas.keys()
          and all(type(v) is str and v in BUDGETS for v in tiers.values()), "Invalid feedback tier")
-    if set(spec) - {"tiers"} == fields:
+    if set(spec) - {"tiers", "selection"} == fields:
         return
     isolated, workers = spec.get("isolated"), spec.get("workers", 1)
     need(type(isolated) is dict and isolated
@@ -97,71 +99,161 @@ def expand(spec, affected):
             break
 
 
-def select(spec, changed, fallback):
-    if not spec or not changed:
-        return fallback, "no-map" if not spec else "no-baseline-or-change"
-    affected = set()
-    for name in changed:
+def paths_from(seeds, edges):
+    """One shortest explanation for each reachable area, including cycles."""
+    from collections import deque
+    paths = {key: [key] for key in sorted(seeds)}
+    queue = deque(paths)
+    while queue:
+        key = queue.popleft()
+        for other in edges[key]:
+            if other not in paths:
+                paths[other] = paths[key] + [other]
+                queue.append(other)
+    return paths
+
+
+def impact(spec, changed, roots=()):
+    depends = {a["id"]: a["depends"] for a in spec["areas"]}
+    consumers = {name: [] for name in depends}
+    for area, inputs in depends.items():
+        for name in inputs:
+            consumers[name].append(area)
+    direct, unknown = set(), []
+    inputs = paths_from(roots, depends)
+    seeds = set()
+    for name in sorted(changed):
         found = owners(spec, (name,))
         if not found or name.startswith(".loom/"):
-            return fallback, "unmapped-input"
-        affected.update(found)
-    expand(spec, affected)
-    tests = set(spec["always"])
-    for area in spec["areas"]:
-        if area["id"] in affected:
-            tests.update(area["tests"])
+            unknown.append(name)
+        direct.update(found)
+        if not roots or found & inputs.keys():
+            seeds.update(found)
+    # An unchanged library is an input, not a reason to visit its other consumers.
+    primary = sorted(inputs)
+    affected = paths_from(seeds, consumers)
+    for name, path in paths_from(affected, depends).items():
+        inputs.setdefault(name, path)
+    return dict(direct=sorted(direct), primary=primary, unmapped=unknown,
+                consumers=affected, inputs=inputs)
+
+
+def snapshot(root, cfg, files):
+    stamp = dict(checkout=ws.checkout(root), engine=ws.engine(), config=digest(cfg))
+    return dict(stamp, files=files, digest=digest([stamp, files]))
+
+
+def changes(root, p, cfg, files, roots):
+    if "task" in p:
+        import flow
+        book = flow.book(root, ws.read(root, flow.TASK))
+        prior = book["baseline"]
+        if roots and book.get("target_policy") != digest(cfg):
+            return set(), "no-baseline", {}
+        files = flow.scope(files)
+    else:
+        path = TARGET_BASE if roots else BASE
+        data = ws.read(root, path) if safe(root, path).exists() else {}
+        prior = data.get("files") if type(data) is dict else None
+        if prior is not None and data != snapshot(root, cfg, prior):
+            prior = None
+    if not isinstance(prior, dict):
+        return set(), "no-baseline", {}
+    changed = {k for k in files.keys() | prior.keys() if files.get(k) != prior.get(k)}
+    comparison = {"baseline": digest(prior)} if roots else {}
+    if prior.keys() != files.keys():
+        if roots and prior.keys() < files.keys():
+            # Composition already checked that no new technology, module or rule file came in.
+            # Only permit additions in the reviewed product or its build inputs.
+            added = files.keys() - prior.keys()
+            spec = cfg["preflight"]
+            primary = impact(spec, (), roots)["primary"]
+            if all(not path.startswith(".") and owners(spec, (path,)).intersection(primary)
+                   for path in added):
+                changed.discard(ws.LOCK)
+                comparison["additions"] = sorted(added)
+                return changed, None, comparison
+        return changed, "inventory-change", comparison
+    return changed, None if changed else "no-change", comparison
+
+
+def selection(root, p, cfg, files, roots=()):
+    from delivery import effort
+
+    spec = cfg.get("preflight", {})
+    changed, fallback, comparison = changes(root, p, cfg, files, roots)
+    detail = impact(spec, changed, roots) if spec else {}
+    directed = spec.get("selection") == "impact"
+    if fallback == "inventory-change":
+        reason = fallback
+    elif not spec:
+        reason = "no-map"
+    elif fallback:
+        reason = "no-baseline-or-change"
+    else:
+        reason = "unmapped-input" if detail["unmapped"] else "mapped"
+    budget = effort(spec, changed, reason, p["level"], detail=detail)
+    if fallback == "no-baseline":
+        budget["changed_files"] = None
+    if reason not in ("mapped", "no-baseline-or-change"):
+        fallback = reason
+    if directed:
+        if roots and fallback == "no-change":
+            fallback = None
+        if not roots and p["level"] == "release":
+            fallback = "project-release"
+        if changed.intersection(spec["required"] + cfg.get("admission", {}).get("required", [])):
+            fallback = "required-input"
+    elif "tiers" in spec and budget["tier"] == "critical":
+        fallback = fallback or "critical-tier"
+
+    reasons = {}
+
+    def include(names, why):
+        for name in names:
+            reasons.setdefault(name, []).append(why)
+
+    areas = set(budget["areas"])
+    include(spec.get("always", []), "always")
+    include(p.get("task", {}).get("requirements", {}).values(), "requirement")
+    for area in spec.get("areas", []):
+        if area["id"] in areas:
+            include(area["tests"], "area/" + area["id"])
     for name, inputs in spec.get("isolated", {}).items():
-        if affected & owners(spec, inputs) or changed.intersection(spec["required"]):
-            tests.add(name)
-    return tests, "mapped"
+        active = detail["consumers"].keys() if directed else areas
+        if active & owners(spec, inputs) or changed.intersection(spec["required"]):
+            include([name], "isolated-input")
+    early = spec.get("adapters", [])
+    all_ids = {c["id"] for c in early + cfg["checks"] + cfg["models"]}
+    if fallback:
+        include(sorted(all_ids - reasons.keys()), "fallback/" + fallback)
+    detail.update(fallback=fallback, reasons=reasons, **comparison)
+    return reason, budget, detail, all_ids
 
 
 def command(root, p, cfg, a, files):
     from gate import run
 
     spec = cfg.get("preflight")
-    task = p.get("task")
-    if task:
-        need(not a.snapshot, "Use the managed baseline")
-        import flow
-        prior = flow.book(root, ws.read(root, flow.TASK))["baseline"]
-        current = flow.scope(files)
-    else:
-        stamp = dict(checkout=ws.checkout(root), engine=ws.engine(), config=digest(cfg))
-        if a.snapshot:
-            need(a.trust == p["candidate"] and ws.plan(root, p["level"])[0] == p,
-                 "Review the baseline first")
-            ws.save(root, BASE, dict(stamp, files=files))
-            return dict(status="baseline", candidate=p["candidate"], admission=False)
-        data = ws.read(root, BASE) if safe(root, BASE).exists() else {}
-        prior = (data.get("files") if type(data) is dict and
-                 all(data.get(k) == v for k, v in stamp.items()) else None)
-        current = files
-
-    changed = set()
-    if isinstance(prior, dict):
-        changed = {k for k in current.keys() | prior.keys() if current.get(k) != prior.get(k)}
+    if a.snapshot:
+        need("task" not in p, "Use the managed baseline")
+        need(a.trust == p["candidate"] and ws.plan(root, p["level"])[0] == p,
+             "Review the baseline first")
+        ws.save(root, BASE, snapshot(root, cfg, files))
+        return dict(status="baseline", candidate=p["candidate"], admission=False)
+    from delivery import elapsed
+    reason, budget, detail, all_ids = selection(root, p, cfg, files)
+    selected = set(detail["reasons"])
     early = cfg.get("preflight", {}).get("adapters", [])
-    all_ids = {c["id"] for c in early + cfg["checks"] + cfg["models"]}
-    selected, reason = select(spec, changed, all_ids)
-    if task:
-        selected.update(task["requirements"].values())
-    if isinstance(prior, dict) and prior.keys() != current.keys():
-        selected, reason = all_ids, "inventory-change"
-    from delivery import effort, elapsed
-    budget = effort(spec, changed, reason, p["level"])
-    if not isinstance(prior, dict):
-        budget["changed_files"] = None
-    if spec and "tiers" in spec and budget["tier"] == "critical":
-        selected = all_ids
     # Receipt validation cannot run before the native cut. Never drop a model or a final gate.
     deferred = set()
     if "reports" in cfg and early and spec.get("always"):
         final = cfg["reports"]["check"]
         if final in selected and final not in spec["always"]:
             deferred.add(final)
-            selected = (selected - deferred) | {m["id"] for m in cfg["models"]}
+            for model in cfg["models"]:
+                selected.add(model["id"])
+                detail["reasons"].setdefault(model["id"], []).append("native-model")
     # Never let a broad diagnostic fallback start an explicitly final-only native suite.
     admission = cfg.get("admission", {})
     deferred.update(selected.intersection(admission.get("heavy", [])))
@@ -171,13 +263,14 @@ def command(root, p, cfg, a, files):
     need(selected and selected <= all_ids, "No eligible diagnostics. Configure a cheap readiness adapter")
     import time
     summary = dict(candidate=p["candidate"], selection=reason, selected=sorted(selected),
+                   relevance=detail, excluded=sorted(all_ids - selected - deferred),
                    deferred=sorted(deferred), **budget,
                    missing=p["missing"], admission=False)
     if not a.trust:
         return dict(summary, status="preview")
     start = time.monotonic()
     result = run(root, p, cfg, a.trust, False, selected=selected, reason=a.reason,
-                 files=files, mapped=reason == "mapped")
+                 files=files, mapped=reason == "mapped" and not detail["fallback"])
     return dict(summary, **result, **elapsed(summary, time.monotonic() - start))
 
 

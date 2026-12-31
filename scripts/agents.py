@@ -54,7 +54,7 @@ FILES = set(
     "SKILL.md README.md PROFILES.md SOURCES.md ATTRIBUTION.md CHANGELOG.md LICENSE GUIDE.html "
     "agents/openai.yaml scripts/probe.js examples/capture_ui.py skills/loom-ux/SKILL.md "
     "examples/system.json examples/localization.json examples/study.json examples/preflight.json "
-    "examples/impact.json examples/impact-code.json examples/performance-baseline.json "
+    "examples/targets.json examples/impact.json examples/impact-code.json examples/performance-baseline.json "
     "examples/performance-loomix.json examples/routing.json".split()
 )
 FILES.update(
@@ -62,7 +62,7 @@ FILES.update(
     for stem in (
         "agent_patterns signals media_check worker check_inputs ui_review voice ads outreach business motion motion_render motion_figma lite lite_stop edits catalogs "
         "turns workarea incremental dependency_graph evidence_store retention outliers timeline actions_policy bills completion bulk watch architecture capacity assurance escalation trials delivery lanes admission precision calibration observation partitions resources combine "
-        "adapter agents benchmark bridges dashboard design execution flow gate github_read journal loom models orca profiles "
+        "targets adapter agents benchmark bridges dashboard design execution flow gate github_read journal loom models orca profiles "
         "relay tokens workspace yamleer intake presence prose routing preflight timing receipts "
         "design_system localization study loomix model_policy spend harness escort parallel coordination performance impact"
     ).split()
@@ -74,7 +74,7 @@ FILES.update(
         "incremental incremental-measurements dependency-graph ltk-adoption audience market decisions direction video browser bulk watch architecture refactor security optimize data-architecture infrastructure capacity model-trials assurance "
         "acceptance agents benchmark bootstrap bridges design engineering execution handoff macos memory orca "
         "plan product-design release research tokens transfer visual wff workflow writing yamleer intake presence routing "
-        "design-system localization preflight accessibility teams budgets models performance impact delivery admission precision efficiency resources combine turns"
+        "targets design-system localization preflight accessibility teams budgets models performance impact delivery admission precision efficiency resources combine turns"
     ).split()
 )
 FILES.update(

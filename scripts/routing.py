@@ -138,6 +138,8 @@ def register(sub):
 def brief_plan(p):
     """Only trim display, never the underlying plan, its gaps, or its binding."""
     result = {k: p[k] for k in ("candidate", "level", "profiles", "missing", "review")}
+    if "targets" in p:
+        result["targets"] = p["targets"]
     if "execution" in p:
         info = p["execution"]
         result["execution"] = dict(profile=info["profile"], remote=info["remote"],

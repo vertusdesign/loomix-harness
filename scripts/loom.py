@@ -42,6 +42,7 @@ ATTENTION = ("patterns", "signals", "media-check", "render-audit", "ui-stress", 
              "assurance", "model-trials")
 LOCAL = (*ATTENTION, "motion", "incremental", "outliers", "retention", "actions", "bills", "route", "system", "parallel", "coordinate", "performance")
 MODULES = {
+    "target": "targets",
     "patterns": "agent_patterns",
     "signals": "signals",
     "media-check": "media_check",
@@ -467,6 +468,8 @@ def main():
             if a.command == "lite" and result["status"] in ("failed", "missing", "escalate", "review"):
                 return 1
             if a.command == "actions" and a.sync and not result["ready"]:
+                return 1
+            if a.command == "target" and result["status"] in ("incomplete", "failed", "blocked"):
                 return 1
             if a.command in ("benchmark", "performance") and result.get("complete") is False:
                 return 1

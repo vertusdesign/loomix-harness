@@ -586,6 +586,12 @@ loomix plan</code></pre>
           <p>Read <code>references/workflow.md</code> before starting a managed change. Run the plan again after changes. A plan lists intended checks. It cannot prove they passed.</p>
         </details>
         <details>
+          <summary>Which tests belong to one package?</summary>
+          <p>For an approved product map, trace the package, build inputs and affected consumers. A shared library change can require both a website and an archive check. A website edit alone need not run an unrelated desktop menu test.</p>
+          <pre><code>loomix target plan plugin</code></pre>
+          <p>Inspect the selected and excluded checks. See <code>references/targets.md</code> for the baseline, trusted run and verification steps. A verified package still needs its delivery approvals. Branch integration keeps its own checks.</p>
+        </details>
+        <details>
           <summary>Choose where checks run</summary>
           <p>Use local-only when GitHub stores code and all checks stay on your systems. Disable Actions for the repository. Local-first allows selected extra diagnostics. Hybrid adds distinct coverage such as a second operating system. CI-required waits for mandatory external evidence.</p>
           <pre><code>loomix actions --audit

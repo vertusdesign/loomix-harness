@@ -2,6 +2,8 @@
 
 See [delivery](delivery.md) for feedback budgets, branch queues and retry rules.
 
+Identify the deliverable first. For an independently shipped component use its [target contract](targets.md) where available. Record the dependency or policy behind each blocker, including checks added in wrappers. Keep package results separate from full integration and classify an unavailable environment separately from a product failure.
+
 Classify the consequences first. A text edit may change an amount, permission or delivery target. Freeze the expected effect and counterexample from the contract. For a defect reproduce on the old revision, then fix and retain that case. Evaluate the inverse case, a neighboring record, concurrent changes, time boundaries, user cancellation, and reopening. For strict work involve an independent test designer before implementation. Keep their evidence separate.
 
 For stateful logic record all states, external triggers, terminal outcomes and invariants. Compare each generated trace with observed states from a fresh real implementation. Check unmodeled database and file writes separately. For irreversible effects simulate loss before and after acknowledgment and restart using the same journal. Count actual operations at a fake recipient. Resolve uncertainty by observation before retry. Test the available user action and its persisted effect. Deliberately perturb critical branches in disposable copies. A broken environment or timeout is not a detected mutation.

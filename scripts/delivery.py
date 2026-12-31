@@ -92,10 +92,12 @@ def recheck(root, cfg, record, command):
     queue.check(pair, allow_promoted=command in ("verify", "release"))
 
 
-def effort(spec, changed, reason, level):
-    from preflight import owners, expand
-    affected = owners(spec, changed) if spec else set()
-    if spec:
+def effort(spec, changed, reason, level, *, detail=None):
+    from preflight import expand, impact
+    if spec and detail is None:
+        detail = impact(spec, changed)
+    affected = set(detail["inputs"]) if spec else set()
+    if spec and spec.get("selection") != "impact":
         expand(spec, affected)
     tiers = (spec or {}).get("tiers", {})
     tier = "critical"
