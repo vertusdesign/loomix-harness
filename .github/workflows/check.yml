@@ -47,7 +47,7 @@ jobs:
             python: '3.13'
     runs-on: ${{ matrix.os }}
     # Hosted Windows needs over 20 minutes for the whole suite, mostly to start isolated processes.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 20 || 12 }}
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 25 || 20 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
