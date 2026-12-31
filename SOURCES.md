@@ -24,7 +24,7 @@ Find the people and projects behind a Loomix feature. Each entry links to the so
 | [Worker cleanup, PR #2](https://github.com/vertusdesign/loomix-harness/pull/2) · Roman Vert with Claude Code and vertusdesign | [d6711acb](https://github.com/vertusdesign/loomix-harness/commit/d6711acbdeff3119f4236007248a719b7ac58498) | [5.0.0-rc.7 · 2026-12-29][1e2239b] | Code · [Workers](scripts/worker.py) check process shutdown on macOS. The change also covers Windows inventories and local review. |
 | [Quoted arguments, PR #3](https://github.com/vertusdesign/loomix-harness/pull/3) · vertusdesign via Codex | [e43a50f4](https://github.com/vertusdesign/loomix-harness/commit/e43a50f4c1fb941eec86b1ffec53be206544389a) | [5.0.0-rc.8 · 2026-12-30][e7f727e] | Code · [Call detection](scripts/lite.py) recognizes simple quoted arguments in unchanged calls. |
 | [RC8 review fixes, PR #4](https://github.com/vertusdesign/loomix-harness/pull/4) · Roman Vert with Claude Opus 5.6 | [0b04a199](https://github.com/vertusdesign/loomix-harness/commit/0b04a199caab3fd9fd921869242d8a1044b6e19d) | [Development · 2026-12-30][d10dd1f] | Code · [Local checks](scripts/lite.py) extend PR #3 to more operations and multiline calls. The contribution also revises review and archive handling, shared tasks, workers, workflow routing and export diagnostics. |
-| [Everyday work, PR #5](https://github.com/vertusdesign/loomix-harness/pull/5) · Roman Vert with Claude Opus 5.6 | [78858f95](https://github.com/vertusdesign/loomix-harness/commit/78858f95ba0749220691bd04f3850d6dcf025107) | Unreleased | Code · [Test additions](scripts/edits.py) and [local checks](scripts/lite.py) extend PR #4. The contribution also updates target selection, task planning, worker recovery, shared delivery and private spending limits. |
+| [Everyday work, PR #5](https://github.com/vertusdesign/loomix-harness/pull/5) · Roman Vert with Claude Opus 5.6 | [78858f95](https://github.com/vertusdesign/loomix-harness/commit/78858f95ba0749220691bd04f3850d6dcf025107) | [Development · 2026-12-31][6fb1e3d] | Code · [Test additions](scripts/edits.py) and [local checks](scripts/lite.py) extend PR #4. The contribution also updates target selection, task planning, worker recovery, shared delivery and private spending limits. |
 
 ### Design Harness and its tools
 
@@ -203,6 +203,7 @@ Find the people and projects behind a Loomix feature. Each entry links to the so
 | [last30days-skill](https://github.com/mvanhorn/last30days-skill/tree/c4c4311147f9a0a6c094c79ca7ab5eeb42537263) · Matt Van Horn | [c4c43111](https://github.com/mvanhorn/last30days-skill/compare/c4c4311147f9a0a6c094c79ca7ab5eeb42537263...HEAD) · *MIT* | [Development · 2026-12-30][b231eef] | Method · [Research](references/recent-research.md) uses a defined time window and traces repeated coverage. |
 
 [d10dd1f]: https://github.com/vertusdesign/loomix-harness/commit/d10dd1ff343f56b06a6386dac46fe7e865b3cc66
+[6fb1e3d]: https://github.com/vertusdesign/loomix-harness/commit/6fb1e3d286cdf56e17dd3b36bc8681a5b7644376
 [4ba5760]: https://github.com/vertusdesign/loomix-harness/commit/4ba57605ec8400d45071f68be1f4771c28c01f9d
 [b231eef]: https://github.com/vertusdesign/loomix-harness/commit/b231eef495aba75c09114a87967c67375ae90487
 [c4f4781]: https://github.com/vertusdesign/loomix-harness/commit/c4f478113c4211d6e05c9fa094bc353ad1d800fb
