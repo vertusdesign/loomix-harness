@@ -627,10 +627,20 @@ class RoutingCLI(unittest.TestCase):
         self.assertEqual(harness.records(home, elsewhere)[operation]["outcome"], "stopped")
         self.assertEqual(self.close_moved()["closed"], "T1")
 
+    def record_device_journal(self):
+        """The task was opened before the volume UUID became available, even on a Mac."""
+        project = harness.project_id(self.root)
+        state = relay.load(self.root, "T1")
+        state.update(tree=ws.checkout(self.root), cost_project=project)
+        state["book"]["tree"] = state["tree"]
+        folder, name = relay.store(self.root, "T1")
+        ws.save(folder, name, dict(state=state, digest=ws.digest(state)))
+        return project
+
     def test_missing_volume_id_cannot_restore_a_replaced_permission(self):
         with patch.object(ws, "volume", side_effect=lambda path, info: info.st_dev):
+            former = self.record_device_journal()
             self.install()
-            former = harness.project_id(self.root)
         with patch.object(ws, "volume", return_value="new-volume"):
             self.install()
             self.assertIsNone(harness.get_profile(harness.base(self.root), former))
@@ -644,15 +654,11 @@ class RoutingCLI(unittest.TestCase):
         with patch.object(ws, "volume", side_effect=lambda path, info: info.st_dev):
             self.assertFalse(self.do("models", "status")["bound"])
             self.assertEqual(self.do(*self.args)["reason"], "current-session-only")
+        self.invoke.assert_not_called()
 
     def test_a_shared_task_of_an_earlier_version_continues(self):
         with patch.object(ws, "volume", side_effect=lambda path, info: info.st_dev):
-            before = harness.project_id(self.root)
-            state = relay.load(self.root, "T1")
-            state.update(tree=ws.checkout(self.root), cost_project=before)
-            state["book"]["tree"] = state["tree"]
-            folder, name = relay.store(self.root, "T1")
-            ws.save(folder, name, dict(state=state, digest=ws.digest(state)))
+            before = self.record_device_journal()
             self.install()
             operation = self.do(*self.args)["operation"]
         with patch.object(ws, "volume", return_value="volume"):
