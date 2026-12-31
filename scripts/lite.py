@@ -138,24 +138,8 @@ PICTURES = {".png": b"\x89PNG\r\n\x1a\n", ".jpg": b"\xff\xd8\xff", ".jpeg": b"\x
             ".webp": b"RIFF", ".ico": b"\0\0\1\0", ".icns": b"icns"}
 TEST_FOLDERS = {"tests", "test"}
 TEST_FILE = re.compile(r"(?:(?:.*[_.-])?(?:test|spec)s?(?:[_.-].*)?|\w*(?:Tests?|Spec))\."
-                       r"(?:pyi?|swift|kts?|java|[cm]?[jt]sx?|vue|go|rs|rb|cs|fs|dart|mm?|cc?|cpp|cxx|php|scala|exs?|lua)\Z")
+                       r"(?:py[ix]?|swift|kts?|java|[cm]?[jt]sx?|vue|svelte|snap|go|rs|rb|cs|fs|dart|mm?|cc?|cpp|cxx|php|scala|exs?|lua)\Z")
 TEST_SETUP = re.compile(r"config|setup|conftest|global", re.I)
-# Words that can switch a test off or end it early.
-SKIPPED = re.compile(r"skip|xfail|disable|ignore|expectedFailure|\b(?:if|return|exit|only|todo|abort)\b|"
-                     r"\b_?(?:exit|quit)\s*\(|SystemExit|KeyboardInterrupt|@[\w.]*fixture\b|\b[fx](?:it|describe|test|context)\s*\(", re.I)
-MARK = r"(?:@[\w.]+(?:\((?:[^()]|\([^()]*\))*\))?|#\[[^\]]+\]|\[\w+(?:\([^()]*\))?\])"
-MARKS = re.compile(r"\s*%s(?:\s+%s)*\s*\Z" % (MARK, MARK))
-# The first line of a test function, of a class with tests or of a test call.
-TEST_HEAD = re.compile(
-    r"\s*(?P<marks>(?:%s\s+)*)(?:(?:public|private|internal|fileprivate|open|final|static|async|suspend|export|pub)\s+)*"
-    r"(?:(?:def|func|fun|fn|void|function)\s+(?P<name>`[^`]+`|\w+)\s*[(<]|"
-    r"(?:class|struct)\s+(?P<group>\w*(?:Test|Spec)\w*)\b|(?:it|test|describe|context|specify)(?:\s*\(|\s+[\"']))" % MARK)
-TEST_MARK = re.compile(r"\b(?:\w*Test|Fact|Theory|test|rstest)\b")
-ASSERTION = re.compile(r"\s*(?:(?:try|await)\s+)*(?:(?:self|this)\.)?(?:assert\w*\b|XCTAssert\w*\s*\(|"
-                       r"#(?:expect|require)\s*\(|expect\s*\(|Assert\.\w+\s*\()")
-LOCAL = re.compile(r"\s+(?:let|const|val|var)\s+(\w+)\s*(?::[^=]*)?=(?!=)")
-QUOTED = re.compile(r'"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'|/\*[\s\S]*?\*/|"(?:[^"\\\n]|\\.)*"|'
-                    r"'(?:[^'\\\n]|\\.)*'|`[^`]*`|//[^\n]*|(?<!\S)#(?=\s)[^\n]*")
 REVIEW = re.compile(r"URLSession|https?://|NWConnection|OkHttp|\bactor\b|DispatchQueue|"
                     r"@unchecked\s+Sendable|Task\.detached|NSLock|\bsynchronized\b|"
                     r"\bsubprocess\b|(?<![\w.])(?:spawn|fetch)\(|\baxios\b|\brequests\s*\.\s*(?:post|put|patch|delete)|"
@@ -329,11 +313,13 @@ def anchor(root, commit, *, sibling=None, advance=False):
              "Checkout changed during verification")
     elif existing and existing.get("commit") != commit:
         shown = _integrated(root, cfg, commit)
+        main = [ref[len("refs/remotes/"):] for ref in lanes.mainline(root, cfg)]
         need(existing.get("config") != ws.digest(cfg) or existing.get("engine") != ws.engine()
              or existing.get("binding") != ws.digest(ws.read(root, ws.LOCK)) or shown,
              "Keep the existing baseline during edits. Use lite --advance after managed verification, or anchor "
-             "a commit that is already part of %s. Run git fetch first"
-             % (" and ".join(r[len("refs/remotes/"):] for r in lanes.mainline(root, cfg)) or "the remote main branch"))
+             "a commit that is already part of the fetched main branch. "
+             + ("Integrate it into %s and run git fetch first" % " and ".join(main) if main
+                else lanes.unknown_main(root, cfg) if git(root, "remote") else "This repository has no remote"))
     record = dict(checkout=ws.checkout(root), engine=ws.engine(), commit=commit, files=files, tree=tree,
                   epoch=secrets.token_hex(16), config=ws.digest(cfg), binding=ws.digest(ws.read(root, ws.LOCK)))
     _store(root, LAST, {})
@@ -902,97 +888,6 @@ def _switched(prior, current, blocks):
     return False
 
 
-def _indent(line):
-    line = line.expandtabs(4)
-    return len(line) - len(line.lstrip())
-
-
-def _depth(lines):
-    """Brackets that stay open after these lines. Negative if they close one from outside."""
-    depth = 0
-    for char in re.findall(r"[()\[\]{}]", QUOTED.sub("", "\n".join(lines))):
-        depth += 1 if char in "([{" else -1
-        if depth < 0:
-            break
-    return depth
-
-
-def _whole_tests(lines, before, after, known):
-    """Are these added lines complete new tests that leave the code around them as it was?"""
-    level, inside, marks = None, False, ""
-    for line in lines:
-        head, indent = TEST_HEAD.match(line), _indent(line)
-        if inside and indent > level or inside and re.fullmatch(r"\s*(?:[)\]}]+[;,]?|\{)\s*", line) and indent == level:
-            continue
-        if not line.strip() or COMMENT.match(line):
-            continue
-        if level is not None and indent != level:
-            return False
-        level = indent
-        if MARKS.match(line):
-            inside, marks = False, marks + line
-            continue
-        if not head:
-            return False
-        name = head["name"] or head["group"] or ""
-        # A second definition with a used name replaces the first one.
-        if (name and re.search(r"(?<!\w)%s(?!\w)" % re.escape(name), known)
-                or head["name"] and not name.lower().startswith("test") and not TEST_MARK.search(marks + head["marks"])):
-            return False
-        inside, marks = True, ""
-    return level is not None and not marks and _depth(lines) == 0 and not MARKS.match(before) and _indent(after) <= level
-
-
-def _harmless(lines, before, after, known):
-    """Do these added lines only assert more, use new local values or bring whole new tests?"""
-    lines = list(lines)
-    while lines:
-        first = lines[0]
-        value = LOCAL.match(first)
-        if not first.strip() or COMMENT.match(first):
-            size = 1
-        elif ASSERTION.match(first) or value and not re.search(r"(?<!\w)%s(?!\w)" % value[1], known):
-            size = next((n for n in range(1, min(len(lines), 40) + 1) if _depth(lines[:n]) == 0), 0)
-            if not size or MORE.search(QUOTED.sub("", lines[size - 1])):
-                return False
-        else:
-            return _whole_tests(lines, before, after, known)
-        before, lines = first if first.strip() else before, lines[size:]
-    return True
-
-
-def _weaker(prior, current):
-    """Could an edit of a test file remove an existing test, change it or switch it off?"""
-    if len(prior) + len(current) > 6000:
-        return True
-    kept, added = 0, []
-    for line in current:
-        added.append(kept == len(prior) or line != prior[kept])
-        kept += not added[-1]
-    if (kept < len(prior) or any(SKIPPED.search(line) for line in Counter(current) - Counter(prior))
-            or _switched(prior, current, SequenceMatcher(None, prior, current).get_matching_blocks())):
-        return True
-    known, start = "\n".join(prior), 0
-
-    def near(lines):
-        return next((line for line in lines if line.strip()), "")
-
-    while True in added[start:]:
-        start = added.index(True, start)
-        stop = added.index(False, start) if False in added[start:] else len(added)
-        # Equal lines at both ends allow several readings of one insertion, for example "}" or a decorator.
-        for shift in range(min(start + 1, 50)):
-            if shift and (added[start - shift] or current[start - shift] != current[stop - shift]):
-                return True
-            i, j = start - shift, stop - shift
-            if _harmless(current[i:j], near(reversed(current[:i])), near(current[j:]), known):
-                break
-        else:
-            return True
-        start = stop
-    return False
-
-
 def _sensitive_change(prior, current, resource):
     """Require full review unless each sensitive operation is in an unchanged block."""
     if prior == current:
@@ -1032,6 +927,7 @@ def _sensitive_change(prior, current, resource):
 
 
 def _classify(root, cfg, base, files, changes, pending):
+    from edits import weaker
     from escalation import assess
     spec = cfg["lite"]
     before = base["files"]
@@ -1098,7 +994,7 @@ def _classify(root, cfg, base, files, changes, pending):
         if test:
             raise_to("standard", "test: " + name)
             # The checks run the current files, so only the baseline and the current text matter here.
-            if name in before and _weaker(prior, text.splitlines()):
+            if name in before and weaker(versions[0], text, suffix):
                 return "full", ["changed existing test code: " + name + ". Whole new tests and more assertions "
                                 "need only a reviewer"], []
         sensitive = signal.search(versions[0])

@@ -169,7 +169,7 @@ def perform(root, a):
     need(host in ("orca", "terminal"), "Orca dispatch unavailable in the current host")
     if a.apply:
         import harness
-        need(not harness.get_profile(harness.base(root), harness.project_id(root)),
+        need(not harness.governing(harness.base(root), root),
              "Use models auto within a configured policy. No unmetered dispatch")
     wid, ids = probe(root, a.bin)
     need(m["agent"] in ids, "Agent not available for this worktree")

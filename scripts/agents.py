@@ -60,7 +60,7 @@ FILES = set(
 FILES.update(
     f"scripts/{stem}.py"
     for stem in (
-        "agent_patterns signals media_check worker check_inputs ui_review voice ads outreach business motion motion_render motion_figma lite lite_stop catalogs "
+        "agent_patterns signals media_check worker check_inputs ui_review voice ads outreach business motion motion_render motion_figma lite lite_stop edits catalogs "
         "turns workarea incremental dependency_graph evidence_store retention outliers timeline actions_policy bills completion bulk watch architecture capacity assurance escalation trials delivery lanes admission precision calibration observation partitions resources combine "
         "adapter agents benchmark bridges dashboard design execution flow gate github_read journal loom models orca profiles "
         "relay tokens workspace yamleer intake presence prose routing preflight timing receipts "

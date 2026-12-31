@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_lite
+import lanes
 import lite
 import workspace as ws
 
@@ -325,20 +326,37 @@ class Daily(unittest.TestCase):
                 t.git("symbolic-ref", ref, "refs/remotes/" + target) if "/" in target else t.git("update-ref", ref, target)
             return [ref[len("refs/remotes/"):] for ref in lite._integrated(t.root, policy or {}, new)]
 
-        for name in ("origin", "upstream", "fork"):
+        for name in ("origin", "fork", "team/origin"):
             t.git("config", "remote.%s.url" % name, "https://example.invalid/%s.git" % name)
         self.assertEqual(shown(origin__main=new), ["origin/main"])
+        self.assertEqual(shown(origin__main=old, fork__main=new), [])
+        self.assertEqual(shown(origin__main=new, fork__main=new), ["fork/main", "origin/main"])
+        # The name of a remote can contain a slash.
+        self.assertEqual(shown(team__origin__main=new), ["team/origin/main"])
+        self.assertEqual(shown(team__origin__main=old), [])
+        self.assertIn("git remote set-head origin --auto", lanes.unknown_main(t.root, {}))
+        # A known project that was never fetched leaves nothing that could prove it.
+        t.git("config", "remote.upstream.url", "https://example.invalid/upstream.git")
+        self.assertEqual(shown(origin__main=new), [])
+        self.assertEqual(shown(origin__main=new, upstream__trunk=old), [])
+        self.assertIn("git fetch upstream", lanes.unknown_main(t.root, {}))
+        self.assertIn("branch release", lanes.unknown_main(t.root, {"delivery": "release"}))
         # The own fork is ahead, and the project is not.
         for policy in ({}, {"delivery": "main"}):
             self.assertEqual(shown(policy, origin__main=new, upstream__main=old), [])
             self.assertEqual(shown(policy, origin__main=old, upstream__main=new), ["upstream/main"])
-            self.assertEqual(shown(policy, origin__main=old, fork__main=new), [])
-            self.assertEqual(shown(policy, origin__main=new, fork__main=new), ["fork/main", "origin/main"])
+        t.git("config", "--remove-section", "remote.upstream")
         # An unusual default branch counts, but not the open branch of another working folder.
         feature = dict(origin__feature=new, origin__main=old, origin__HEAD="origin/feature")
         self.assertEqual(shown(**feature), ["origin/feature"])
+        for url in (t.root, t.root / ".git"):
+            t.git("config", "remote.origin.url", str(url))
+            self.assertEqual(shown(**feature), [])
+        bare = t.root.parent / "bare.git"
+        subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+        t.git("config", "remote.origin.url", str(bare))
+        self.assertEqual(shown(**feature), ["origin/feature"])
         t.git("config", "remote.origin.url", str(t.root))
-        self.assertEqual(shown(**feature), [])
         self.assertEqual(shown(origin__feature=new, origin__HEAD="origin/feature"), [])
 
     def test_a_failed_check_says_how_to_see_the_reason(self):

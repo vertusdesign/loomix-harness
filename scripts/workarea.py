@@ -172,6 +172,14 @@ def command(root, a):
             mine = listed is not None and not any(ws.same(state["owner"], path) for path in listed)
         require(mine and state["task"] in (identity(task), identity(task, former=True)),
                 "Check task ownership. Another worktree of this repository opened this job")
+        if ws.same(state["owner"], root) and (state["owner"], state["task"]) != (owner, identity(task)):
+            # Records with a device number would get lost when that number changes, for example after a restart.
+            state.update(owner=owner, task=identity(task))
+            for role, entry in state["trees"].items():
+                tree = ws.safe(task, "trees/" + label(role))
+                if os.path.lexists(tree) and entry["identity"] == identity(tree, former=True):
+                    entry["identity"] = identity(tree)
+            ws.save(folder, record, state)
         for name in ("trees", "scratch", "logs"):
             result[name] = str(ws.safe(task, name))
         for name in ("evidence", "deliverables"):
@@ -180,6 +188,9 @@ def command(root, a):
             role = label(a.name)
             tree = ws.safe(task, "trees/" + role)
             require(role not in state["trees"] and not tree.exists(), "Role already allocated")
+            require(all(Path(lines[0][len("worktree "):]) != tree for lines in lanes.listing(root)),
+                    "Git still lists the deleted folder of this role. A commit made there may exist nowhere else. "
+                    "Check git worktree list, then run git worktree prune or use another role name")
             head = lanes.git(root, "rev-parse", "--verify", "HEAD")
             require(lanes.OID.fullmatch(head), "Use a committed revision")
             local_only(root)

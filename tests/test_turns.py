@@ -246,6 +246,30 @@ class Turns(test_combine.CompositionFixture):
         self.cli("area", "tree", "--job", "demo", "--name", "qa", fail=True)
         self.assertEqual(self.cli("area", "status", "--job", "demo")["roles"], [])
 
+    def test_a_role_with_a_deleted_folder_says_how_to_free_its_name(self):
+        self.cli("area", "open", "--job", "demo")
+        tree = Path(self.cli("area", "tree", "--job", "demo", "--name", "qa")["created"])
+        kept = Path(self.cli("area", "tree", "--job", "demo", "--name", "keep")["created"])
+        (kept / "draft.txt").write_bytes(b"own work")
+        shutil.rmtree(tree)
+        self.assertEqual(self.cli("area", "close", "--job", "demo", "--idle")["missing"], ["qa"])
+        self.assertIn("git worktree prune", self.cli("area", "tree", "--job", "demo", "--name", "qa", fail=True))
+        self.git("worktree", "prune")
+        self.assertEqual(self.cli("area", "tree", "--job", "demo", "--name", "qa")["created"], str(tree))
+
+    def test_a_job_of_an_earlier_version_survives_a_new_device_number(self):
+        with patch.object(ws, "volume", side_effect=lambda path, info: info.st_dev):
+            self.cli("area", "open", "--job", "demo")
+            tree = Path(self.cli("area", "tree", "--job", "demo", "--name", "qa")["created"])
+        with patch.object(ws, "volume", return_value="volume"):
+            self.assertEqual(self.cli("area", "status", "--job", "demo")["roles"], ["qa"])
+            # Now the device number changes. The volume ID stays.
+            with patch.object(ws, "former", return_value="0" * 64), \
+                    patch.object(workarea, "identity", wraps=lambda path, former=False: "0" * 64 if former else
+                                 ws.digest([str(path), "volume", path.lstat().st_ino])):
+                self.assertEqual(self.cli("area", "close", "--job", "demo", "--idle")["removed"], ["qa"])
+        self.assertFalse(tree.exists())
+
     def test_yield_gives_up_even_critical_priority(self):
         self.cli("turn", "join", "--job", "urgent", "--urgent", "--risk", "critical")
         self.cli("turn", "take", "--job", "urgent")

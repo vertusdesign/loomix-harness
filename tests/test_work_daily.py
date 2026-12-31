@@ -187,6 +187,35 @@ class Daily(test_flow.Work):
         self.git("update-ref", "refs/remotes/origin/main", "main")
         self.cli("w1", "--base", "main")
 
+    def test_an_unknown_main_branch_proves_nothing(self):
+        self.repository()
+        self.setup_task()
+        (self.root / "notes.txt").write_bytes(b"own edit outside the package")
+        self.git("commit", "-qam", "work")
+        self.git("branch", "-f", "main", "feature")
+        self.git("remote", "add", "team/origin", "https://example.invalid/app.git")
+        self.git("update-ref", "refs/remotes/team/origin/trunk", "main~1")
+        text = self.cli("w1", "--base", "main", fail=True)
+        self.assertIn("git remote set-head team/origin --auto", text)
+        self.git("update-ref", "refs/remotes/team/origin/main", "main~1")
+        self.assertIn("team/origin/main does not contain", self.cli("w1", "--base", "main", fail=True))
+        self.git("update-ref", "refs/remotes/team/origin/main", "main")
+        self.cli("w1", "--base", "team/origin/main")
+
+    @unittest.skipIf(os.name == "nt", "Git writes these line endings on Windows itself")
+    def test_line_endings_that_git_writes_are_no_edit(self):
+        self.repository()
+        self.setup_task()
+        self.git("switch", "-q", "main")
+        (self.root / "notes.txt").write_bytes(b"two\nlines\n")
+        self.git("commit", "-qam", "main moves")
+        self.git("switch", "-q", "feature")
+        self.git("merge", "-q", "--no-edit", "main")
+        (self.root / "notes.txt").write_bytes(b"two\r\nlines\r\n")
+        self.cli("w1", "--base", "main", fail=True)
+        self.git("config", "core.autocrlf", "true")
+        self.cli("w1", "--base", "main")
+
     @unittest.skipIf(os.name == "nt", "Git writes these line endings on Windows itself")
     def test_changed_line_endings_are_an_edit(self):
         self.repository()

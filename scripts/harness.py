@@ -104,6 +104,15 @@ def get_profile(home, project):
     return profile
 
 
+def governing(home, root):
+    """The policy of this project. One applied before the volume ID keeps its limits until another replaces it."""
+    if trusted(home):
+        for project in accounts(root):
+            if ws.safe(home, project + ".json").exists():
+                return get_profile(home, project)
+    return None
+
+
 def setup(root, a):
     from escort import executable, pinned
     if a.pin:
@@ -411,13 +420,13 @@ def launch(root, home, project, task, state, a, policy, row, decision, previous,
     run = dict(task=task["relay"], part=a.part, role=a.role, skill=decision["skill"], host=policy["host"],
                risk=decision["risk"], model_key=mp.identity(row), choice=public(row),
                session=session, started=int(time.time()), state="reserving")
-    need(get_profile(home, project) == policy and time.time() < policy["expires"]
+    need(governing(home, root) == policy and time.time() < policy["expires"]
          and mp.context(root) == (policy["host"], client), "Settings or environment changed")
     previous[key] = run
     persist(home, project, previous)
     try:
         with ws.file_lock(ws.safe(home, "settings.lock")):
-            need(get_profile(home, project) == policy, "Recheck the effective policy")
+            need(governing(home, root) == policy, "Recheck the effective policy")
             spend.reserve(home, accounts(root), task["relay"], key, row["cents"], row["premium"],
                           policy["limits"], **mp.quota(policy, row))
     except spend.CapacityExceeded:
@@ -512,7 +521,7 @@ def command(root, a):
             return assess(root, task, a, state)
     home, project = base(root), project_id(root)
     host, client = mp.context(root)
-    policy = get_profile(home, project)
+    policy = governing(home, root)
     if a.action == "status":
         return dict(host=host, client=client, mode=policy["mode"] if policy else "balanced",
                     transport=policy["transport"] if policy else "current-session",
@@ -589,7 +598,7 @@ def command(root, a):
         if a.action == "finish":
             return _settle(root, home, prior, state, a)
         with ws.file_lock(ws.safe(home, project + ".lock")):
-            profile = get_profile(home, project)
+            profile = governing(home, root)
             # One task keeps all its costs in one ledger.
             need(prior == project or not profile, "This task keeps its costs under the project ID of an earlier version. "
                                                   "Settle them, close the task and start a new one")

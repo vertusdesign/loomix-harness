@@ -645,8 +645,15 @@ class RoutingCLI(unittest.TestCase):
             self.do("models", "finish", "--operation", operation, "--actual-cents", "7", "--outcome", "stopped", "--confirmed")
             home = harness.base(self.root)
             self.assertEqual(harness.records(home, before)[operation]["outcome"], "stopped")
-            self.assertEqual(self.do(*self.args)["reason"], "current-session-only")
+            # The limits of the user stay in force without a new approval, also for a launch through Orca.
+            self.assertTrue(self.do("models", "status")["bound"])
+            self.assertEqual(harness.governing(home, self.root), harness.get_profile(home, before))
+            self.assertIn("earlier version", self.do(*self.args, fail=True))
+            with patch.object(orca, "probe", side_effect=AssertionError("No launch")):
+                self.assertIn("No unmetered dispatch", self.do(
+                    "orca", "dispatch", "--bin", self.policy["executable"], "--target", "maker", "--apply", fail=True))
             self.install()
+            self.assertEqual(harness.governing(home, self.root), harness.get_profile(home, harness.project_id(self.root)))
             self.assertIn("earlier version", self.do(*self.args, fail=True))
             task = relay.load(self.root, "T1")["task"]["relay"]
             self.assertEqual(spend.summary(home, harness.accounts(self.root), task)["project_daily_cents"], 7)

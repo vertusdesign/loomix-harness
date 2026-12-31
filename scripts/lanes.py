@@ -299,28 +299,50 @@ def worktrees(root):
 def _working(root, remote):
     """Is this remote another working checkout? Its HEAD is then whatever branch somebody opened there."""
     try:
-        url = git(root, "config", "--local", "--get", "remote.%s.url" % remote)
-        return (root / url.removeprefix("file://") / ".git").exists()
+        path = root / git(root, "config", "--local", "--get", "remote.%s.url" % remote).removeprefix("file://")
+        return (path / ".git").exists() or (path / "config").is_file() and git(
+            root, "config", "--file", str(path / "config"), "--type=bool", "--get", "core.bare") != "true"
     except (ValueError, OSError):
         return True
 
 
-def mainline(root, cfg):
-    """Remote copies of the branch that this project integrates into, as last fetched. A commit must be in all."""
-    branch = cfg.get("delivery") or cfg.get("execution", {}).get("branch")
-    found = {}
+def tracked(root):
+    """The fetched branches of every remote as {remote: {branch: ref}}. A remote name can contain a slash."""
+    found = {name: {} for name in git(root, "remote").splitlines()}
     for row in git(root, "for-each-ref", "--format=%(refname) %(symref)", "refs/remotes").splitlines():
         name, _, target = row.partition(" ")
-        remote, _, leaf = name[len("refs/remotes/"):].partition("/")
-        found.setdefault(remote, {})[leaf] = target or name
-    refs = {}
+        short = name[len("refs/remotes/"):]
+        remote = max((r for r in found if short.startswith(r + "/")), key=len, default=short.partition("/")[0])
+        found.setdefault(remote, {})[short[len(remote) + 1:]] = target or name
+    return found
+
+
+def integrates(cfg):
+    branch = cfg.get("delivery") or cfg.get("execution", {}).get("branch")
+    return branch if type(branch) is str else None
+
+
+def mainline(root, cfg):
+    """Remote copies of the branch that this project integrates into, as last fetched. A commit must be in all."""
+    branch, refs, found = integrates(cfg), {}, tracked(root)
     for remote, leaves in found.items():
-        names = [branch] if type(branch) is str else ["main", "master"]
+        names = [branch] if branch else ["main", "master"]
         if not branch and "HEAD" in leaves and not _working(root, remote):
             names.insert(0, leaves["HEAD"][len("refs/remotes/" + remote + "/"):])
         refs[remote] = next((leaves[leaf] for leaf in names if leaf in leaves), None)
     # In a fork the project itself is "upstream" by convention. Anybody can push own work to the fork.
-    return [refs["upstream"]] if refs.get("upstream") else sorted(ref for ref in refs.values() if ref)
+    return sorted(ref for remote, ref in refs.items() if ref and (remote == "upstream" or "upstream" not in found))
+
+
+def unknown_main(root, cfg):
+    """Say how to name the main branch if no fetched one was found."""
+    found = tracked(root)
+    names = ["upstream"] if "upstream" in found else sorted(found, key=lambda name: (name != "origin", name))
+    branch = integrates(cfg)
+    if branch:
+        return "No remote has a fetched branch %s. Push or fetch it first" % branch
+    return ("No main branch of %s is known here. Run git fetch %s and git remote set-head %s --auto, or set delivery "
+            "in .loom/project.json" % (" or ".join(names), names[0], names[0]))
 
 
 def contains(root, ref, commit):

@@ -449,15 +449,18 @@ def revision(root, t, b, files, cfg):
 
 def merged(root, cfg, book, t, files, name):
     """Accept the files that an integrated branch brought. Each must hold exactly the bytes of that branch."""
-    from lanes import contains, git, mainline
+    from lanes import contains, git, integrates, mainline, tracked, unknown_main
     from lite import _blob_ids
     remote = mainline(root, cfg)
-    known = {ref.split("/", 3)[3] for ref in remote} | {
+    leaves = {ref: leaf for branches in tracked(root).values() for leaf, ref in branches.items() if leaf != "HEAD"}
+    known = {leaves[ref] for ref in remote if ref in leaves} | {
         x for x in (cfg.get("delivery"), cfg.get("execution", {}).get("branch")) if type(x) is str}
     # Without this limit any helper branch could carry files past the reviewers.
+    if not known and git(root, "remote"):
+        raise ValueError(unknown_main(root, cfg))
     known = known or {"main", "master"}
     here = git(root, "rev-parse", "--symbolic-full-name", "HEAD")
-    names = {"refs/heads/" + name: name, "refs/remotes/" + name: name.partition("/")[2]}
+    names = {"refs/heads/" + name: name, "refs/remotes/" + name: leaves.get("refs/remotes/" + name)}
     refs = [row.split(" ") for row in git(root, "for-each-ref", "--format=%(refname) %(objectname)", *names).splitlines()]
     refs = [row for row in refs if row[0] in names]
     need(len(refs) == 1 and refs[0][0] != here, "Name the other branch that you merged, for example main or origin/main")
@@ -476,6 +479,7 @@ def merged(root, cfg, book, t, files, name):
             listed[portable(path)] = facts.split()
     latest, base = scope(files), book["baseline"]
     own = {s for job in t["packages"] for s in job["paths"]}
+    carriage = git(root, "config", "--type=bool-or-str", "--default", "false", "--get", "core.autocrlf") == "true"
 
     def same(key):
         if key not in listed or key not in latest:
@@ -488,7 +492,7 @@ def merged(root, cfg, book, t, files, name):
             return True
         # Other line endings are an edit too, unless Git itself writes them here.
         return oid in _blob_ids(root, key, oid) and (
-            os.name == "nt" or git(root, "check-attr", "-z", "eol", "--", key).split("\0")[2:3] == ["crlf"])
+            os.name == "nt" or carriage or git(root, "check-attr", "-z", "eol", "--", key).split("\0")[2:3] == ["crlf"])
 
     accepted = sorted(k for k in latest.keys() | base.keys() if latest.get(k) != base.get(k) and k not in own and same(k))
     need(accepted, "No changed file outside the packages matches " + name)

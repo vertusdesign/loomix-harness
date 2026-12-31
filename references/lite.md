@@ -34,7 +34,7 @@ These edits need a separate reviewer instead of FULL. The reviewer opens the lis
 
 - **Deleting or renaming a mapped file.** Its earlier versions are still inspected. Links, executable files, test files, protected paths and a rename that only changes the letter case require FULL.
 - **Another picture under a mapped path.** PNG, JPEG, GIF and WebP count only if the content matches the suffix. Somebody has to look at the result.
-- **A new or longer test in a `tests` or `test` folder.** Name the folder in an area, for example `Tests/ScreenTests/**`. A wide pattern such as `**` does not open it. An existing test file may gain whole new tests, assertions and local values under new names. Any other edit of it requires FULL, for example a changed assertion, a skip or a line that could switch a test off. Edits in other folders, such as `AppTests` or `__tests__`, follow the tier of their area. Choose `standard` there if a second person should read them.
+- **A new or longer test in a `tests` or `test` folder.** Name the folder in an area, for example `Tests/ScreenTests/**`. A wide pattern such as `**` does not open it. An existing test file may gain whole new tests, helpers, imports, snapshot entries, lines in a table of cases, assertions and local values under new names. Any other edit of it requires FULL, for example a changed assertion, a skip or a line that could switch a test off. Edits in other folders, such as `AppTests` or `__tests__`, follow the tier of their area. Choose `standard` there if a second person should read them.
 - **An ordinary screen with a sensitive name,** such as `LoginView.swift`. List its exact path in `lite.areas` after checking that the file holds no such logic. A pattern is not enough. A sensitive operation in the edited lines still requires FULL.
 
 ## Repeated edits and worktrees
@@ -51,7 +51,8 @@ When a change was accepted elsewhere, for example in a merged pull request, star
 
 - A configured `delivery` or `execution` branch takes the place of main.
 - Otherwise it is the default branch of the remote, or `main` or `master`. If the remote is another working folder on this computer, only `main` or `master` counts.
-- If one remote is named `upstream`, only that one counts. In a fork your own copy proves nothing.
+- If one remote is named `upstream`, only that one counts. In a fork your own copy proves nothing. Fetch `upstream` first.
+- If the default branch has another name and is not known here, run `git remote set-head origin --auto` or set `delivery`.
 - With other remotes the main branch of each one must contain the commit. Update or remove a copy that stays behind.
 
 ### After managed verification
