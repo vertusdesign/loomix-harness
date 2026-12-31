@@ -5,12 +5,15 @@ import io
 import json
 import os
 from pathlib import Path
+import re
+import shlex
 import sys
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_preflight
 import gate
+import lanes
 import targets
 import test_flow
 import workspace as ws
@@ -342,6 +345,55 @@ class Targets(test_preflight.Fixture):
         self.assertEqual(row["fallback"], "no-baseline")
         self.assertIn(".loom/project.json changed", row["advice"])
 
+    def test_a_refreshed_lock_is_no_edit(self):
+        self.edit("site/new.php")
+        self.baseline()
+        self.edit()
+        narrow = self.target()["selected"]
+        self.assertNotIn("menu", narrow)
+        self.cli("adapt", "--apply")
+        plan = self.target()
+        self.assertIsNone(plan["relevance"]["fallback"])
+        self.assertEqual(plan["selected"], narrow)
+        (self.root / "site/agent.php").write_bytes(b"v1")
+        self.assertEqual(self.target()["relevance"]["unmapped"], [])
+
+    def test_the_advised_stash_keeps_the_project_file(self):
+        for args in (("init", "-q"), ("config", "user.email", "a@example.invalid"), ("config", "user.name", "A"),
+                     ("add", "-A"), ("commit", "-qm", "start")):
+            lanes.git(self.root, *args)
+        self.baseline()
+        self.edit()
+        self.edit("site/new.php")
+        self.cfg["goal"] = "Another goal"
+        self.store()
+        self.cli("adapt", "--apply")
+        advice = self.target()["relevance"]["advice"]
+        lanes.git(self.root, *shlex.split(re.search(r"git (stash .*?), or", advice)[1]))
+        self.assertEqual((self.root / "site/agent.php").read_bytes(), b"v1")
+        self.baseline()
+        lanes.git(self.root, "stash", "pop", "-q")
+        plan = self.target()
+        self.assertNotIn("advice", plan["relevance"])
+        self.assertEqual(plan["relevance"]["additions"], ["site/new.php"])
+        self.assertNotIn("menu", plan["selected"])
+
+    def test_a_model_without_its_environment_is_blocked_too(self):
+        self.cfg["models"].append(dict(id="path", argv=["{python}", "checks/policy.py"], graph=dict(
+            name="path", initial="a", states=["a", "b"], terminal=["b"], edges=[["a", "go", "b", False]])))
+        self.cfg["preflight"]["areas"][0]["tests"].append("path")
+        self.store()
+        self.snapshot()
+        self.edit()
+        p = self.cli("plan")
+        test_preflight.freeze(self.cli, p)
+        with patch.object(gate, "invoke", return_value=test_preflight.OK) as launch:
+            launch.side_effect = lambda c, *args: ({"blocked": "environment"}
+                                                   if c["id"] == "path" else test_preflight.OK)
+            self.assertIn("Required environment unavailable: path",
+                          self.cli("qualify", "--trust", p["candidate"], fail=True))
+        self.assertEqual(targets.failures(self.root).keys(), {"@generation"})
+
     def test_unavailable_environment_keeps_the_full_pass(self):
         self.snapshot()
         self.edit()
@@ -363,6 +415,9 @@ class Targets(test_preflight.Fixture):
             launch.side_effect = lambda c, *args: dict(test_preflight.OK, failed=int(c["id"] == "menu"))
             row = self.check(self.target("desktop"), fail=True)
             self.assertIn("passed 1, failed 1, skipped 0", row["error"])
+            launch.side_effect = lambda c, *args: dict(test_preflight.OK, failed=int(c["id"] == "policy"))
+            self.check(self.target(), fail=True)
+            self.assertIn("in a later run", self.cli("target", "verify", "client", fail=True))
             self.assertIn("Target check failed", self.cli("verify", fail=True))
 
     def test_refusals_name_the_target_field_and_file(self):
@@ -386,6 +441,17 @@ class Targets(test_preflight.Fixture):
             error = self.cli("target", "plan", "plugin", fail=True)
             self.assertIn(text, error)
             self.assertIn("target plugin of .loom/project.json", error)
+        for path, text in (("site", "name the files in target artifact site or pack it. It is a folder"),
+                           ("./site/plugin.zip", "path from the project root like dist/app.zip instead of target artifact ./site/plugin.zip"),
+                           ("../plugin.zip", "path from the project root like dist/app.zip instead of target artifact ../plugin.zip")):
+            self.cfg["targets"]["plugin"] = dict(json.loads(good), artifacts=[path])
+            self.store()
+            self.assertIn(text, self.target()["missing"])
+        if os.name != "nt":  # A name that exists can be used.
+            (self.root / "site/plugin:2.zip").write_bytes(b"2")
+            self.cfg["targets"]["plugin"] = dict(json.loads(good), artifacts=["site/plugin:2.zip"])
+            self.store()
+            self.assertEqual(self.target()["missing"], [])
         del self.cfg["targets"]
         self.store()
         self.assertIn("references/targets.md", self.cli("target", "plan", "plugin", fail=True))
@@ -397,6 +463,8 @@ class Targets(test_preflight.Fixture):
         import loom
         with loom.lease(self.root):
             self.assertEqual(self.target(), dict(expected, busy=True))
+            self.assertIn("busy. Retry after the active check. For now: Name a target",
+                          self.cli("target", "plan", "plugn", fail=True))
             self.assertIn("busy", self.cli("target", "check", "plugin", "--trust", expected["candidate"], fail=True))
 
     def test_target_baseline_is_separate_from_early_iterations(self):

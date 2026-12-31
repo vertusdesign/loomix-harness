@@ -340,7 +340,8 @@ def unknown_main(root, cfg):
     names = ["upstream"] if "upstream" in found else sorted(found, key=lambda name: (name != "origin", name))
     branch = integrates(cfg)
     if branch:
-        return "No remote has a fetched branch %s. Push or fetch it first" % branch
+        return "No fetched branch %s of %s is known here. Run git fetch %s, or push the branch first" % (
+            branch, " or ".join(names), names[0])
     return ("No main branch of %s is known here. Run git fetch %s and git remote set-head %s --auto, or set delivery "
             "in .loom/project.json" % (" or ".join(names), names[0], names[0]))
 

@@ -994,9 +994,10 @@ def _classify(root, cfg, base, files, changes, pending):
         if test:
             raise_to("standard", "test: " + name)
             # The checks run the current files, so only the baseline and the current text matter here.
-            if name in before and weaker(versions[0], text, suffix):
-                return "full", ["changed existing test code: " + name + ". Whole new tests and more assertions "
-                                "need only a reviewer"], []
+            reason = name in before and weaker(versions[0], text, suffix)
+            if reason:
+                return "full", ["changed existing test code: " + name + ". " + reason + ". A whole new test needs only "
+                                "a reviewer"], []
         sensitive = signal.search(versions[0])
         review = not resource and (suffix in {".xml", ".json"} or REVIEW.search(versions[0]))
         for version in versions[1:] + [text]:

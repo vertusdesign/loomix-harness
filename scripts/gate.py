@@ -98,9 +98,15 @@ def observing(root, cfg, name):
     targets.mark(root, prior)
 
 
-def counts(data, name):
+def available(data, name):
+    """Every kind of adapter can say that it could not start."""
     if data == {"blocked": "environment"}:
         raise EnvironmentBlocked("Required environment unavailable: " + name)
+    return data
+
+
+def counts(data, name):
+    available(data, name)
     text = "Incomplete or skipped: " + name
     need(type(data) is dict and set(data) == {"passed", "failed", "skipped"}
          and all(type(n) is int for n in data.values()),
@@ -269,7 +275,7 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket,
                 if name in models:
                     c = models[name]
                     m = generate(c["graph"])
-                    actual = invoke(c, root, dict(id=name, routes=m["routes"]))
+                    actual = available(invoke(c, root, dict(id=name, routes=m["routes"])), name)
                     need(actual == m["expected"], "State trace mismatch: " + name)
                     record["models"][name] = metrics(m)
                 else:
@@ -277,7 +283,7 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket,
                     views = cfg.get("admission", {}).get("precision", {}).get("views", {}).get(name)
                     if views:
                         packet["views"] = views
-                    result = invoke(checks.get(name) or early[name], root, packet)
+                    result = available(invoke(checks.get(name) or early[name], root, packet), name)
                     if views:
                         import precision
                         need(type(result) is dict, "Expected render evidence")

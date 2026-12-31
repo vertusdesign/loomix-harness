@@ -202,6 +202,24 @@ class Daily(test_flow.Work):
         self.git("update-ref", "refs/remotes/team/origin/main", "main")
         self.cli("w1", "--base", "team/origin/main")
 
+    def test_a_project_that_was_never_fetched_proves_nothing(self):
+        cfg = ws.config(self.root)
+        cfg["execution"] = dict(cfg.get("execution") or {"profile": "local-first"}, github="team/app", branch="main")
+        ws.save(self.root, ws.CONFIG, cfg)
+        self.repository()
+        self.setup_task()
+        (self.root / "notes.txt").write_bytes(b"own edit outside the package")
+        self.git("commit", "-qam", "work")
+        self.git("branch", "-f", "main", "feature")
+        self.git("remote", "add", "origin", "https://example.invalid/fork.git")
+        self.git("update-ref", "refs/remotes/origin/main", "main~1")
+        self.assertIn("origin/main does not contain", self.cli("w1", "--base", "main", fail=True))
+        # The fork no longer counts, and nothing is known about the project itself.
+        self.git("remote", "add", "upstream", "https://example.invalid/app.git")
+        self.assertIn("fetched branch main", self.cli("w1", "--base", "main", fail=True))
+        self.git("update-ref", "refs/remotes/upstream/main", "main")
+        self.cli("w1", "--base", "main")
+
     @unittest.skipIf(os.name == "nt", "Git writes these line endings on Windows itself")
     def test_line_endings_that_git_writes_are_no_edit(self):
         self.repository()

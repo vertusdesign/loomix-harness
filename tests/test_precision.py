@@ -133,6 +133,16 @@ class Precision(test_evidence45.Project):
         width = self.run_and_verify("requirement")
         self.assertEqual(width["cases"]["render"], ["card.width", "worker.unknown"])
 
+    def test_a_render_check_can_name_a_missing_environment(self):
+        (self.root / "check.py").write_text("print('{\"blocked\": \"environment\"}')\n", encoding="utf8")
+        self.assertIn("Required environment unavailable: native",
+                      self.cli("qualify", "--trust", self.start(), fail=True))
+        import preflight
+        for extra in (dict(selection=({"card.title": []}, ["card.title"])), dict(observe=({}, {}))):
+            with self.subTest(extra=extra), patch("gate.invoke", return_value={"blocked": "environment"}), \
+                    self.assertRaisesRegex(ValueError, "Required environment unavailable: render"):
+                preflight.isolated_check(self.root, {"id": "render"}, [], {}, {}, **extra)
+
     def test_builtin_unittest_runner_discovers_every_method(self):
         folder = self.root / "tests"
         folder.mkdir()

@@ -143,8 +143,9 @@ def snapshot(root, cfg, files):
     return dict(stamp, files=files, digest=digest([stamp, files]))
 
 
-REBASE = (" Set the edits aside, for example with git stash -u, or check out the commit before them. Then run "
-          "target baseline there and bring the edits back")
+# The stash must leave the project file and its lock alone, or the baseline would describe an older pair.
+REBASE = (" Set the edits aside, for example with git stash push -u -- . ':(exclude).loom', or check out the commit "
+          "before them. Then run target baseline there and bring the edits back")
 TASK_POLICY = ("The project policy differs from the one at the first E1 of this task. "
                "Finish the task with all checks or open a new one for this deliverable")
 UNMAPPED = ("Nobody stated what the unmapped paths affect, so every check counts. Give them an area in "
@@ -183,13 +184,14 @@ def changes(root, p, cfg, files, roots):
     if not isinstance(prior, dict):
         return set(), "no-baseline", {}
     changed = {k for k in files.keys() | prior.keys() if files.get(k) != prior.get(k)}
+    if roots:  # Composition verified the lock. It follows from the files, so it is no edit of its own.
+        changed.discard(ws.LOCK)
     comparison = {"baseline": digest(prior)} if roots else {}
     if prior.keys() != files.keys():
         # Composition already checked that no new technology, module or rule file came in unnoticed.
         # The reviewed map judges a new or removed file like an edit of it: its areas and their consumers.
         if roots and all(not path.startswith(".") and owners(cfg["preflight"], (path,))
                          for path in files.keys() ^ prior.keys()):
-            changed.discard(ws.LOCK)
             comparison.update((key, sorted(names)) for key, names in (
                 ("additions", files.keys() - prior.keys()), ("removals", prior.keys() - files.keys())) if names)
             return changed, None, comparison
@@ -315,7 +317,7 @@ def isolated_check(root, check, inputs, files, stage, selection=None, observe=No
     import shutil
     import time
     from pathlib import Path
-    from gate import invoke, counts
+    from gate import available, counts, invoke
     from timing import utc
 
     name = check["id"]
@@ -337,7 +339,7 @@ def isolated_check(root, check, inputs, files, stage, selection=None, observe=No
                 packet["cases"] = selection[1]
             if observe:
                 packet["observe"] = {k: t for k, t in observe[0].items() if t["file"] in inputs}
-            result = invoke(check, folder, packet, isolated=True, owner=root)
+            result = available(invoke(check, folder, packet, isolated=True, owner=root), name)
             if (observe or selection) and type(result) is dict and "failed_cases" in result:
                 from calibration import FailedCases
                 raise FailedCases(result["failed_cases"])

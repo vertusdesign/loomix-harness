@@ -118,9 +118,10 @@ class Workers(unittest.TestCase):
     def test_direct_interrupt_during_launch_has_a_registered_owner(self):
         # Send an actual Python interrupt only inside the disposable coordinator.
         code = """
-import _thread, subprocess, sys, time
+import _thread, signal, subprocess, sys, time
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
+signal.signal(signal.SIGINT, signal.default_int_handler)  # A shell ignores it for background jobs.
 import worker
 real = subprocess.Popen
 def interrupt(*args, **kwargs):

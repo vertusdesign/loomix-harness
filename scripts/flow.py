@@ -469,6 +469,9 @@ def merged(root, cfg, book, t, files, name):
     need(git(root, "rev-list", "--count", "HEAD.." + commit) == "0", "Merge or rebase onto %s first" % name)
     if not (ref.startswith("refs/heads/") and cfg.get("delivery") == names[ref]):
         # Anybody can move a local branch or push to a fork. The fetched main branches show what was integrated.
+        # A remote that was never fetched shows nothing.
+        if not remote and git(root, "remote"):
+            raise ValueError(unknown_main(root, cfg))
         behind = [other[len("refs/remotes/"):] for other in remote if not contains(root, other, commit)]
         need(not behind, "%s has commits that %s does not contain. Name the remote main branch, or integrate and "
                          "fetch first" % (name, " and ".join(behind)))

@@ -344,12 +344,6 @@ GOOD = [
              "\n"
              "    def test_a(self):\n"
              "        self.assertTrue(self.x)\n")),
-    ("py assert", ".py", PYTHON,
-     (11, 11, "        self.assertEqual(value, 3)\n")),
-    ("py assert+test", ".py", PYTHON,
-     (11, 11, "        self.assertEqual(value, 3)\n\n    def test_c(self):\n        assert title()\n")),
-    ("py multi", ".py", PYTHON,
-     (11, 11, "        self.assertEqual(\n            value,\n            3,\n        )\n")),
     ("sw end", ".swift", SWIFT,
      (11, 11, "\n  func testC() {\n    XCTAssertEqual(a, b)\n  }\n")),
     ("sw first", ".swift", SWIFT,
@@ -361,8 +355,6 @@ GOOD = [
              "  @MainActor\n"
              "  func testC() async throws {\n"
              "    try await load()\n")),
-    ("sw local+assert", ".swift", SWIFT,
-     (4, 4, "    let z = make(1)\n    XCTAssertEqual(z, b)\n")),
     ("sw closure", ".swift", SWIFT,
      (11, 11, "\n  func testC() {\n    run { value in\n      XCTAssertEqual(value, \"}\")\n    }\n  }\n")),
     ("st", ".swift", SWIFT2,
@@ -387,8 +379,6 @@ GOOD = [
      (5, 5, "\n  @Test\n  fun `shows a title`() {\n    val t = title()\n    assertEquals(1, t)\n  }\n")),
     ("java allman", ".java", JAVA,
      (6, 6, "\n    @Test\n    void b()\n    {\n        assertEquals(1, x);\n    }\n")),
-    ("py new local + assert", ".py", PYTHON2,
-     (10, 10, "        other = title()\n        self.assertEqual(other, 2)\n")),
     ("py import + test", ".py", PYTHON2,
      (2, 2, "from app import subtitle\n"),
      (10, 10, "\n    def test_c(self):\n        self.assertEqual(subtitle(), 3)\n")),
@@ -407,8 +397,6 @@ GOOD = [
              "    def test_c(self):\n"
              "        rows = [x for x in title() if x]\n"
              "        self.assertEqual(rows, [])\n")),
-    ("py raises block", ".py", PYTHON2,
-     (10, 10, "        with self.assertRaises(ValueError):\n            title(0)\n")),
     ("py whole test raises", ".py", PYTHON2,
      (10, 10, "\n    def test_c(self):\n        with self.assertRaises(ValueError):\n            title(0)\n")),
     ("py model.fit", ".py", PYTHON2,
@@ -418,8 +406,6 @@ GOOD = [
              "        self.assertEqual(model.score(x), 1)\n")),
     ("py helper method", ".py", PYTHON2,
      (10, 10, "\n    def make(self):\n        value = 1\n")),
-    ("py floor div assert", ".py", PYTHON2,
-     (10, 10, "        self.assertEqual(value // 2, len((1,)))\n")),
     ("py docstring w/ if", ".py", PYTHON2,
      (10, 10, "\n"
              "    def test_c(self):\n"
@@ -439,13 +425,9 @@ GOOD = [
              "    const items = [1].map((x) => { return x })\n"
              "    expect(items).toEqual([1])\n"
              "  })\n")),
-    ("js screen.getBy", ".js", SCRIPT2,
-     (5, 5, "    expect(title(2)).toBe(2)\n")),
     ("js new import", ".js", SCRIPT2,
      (1, 1, "import { subtitle } from './subtitle'\n"),
      (6, 6, "\n  it('b', () => {\n    expect(subtitle()).toBe(1)\n  })\n")),
-    ("js destructured", ".js", SCRIPT2,
-     (5, 5, "    const { size } = title()\n    expect(size).toBe(2)\n")),
     ("js expect.assertions", ".js", SCRIPT2,
      (6, 6, "\n  it('b', () => {\n    expect.assertions(1)\n    expect(title()).toBe(1)\n  })\n")),
     ("sw new test", ".swift", SWIFT3,
@@ -462,8 +444,6 @@ GOOD = [
              "  }\n")),
     ("sw isDisabled", ".swift", SWIFT3,
      (5, 5, "\n  func testDisabledButton() {\n    XCTAssertFalse(button.isEnabled)\n  }\n")),
-    ("sw try unwrap in place", ".swift", SWIFT3,
-     (4, 4, "    let value = try XCTUnwrap(title)\n    XCTAssertEqual(value, b)\n")),
     ("st new", ".swift", SWIFT4,
      (6, 6, "\n  @Test func showsSubtitle() {\n    #expect(subtitle() == 1)\n  }\n")),
     ("st multiline args", ".swift", SWIFT4,
@@ -545,8 +525,6 @@ GOOD = [
      (5, 5, "\n  @Test\n  fun b() {\n    assertIsNotEnabled(button)\n  }\n")),
     ("kt compose", ".kt", KOTLIN2,
      (5, 5, "\n  @Test\n  fun b() {\n    rule.onNodeWithText(\"a\").assertIsDisplayed()\n  }\n")),
-    ("java typed local", ".java", JAVA2,
-     (4, 4, "        int other = title();\n        assertEquals(1, other);\n")),
     ("java test", ".java", JAVA2,
      (5, 5, "\n"
              "    @Test\n"
@@ -568,23 +546,12 @@ GOOD = [
     ("py grown import", ".py", PYTHON2,
      (1, 2, "from app import subtitle, title\n"),
      (10, 10, "\n    def test_c(self):\n        self.assertEqual(subtitle(), 3)\n")),
-    ("js grown import", ".js", SCRIPT2,
-     (0, 1, "import { title, subtitle } from './title'\n"),
-     (5, 5, "    expect(subtitle()).toBe(1)\n")),
     ("snapshot entry", ".snap", SNAPSHOT,
      (3, 3, "\nexports[`b 1`] = `\n<b>2</b>\n`;\n")),
     ("py table row", ".py", PYTEST,
      (6, 6, "    (3, 4),\n    pytest.param(4, 5, id=\"four\"),\n")),
-    ("py loop row", ".py", PYTEST,
-     (13, 13, "        3,\n")),
     ("js table row", ".js", EACH,
      (4, 4, "  [2, 3],\n")),
-    ("go table row", ".go", TABLE,
-     (6, 6, "\t\t{name: \"b\", want: 2},\n")),
-    ("sw local of another test", ".swift", SWIFT,
-     (4, 4, "    let x = make(1)\n    XCTAssertEqual(x, b)\n")),
-    ("py local of another test", ".py", PYTHON,
-     (6, 6, "        value = title()\n        self.assertTrue(value)\n")),
     ("py exits as expected", ".py", PYTHON,
      (11, 11, "\n    def test_c(self):\n        with self.assertRaises(SystemExit):\n            title(0)\n        process.kill()\n")),
     ("py import of an attribute name", ".py", PYTEST,
@@ -599,10 +566,46 @@ GOOD = [
     ("py new test with a longer text", ".py", PYTHON,
      (11, 11, "\n    def test_c(self):\n        \"\"\"First.\n\n        Second line, if any.\n        \"\"\"\n"
               "        self.assertEqual(title(), \"\"\"a\n\nreturn\n\"\"\")\n")),
-    ("py local called before", ".py", PYTHON,
-     (6, 6, "        before = title()\n        self.assertTrue(before)\n")),
     ("py reads a text file", ".py", PYTHON,
      (11, 11, "\n    def test_c(self):\n        self.assertIn(\"a\", path.read_text(encoding=\"utf8\"))\n")),
+]
+# Statements in an old test. The way out is a whole new test.
+KEPT = [
+    ("py assert", ".py", PYTHON,
+     (11, 11, "        self.assertEqual(value, 3)\n")),
+    ("py assert+test", ".py", PYTHON,
+     (11, 11, "        self.assertEqual(value, 3)\n\n    def test_c(self):\n        assert title()\n")),
+    ("py multi", ".py", PYTHON,
+     (11, 11, "        self.assertEqual(\n            value,\n            3,\n        )\n")),
+    ("sw local+assert", ".swift", SWIFT,
+     (4, 4, "    let z = make(1)\n    XCTAssertEqual(z, b)\n")),
+    ("py new local + assert", ".py", PYTHON2,
+     (10, 10, "        other = title()\n        self.assertEqual(other, 2)\n")),
+    ("py raises block", ".py", PYTHON2,
+     (10, 10, "        with self.assertRaises(ValueError):\n            title(0)\n")),
+    ("py floor div assert", ".py", PYTHON2,
+     (10, 10, "        self.assertEqual(value // 2, len((1,)))\n")),
+    ("js screen.getBy", ".js", SCRIPT2,
+     (5, 5, "    expect(title(2)).toBe(2)\n")),
+    ("js destructured", ".js", SCRIPT2,
+     (5, 5, "    const { size } = title()\n    expect(size).toBe(2)\n")),
+    ("sw try unwrap in place", ".swift", SWIFT3,
+     (4, 4, "    let value = try XCTUnwrap(title)\n    XCTAssertEqual(value, b)\n")),
+    ("java typed local", ".java", JAVA2,
+     (4, 4, "        int other = title();\n        assertEquals(1, other);\n")),
+    ("js grown import", ".js", SCRIPT2,
+     (0, 1, "import { title, subtitle } from './title'\n"),
+     (5, 5, "    expect(subtitle()).toBe(1)\n")),
+    ("py loop row", ".py", PYTEST,
+     (13, 13, "        3,\n")),
+    ("go table row", ".go", TABLE,
+     (6, 6, "\t\t{name: \"b\", want: 2},\n")),
+    ("sw local of another test", ".swift", SWIFT,
+     (4, 4, "    let x = make(1)\n    XCTAssertEqual(x, b)\n")),
+    ("py local of another test", ".py", PYTHON,
+     (6, 6, "        value = title()\n        self.assertTrue(value)\n")),
+    ("py local called before", ".py", PYTHON,
+     (6, 6, "        before = title()\n        self.assertTrue(before)\n")),
 ]
 BAD = [
     ("py fixture for every test", ".py", PYTEST,
@@ -853,13 +856,16 @@ class Weaker(unittest.TestCase):
                 with self.subTest(name=name, end=end):
                     old, new = (text.replace("\n", end) for text in (start, edited(start, edits)))
                     self.assertNotEqual(old, new)
-                    self.assertEqual(weaker(old, new, suffix), answer)
+                    self.assertRegex(weaker(old, new, suffix), answer)
 
-    def test_whole_new_tests_and_assertions_keep_the_old_ones(self):
-        self.check(GOOD, False)
+    def test_whole_new_tests_keep_the_old_ones(self):
+        self.check(GOOD, r"\A\Z")
+
+    def test_a_statement_in_an_old_test_needs_a_new_test_instead(self):
+        self.check(KEPT, "whole new test")
 
     def test_anything_else_can_switch_an_old_test_off(self):
-        self.check(BAD, True)
+        self.check(BAD, ".")
 
     def test_several_additions_at_once(self):
         lines = SWIFT.splitlines(True)
@@ -875,13 +881,12 @@ class Weaker(unittest.TestCase):
         self.assertFalse(weaker(old, old + "    def test_new(self):\n        self.assertTrue(f(1))\n", ".py"))
         self.assertFalse(weaker(SWIFT, SWIFT.replace("  }\n\n", "  }\n" + "\n" * 2500, 1), ".swift"))
         wide = "let data = \"%s\"\n" % ("ab " * 300000) + SWIFT
-        self.assertFalse(weaker(wide, wide.replace("func testA() {\n", "func testA() {\n" + "".join(
-            "    let n%d = 1\n" % n for n in range(300))), ".swift"))
+        self.assertFalse(weaker(wide, wide + "".join("private let n%d = 1\n" % n for n in range(300)), ".swift"))
         for odd in ("(" * 20000, "[" * 5000 + "]" * 5000, "'" * 20001, "@a((" * 3000, "a<" * 10000, " " * 50000 + "x"):
             for suffix in (".py", ".swift", ".js", ".cs"):
                 weaker(SWIFT, SWIFT + odd + "\n", suffix)
                 weaker(odd + "\n", odd + "\nassert x\n", suffix)
-        self.assertLess(time.monotonic() - start, 60)
+        self.assertLess(time.monotonic() - start, 30)
 
     def test_only_programs_count_as_test_files(self):
         for name in ("ATests.swift", "TitleTest.kt", "a.test.js", "a.spec.tsx", "test_a.py", "tests.py", "a_test.go",

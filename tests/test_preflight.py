@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -192,8 +193,12 @@ class Selection(Fixture):
             self.source.write_bytes(b"state=2")
             return OK
 
+        if os.name != "nt":  # A link that the inventory lists must not hide the reason.
+            (self.root / "CLAUDE.md").symlink_to("AGENTS.md")
+            self.cli("adapt", "--apply")
         key = self.key()
         self.age()
+        os.utime(self.root / "request.txt", (time.time() + 9000,) * 2)
         with patch.object(gate, "invoke", side_effect=change):
             self.assertIn("changed while testing. Written meanwhile: app.py",
                           self.cli("preflight", "--trust", key, fail=True))

@@ -132,9 +132,13 @@ def plan(root, name):
     missing.extend("inputs for area " + key for key, names in paths.items() if not names)
     manifest = {path: files[path][0] for names in paths.values() for path in names}
     for path in target["artifacts"]:
-        if path not in files:
-            missing.append(("include target artifact %s. Git ignores it or its folder is left out of the inventory"
-                            if ws.safe(root, path).exists() else "build target artifact %s") % path)
+        if path not in files and (set(path) & set(":\\") or any(part in ("", ".", "..") for part in path.split("/"))):
+            missing.append("path from the project root like dist/app.zip instead of target artifact " + path)
+        elif path not in files:
+            place = ws.safe(root, path)
+            missing.append(("name the files in target artifact %s or pack it. It is a folder" if place.is_dir() else
+                            "include target artifact %s. Git ignores it or its folder is left out of the inventory"
+                            if place.exists() else "build target artifact %s") % path)
         elif not any(path in paths[key] for key in detail["primary"]):
             missing.append("map target artifact " + path)
     if target["policy"] not in names:
@@ -162,9 +166,7 @@ def invoke(root, check, scope):
     if "graph" in check:
         model = models.generate(check["graph"])
         packet["routes"] = model["routes"]
-    result = gate.invoke(check, root, packet)
-    if result == {"blocked": "environment"}:
-        raise gate.EnvironmentBlocked("Required environment unavailable: " + name)
+    result = gate.available(gate.invoke(check, root, packet), name)
     if "graph" in check:
         need(result == model["expected"], "State trace mismatch: " + name)
         return gate.metrics(model)
@@ -211,8 +213,9 @@ def command(root, a):
         row = saved["record"]
         need(saved["digest"] != digest(row) or row["status"] == "passed",
              "The last target check did not pass. Repeat target check " + a.name)
+        need(saved["digest"] != digest(row) or row["candidate"] != key or row["epoch"] == epoch(root, scope["selected"]),
+             "A check of this target failed or was interrupted in a later run. Repeat target check " + a.name)
         need(saved["digest"] == digest(row) and row["candidate"] == key and row["artifacts"] == artifacts
-             and row["epoch"] == epoch(root, scope["selected"])
              and row["status"] == "passed" and row["target"] == a.name
              and set(row["passed"]) == set(scope["selected"])
              and not (row["failed"] or row["blocked"] or row["not_run"])

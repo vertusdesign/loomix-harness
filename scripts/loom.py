@@ -416,7 +416,9 @@ def watch(root, a):
     try:
         with relay.guard(root, a, watch=True):
             result = execute(a)
-    except (ValueError, OSError, KeyError, TypeError, AttributeError):
+    except ValueError as exc:  # A lasting mistake such as a wrong name, or files that the check is changing.
+        raise Busy("Project busy. Retry after the active check" + (". For now: " + str(exc) if told(exc) else "")) from None
+    except (OSError, KeyError, TypeError, AttributeError):
         raise Busy("Project busy. Retry after the active check") from None
     return dict(result, busy=True, **({"next": "wait for the running command"} if "next" in result else {}))
 

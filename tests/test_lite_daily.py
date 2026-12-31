@@ -340,7 +340,8 @@ class Daily(unittest.TestCase):
         self.assertEqual(shown(origin__main=new), [])
         self.assertEqual(shown(origin__main=new, upstream__trunk=old), [])
         self.assertIn("git fetch upstream", lanes.unknown_main(t.root, {}))
-        self.assertIn("branch release", lanes.unknown_main(t.root, {"delivery": "release"}))
+        self.assertIn("branch release of upstream is known here. Run git fetch upstream",
+                      lanes.unknown_main(t.root, {"delivery": "release"}))
         # The own fork is ahead, and the project is not.
         for policy in ({}, {"delivery": "main"}):
             self.assertEqual(shown(policy, origin__main=new, upstream__main=old), [])

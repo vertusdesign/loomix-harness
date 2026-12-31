@@ -338,8 +338,14 @@ def project_names(entries):
 
 def written(root, since):
     """Name files written after a moment, for a refusal. A deletion or a restored date stays unnamed."""
-    # Some systems stamp files with a clock that lags a few milliseconds behind.
-    names = [n for n in inventory(root, False) if safe(root, n).lstat().st_mtime >= since - 0.02]
+    names = []
+    try:
+        for name in inventory(root, False):
+            # Some systems stamp files with a clock that lags a few milliseconds behind. A date in the future says nothing.
+            if since - 0.02 <= (root / name).lstat().st_mtime <= time.time() + 2:
+                names.append(name)
+    except (ValueError, OSError):  # The refusal itself matters more than this hint.
+        return ""
     return ". Written meanwhile: " + ", ".join(names[:3]) + (" and more" if len(names) > 3 else "") if names else ""
 
 
