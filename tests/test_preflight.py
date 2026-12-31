@@ -54,6 +54,12 @@ class Fixture(unittest.TestCase):
     def snapshot(self):
         self.cli("preflight", "--snapshot", "--trust", self.key())
 
+    def age(self):
+        """Give the fixture an older date, so only later writes look new."""
+        for path in self.root.rglob("*"):
+            if path.is_file():
+                os.utime(path, (10**9, 10**9))
+
 
 class Selection(Fixture):
     def test_timing_limit_and_automatic_reason(self):
@@ -186,9 +192,11 @@ class Selection(Fixture):
             self.source.write_bytes(b"state=2")
             return OK
 
+        key = self.key()
+        self.age()
         with patch.object(gate, "invoke", side_effect=change):
-            self.assertIn("changed while testing",
-                          self.cli("preflight", "--trust", self.key(), fail=True))
+            self.assertIn("changed while testing. Written meanwhile: app.py",
+                          self.cli("preflight", "--trust", key, fail=True))
 
     def test_upgrade_lost_signal_preserves_rules(self):
         before = ws.read(self.root, ws.LOCK)

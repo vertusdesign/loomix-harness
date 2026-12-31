@@ -336,6 +336,13 @@ def project_names(entries):
     return [n for n in entries if not n.startswith(".loom/")]
 
 
+def written(root, since):
+    """Name files written after a moment, for a refusal. A deletion or a restored date stays unnamed."""
+    # Some systems stamp files with a clock that lags a few milliseconds behind.
+    names = [n for n in inventory(root, False) if safe(root, n).lstat().st_mtime >= since - 0.02]
+    return ". Written meanwhile: " + ", ".join(names[:3]) + (" and more" if len(names) > 3 else "") if names else ""
+
+
 def view(names):
     d = discover(names)
     return dict(

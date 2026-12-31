@@ -382,7 +382,8 @@ def concise(result):
 def reads(a):
     """Questions that change no task, evidence or assignment, so a long check need not block them."""
     return (a.command in ("status", "timings")
-            or (a.command, getattr(a, "action", None)) in (("admit", "status"), ("relay", "show")))
+            or (a.command, getattr(a, "action", None)) in (
+                ("admit", "status"), ("relay", "show"), ("target", "plan")))
 
 
 def locked(root, a):

@@ -5,6 +5,7 @@ from contextlib import contextmanager
 import os
 import secrets
 import subprocess
+import time
 
 import admission as precheck
 import check_inputs
@@ -12,7 +13,7 @@ import worker
 from execution import qualify as verify_checkout
 
 from models import generate
-from workspace import CACHE, HOME, Stated, digest, need, parse, plan, read, safe, save
+from workspace import CACHE, HOME, Stated, digest, need, parse, plan, read, safe, save, written
 
 LIMIT = worker.PIPE_LIMIT
 
@@ -88,21 +89,24 @@ def observing(root, cfg, name):
     import targets
     prior = targets.failures(root, create=True)
     targets.mark(root, {**prior, name: secrets.token_hex(16)})
-    yield
+    try:
+        yield
+    except EnvironmentBlocked:
+        # The adapter tested nothing. That says as little about older evidence as not starting it.
+        targets.mark(root, prior)
+        raise
     targets.mark(root, prior)
 
 
 def counts(data, name):
     if data == {"blocked": "environment"}:
         raise EnvironmentBlocked("Required environment unavailable: " + name)
-    need(
-        type(data) is dict
-        and set(data) == {"passed", "failed", "skipped"}
-        and all(type(n) is int for n in data.values())
-        and data["passed"] > 0
-        and data["failed"] == data["skipped"] == 0,
-        "Incomplete or skipped: " + name,
-    )
+    text = "Incomplete or skipped: " + name
+    need(type(data) is dict and set(data) == {"passed", "failed", "skipped"}
+         and all(type(n) is int for n in data.values()),
+         text + ". It must report passed, failed and skipped as whole numbers. See references/test-adapters.md")
+    need(data["passed"] > 0 and data["failed"] == data["skipped"] == 0,
+         text + ". It reported passed %(passed)d, failed %(failed)d, skipped %(skipped)d" % data)
 
 
 def metrics(m):
@@ -188,6 +192,7 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket,
     from preflight import Diagnostics, required
 
     key = p["candidate"]
+    since = time.time()
     record = dict(candidate=key, run=attempt.row["run"], checks={}, models={})
     if stamp:
         record["freeze"] = digest(stamp)
@@ -284,7 +289,8 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket,
                     if name in checks or selected is not None:
                         record["checks"][name] = result
         with attempt.stage("recheck"):
-            need(plan(root, p["level"])[0] == p, "Project changed while testing")
+            if plan(root, p["level"])[0] != p:
+                raise ValueError("Project changed while testing" + written(root, since))
             if selected is None:
                 need(p["checks"] or p["models"], "No tests configured")
                 validate(record, p, cfg)

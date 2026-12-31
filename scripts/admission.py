@@ -4,6 +4,7 @@ import re
 import secrets
 import sys
 import shutil
+import time
 from contextlib import contextmanager, nullcontext
 
 import check_inputs
@@ -285,8 +286,11 @@ def slots(root, p, cfg, names, attempt=None, *, isolated=False, probe=False):
             return check_inputs.measure(root, cfg, batch) == {n: p["inputs"][n] for n in batch}
 
         need(current(), "Project or adapter inputs changed while waiting. Review the new plan")
+        since = time.time()
         yield grant
-        need(current(), "Project changed during readiness" if probe else "Project changed while testing")
+        if not current():
+            raise ValueError(("Project changed during readiness" if probe else "Project changed while testing")
+                             + ws.written(root, since))
 
 
 def readiness(root, p, cfg, attempt=None):

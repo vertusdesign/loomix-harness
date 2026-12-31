@@ -251,6 +251,154 @@ class Targets(test_preflight.Fixture):
         self.cli("adapt", "--apply")
         self.assertEqual(self.target()["relevance"]["fallback"], "inventory-change")
 
+    def test_map_judges_new_and_removed_files_like_edits(self):
+        self.snapshot()
+        self.edit()
+        narrow = self.target()["selected"]
+        # Rename inside the product and add a file to a product that shares nothing with it.
+        (self.root / "site/agent.php").rename(self.root / "site/handler.php")
+        self.edit("shell/window.py")
+        plan = self.target()
+        self.assertIsNone(plan["relevance"]["fallback"])
+        self.assertEqual(plan["relevance"]["additions"], ["shell/window.py", "site/handler.php"])
+        self.assertEqual(plan["relevance"]["removals"], ["site/agent.php"])
+        self.assertEqual(plan["selected"], narrow)
+        self.assertIn("menu", self.target("desktop")["selected"])
+        # The whole project still sees every new file.
+        self.assertIn("menu", self.cli("preflight")["selected"])
+        self.cli("adapt", "--apply")
+        self.assertEqual(self.target()["selected"], narrow)
+        # A removed shared input reaches its other consumers.
+        self.assertNotIn("archive", narrow)
+        self.edit("rates/table.py")
+        self.assertIn("archive", self.target()["selected"])
+        (self.root / "rates/table.py").unlink()
+        self.assertNotIn("archive", self.target()["selected"])
+        (self.root / "rates/convert.py").unlink()
+        plan = self.target()
+        self.assertEqual(plan["relevance"]["consumers"]["archive"], ["rates", "archive"])
+        self.assertIn("archive", plan["selected"])
+        self.assertNotIn("menu", plan["selected"])
+
+    def test_paths_without_a_reviewed_effect_still_widen(self):
+        self.edit("notes.txt")
+        self.cli("adapt", "--apply")
+        self.snapshot()
+        self.edit()
+        self.assertNotIn("menu", self.target()["selected"])
+        (self.root / "notes.txt").unlink()
+        plan = self.target()
+        self.assertEqual(plan["relevance"]["fallback"], "inventory-change")
+        self.assertEqual(plan["relevance"]["unmapped"], ["notes.txt"])
+        self.assertIn("preflight.areas", plan["relevance"]["advice"])
+        self.assertIn("menu", plan["selected"])
+        self.edit("notes.txt")
+        self.assertNotIn("menu", self.target()["selected"])
+        # A wide pattern must not cover the settings of hosts and tools.
+        self.cfg["preflight"]["areas"][0]["paths"].append("*.yml")
+        self.store()
+        self.snapshot()
+        self.edit(".ci.yml")
+        self.assertEqual(self.target()["relevance"]["fallback"], "inventory-change")
+        (self.root / ".ci.yml").unlink()
+        (self.root / "site/plugin.zip").unlink()
+        plan = self.target()
+        self.assertIn("build target artifact site/plugin.zip", plan["missing"])
+        self.assertIn("build target artifact site/plugin.zip",
+                      self.cli("target", "check", "plugin", "--trust", plan["candidate"], fail=True))
+
+    def test_advice_leads_back_to_a_narrow_plan(self):
+        self.edit()
+        plan = self.target()
+        self.assertIn("No target baseline in this folder", plan["relevance"]["advice"])
+        with patch.object(gate, "invoke", side_effect=lambda c, *args: (
+                {"blocked": "environment"} if c["id"] == "menu" else test_preflight.OK)):
+            error = self.check(plan, fail=True)["error"]
+            self.assertIn("own map does not select this check", error)
+            self.assertIn("fallback/no-baseline", error)
+            own = self.check(self.target("desktop"), fail=True)["error"]
+            self.assertEqual(own, "Required environment unavailable: menu")
+        # Follow the advice: edits aside, baseline, edits back.
+        (self.root / "site/agent.php").write_bytes(b"v1")
+        self.baseline()
+        self.edit()
+        plan = self.target()
+        self.assertNotIn("advice", plan["relevance"])
+        self.assertNotIn("menu", plan["selected"])
+        path = self.root / targets.preflight.TARGET_BASE
+        saved = path.read_bytes()
+        for key, text in (("checkout", "another folder"), ("engine", "Loomix was updated"),
+                          ("files", "damaged")):
+            data = json.loads(saved)
+            data[key] = {} if key == "files" else "0" * 64
+            path.write_text(json.dumps(data))
+            row = self.target()["relevance"]
+            self.assertEqual(row["fallback"], "no-baseline")
+            self.assertIn(text, row["advice"])
+        path.write_bytes(saved)
+        self.cfg["goal"] = "Another goal"
+        self.store()
+        row = self.target()["relevance"]
+        self.assertEqual(row["fallback"], "no-baseline")
+        self.assertIn(".loom/project.json changed", row["advice"])
+
+    def test_unavailable_environment_keeps_the_full_pass(self):
+        self.snapshot()
+        self.edit()
+        p = self.cli("plan")
+        test_preflight.freeze(self.cli, p)
+        with patch.object(gate, "invoke", return_value=test_preflight.OK) as launch:
+            self.cli("qualify", "--trust", p["candidate"])
+            self.cli("review", "--candidate", p["candidate"], "--reviewer", "final",
+                     "--finding", "Checked the desktop menu")
+            self.cli("seal")
+            self.check(self.target("client"))
+            launch.side_effect = lambda c, *args: ({"blocked": "environment"}
+                                                   if c["id"] == "menu" else test_preflight.OK)
+            self.check(self.target("desktop"), fail=True)
+            self.cli("verify")
+            self.assertIn("did not pass", self.cli("target", "verify", "desktop", fail=True))
+            self.cli("target", "verify", "client")
+            # A real failure of the same check still counts against the older pass.
+            launch.side_effect = lambda c, *args: dict(test_preflight.OK, failed=int(c["id"] == "menu"))
+            row = self.check(self.target("desktop"), fail=True)
+            self.assertIn("passed 1, failed 1, skipped 0", row["error"])
+            self.assertIn("Target check failed", self.cli("verify", fail=True))
+
+    def test_refusals_name_the_target_field_and_file(self):
+        self.assertIn("client, desktop, plugin", self.cli("target", "plan", "plugn", fail=True))
+        self.assertIn("Run target check plugin", self.cli("target", "verify", "plugin", fail=True))
+        self.assertIn("Leave out the name", self.cli("target", "baseline", "plugin", fail=True))
+        self.snapshot()
+        self.edit()
+        self.age()
+        with patch.object(gate, "invoke", side_effect=lambda *args: self.edit("site/log.txt") or test_preflight.OK):
+            self.assertEqual(self.check(self.target(), fail=True)["error"],
+                             "Target changed during check. Written meanwhile: site/log.txt")
+        good = json.dumps(self.cfg["targets"]["plugin"])
+        for change, text in ((dict(areas=["sit"]), "Not in preflight.areas: sit"),
+                             (dict(profiles=["webb"]), "Not in the profile catalog: webb"),
+                             (dict(required=["pkg"]), "Not in checks and models: pkg"),
+                             (dict(artifacts=[]), "List artifacts"), (dict(owner=" "), "Fill in owner"),
+                             (dict(note="x"), "Give exactly areas, artifacts, owner")):
+            self.cfg["targets"]["plugin"] = dict(json.loads(good), **change)
+            self.store()
+            error = self.cli("target", "plan", "plugin", fail=True)
+            self.assertIn(text, error)
+            self.assertIn("target plugin of .loom/project.json", error)
+        del self.cfg["targets"]
+        self.store()
+        self.assertIn("references/targets.md", self.cli("target", "plan", "plugin", fail=True))
+
+    def test_plan_answers_while_another_command_runs(self):
+        self.snapshot()
+        self.edit()
+        expected = self.target()
+        import loom
+        with loom.lease(self.root):
+            self.assertEqual(self.target(), dict(expected, busy=True))
+            self.assertIn("busy", self.cli("target", "check", "plugin", "--trust", expected["candidate"], fail=True))
+
     def test_target_baseline_is_separate_from_early_iterations(self):
         key = self.cli("target", "baseline")["candidate"]
         self.edit()
@@ -265,20 +413,28 @@ class Targets(test_preflight.Fixture):
     def test_managed_requirement_and_original_policy_survive_replanning(self):
         task = test_flow.Work.setup_task(self, begin=False)
         task["requirements"][0]["check"] = "binding"
-        task["packages"][0]["paths"] = ["site/agent.php"]
+        task["packages"][0]["paths"] = ["site/agent.php", "app.py"]
         ws.save(self.root, test_flow.flow.TASK, task)
         self.cli("e1")
         self.cli("w1")
-        self.cli("target", "baseline", fail=True)
+        self.assertIn("first E1", self.cli("target", "baseline", fail=True))
+        app = (self.root / "app.py").read_bytes()
         self.edit()
         plan = self.target()
         self.assertEqual(plan["relevance"]["reasons"]["binding"], ["requirement"])
         self.assertIn("menu", plan["excluded"])
+        self.edit("app.py")
+        advice = self.target()["relevance"]["advice"]
+        self.assertIn("The next task can then use it", advice)
+        self.assertNotIn("target baseline", advice)
+        (self.root / "app.py").write_bytes(app)
         self.cfg["targets"]["plugin"]["owner"] = "Revised ownership"
         self.store()
         self.cli("e1")
         self.cli("w1")
-        self.assertEqual(self.target()["relevance"]["fallback"], "no-baseline")
+        row = self.target()["relevance"]
+        self.assertEqual(row["fallback"], "no-baseline")
+        self.assertIn("first E1 of this task", row["advice"])
 
     def test_invalid_policy_and_missing_target_coverage(self):
         self.cfg["preflight"]["selection"] = "weak"

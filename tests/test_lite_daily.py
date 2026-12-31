@@ -359,6 +359,21 @@ class Daily(unittest.TestCase):
         t.git("config", "remote.origin.url", str(t.root))
         self.assertEqual(shown(origin__feature=new, origin__HEAD="origin/feature"), [])
 
+    def test_a_check_that_writes_into_the_project_is_told_which_file(self):
+        t = self.t
+        cfg = ws.config(t.root)
+        cfg["lite"]["checks"]["build"] = ["{python}", "-I", "-c", "open('report.txt', 'w').write('private')"]
+        ws.save(t.root, ws.CONFIG, cfg)
+        t.rebase()
+        t.ui.write_bytes(b"changed")
+        item = t.cli("lite")
+        for path in t.root.rglob("*"):
+            if path.is_file() and ".git" not in path.parts:
+                os.utime(path, (10**9, 10**9))
+        text = t.run_local(item, 2)
+        self.assertIn("Written meanwhile: report.txt. Preview lite again", text)
+        self.assertNotIn("private", text)
+
     def test_a_failed_check_says_how_to_see_the_reason(self):
         t = self.t
         cfg = ws.config(t.root)

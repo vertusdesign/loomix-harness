@@ -3,6 +3,7 @@
 from fnmatch import fnmatchcase
 import re
 import secrets
+import time
 
 import check_inputs
 import execution
@@ -61,14 +62,20 @@ def validate(cfg):
     checks = {c["id"] for c in cfg["checks"] + cfg["models"]}
     areas = {a["id"] for a in spec["areas"]}
     fields = {"owner", "policy", "areas", "profiles", "required", "artifacts"}
+    known = dict(areas=(areas, "preflight.areas"), profiles=(profiles.CATALOG.keys(), "the profile catalog"),
+                 required=(checks, "checks and models"))
     for name, row in targets.items():
-        need(re.fullmatch("[a-z0-9_-]{1,64}", name) and type(row) is dict and set(row) == fields
-             and all(type(row[k]) is str and row[k].strip() and row[k].isprintable()
-                     for k in ("owner", "policy"))
-             and all(preflight.strings(row[k]) and row[k] and len(set(row[k])) == len(row[k])
-                     for k in ("areas", "profiles", "required", "artifacts"))
-             and set(row["areas"]) <= areas and set(row["profiles"]) <= profiles.CATALOG.keys()
-             and set(row["required"]) <= checks, "Check target owner, policy, areas, profiles, checks and artifacts")
+        need(re.fullmatch("[a-z0-9_-]{1,64}", name), "Name targets with 1 to 64 of a-z, 0-9, _ and -")
+        where = " in target " + name + " of .loom/project.json"
+        need(type(row) is dict and set(row) == fields, "Give exactly " + ", ".join(sorted(fields)) + where)
+        for k in ("owner", "policy"):
+            need(type(row[k]) is str and row[k].strip() and row[k].isprintable(), "Fill in " + k + where)
+        for k in ("areas", "profiles", "required", "artifacts"):
+            need(preflight.strings(row[k]) and row[k] and len(set(row[k])) == len(row[k]),
+                 "List " + k + " without gaps or repeats" + where)
+            if k in known:
+                unknown = sorted(set(row[k]) - known[k][0])
+                need(not unknown, "Not in " + known[k][1] + ": " + ", ".join(unknown[:3]) + ". Check " + k + where)
 
 
 def plan(root, name):
@@ -76,7 +83,9 @@ def plan(root, name):
     files = ws.inventory(root, exclusions=exclusions)
     cfg = ws.config(root)
     lock, _ = ws.composition(root, files, cfg)
-    need(name in cfg.get("targets", {}), "Select a reviewed target in .loom/project.json")
+    choices = sorted(cfg.get("targets", {}))
+    need(choices, "Declare a reviewed target in .loom/project.json first. See references/targets.md")
+    need(name in choices, "Name a target from .loom/project.json: " + ", ".join(choices))
     _, level, _ = ws.policy(lock["discovery"], cfg)
     p = dict(candidate=digest(["target", name, files, ws.checkout(root)]), level=level, missing=[])
     flow.attach(root, p, files, cfg)
@@ -123,7 +132,10 @@ def plan(root, name):
     missing.extend("inputs for area " + key for key, names in paths.items() if not names)
     manifest = {path: files[path][0] for names in paths.values() for path in names}
     for path in target["artifacts"]:
-        if not any(path in paths[key] for key in detail["primary"]):
+        if path not in files:
+            missing.append(("include target artifact %s. Git ignores it or its folder is left out of the inventory"
+                            if ws.safe(root, path).exists() else "build target artifact %s") % path)
+        elif not any(path in paths[key] for key in detail["primary"]):
             missing.append("map target artifact " + path)
     if target["policy"] not in names:
         missing.append("target policy " + target["policy"])
@@ -161,7 +173,8 @@ def invoke(root, check, scope):
 
 
 def baseline(root, a):
-    need(not a.name and not flow.active(root), "Use a single standalone baseline or managed E1")
+    need(not a.name, "One baseline serves all targets. Leave out the name")
+    need(not flow.active(root), "The open task compares with its own first E1. Use target plan")
     files = ws.inventory(root)
     cfg = ws.config(root)
     ws.composition(root, files, cfg)
@@ -184,7 +197,8 @@ def command(root, a):
     need(a.action == "check" or not a.trust, "Use --trust only for target check")
     if a.action == "plan":
         return dict(scope, status="preview")
-    need(not scope["missing"], "Resolve gaps in target plan")
+    need(not scope["missing"], "Resolve gaps in target plan: " + "; ".join(scope["missing"][:5])
+         + (" and more" if len(scope["missing"]) > 5 else ""))
     path = receipt(a.name)
     key = scope["candidate"]
     artifacts = {k: scope["manifest"][k] for k in scope["contract"]["artifacts"]}
@@ -192,14 +206,18 @@ def command(root, a):
     worker.ensure_clear(root)
     execution.qualify(root, cfg)
     if a.action == "verify":
+        need(ws.safe(root, path).exists(), "No result for this target. Run target check " + a.name)
         saved = ws.read(root, path)
         row = saved["record"]
+        need(saved["digest"] != digest(row) or row["status"] == "passed",
+             "The last target check did not pass. Repeat target check " + a.name)
         need(saved["digest"] == digest(row) and row["candidate"] == key and row["artifacts"] == artifacts
              and row["epoch"] == epoch(root, scope["selected"])
              and row["status"] == "passed" and row["target"] == a.name
              and set(row["passed"]) == set(scope["selected"])
              and not (row["failed"] or row["blocked"] or row["not_run"])
-             and row["excluded"] == scope["excluded"], "Incomplete or stale target evidence")
+             and row["excluded"] == scope["excluded"],
+             "Incomplete or stale target evidence. Something changed after the check. Review target plan and repeat it")
         for name, result in row["passed"].items():
             if "graph" in adapters[name]:
                 need(result == gate.metrics(models.generate(adapters[name]["graph"])), "Stale model evidence")
@@ -215,20 +233,29 @@ def command(root, a):
     def save():
         ws.save(root, path, dict(record=row, digest=digest(row)))
 
+    def same(moment):
+        if plan(root, a.name)[0] != scope:
+            raise ValueError("Target changed " + moment + ws.written(root, since))
+
     save()
+    since = time.time()
     with parallel.activity(root):
         for name in scope["selected"]:
             try:
                 with resources.slots(root, cfg, [name]):
-                    need(plan(root, a.name)[0] == scope, "Target changed before check")
+                    same("before check")
                     with gate.observing(root, cfg, name):
                         result = invoke(root, adapters[name], scope)
-                        need(plan(root, a.name)[0] == scope, "Target changed during check")
+                        same("during check")
             except worker.Pending:
                 raise
             except gate.EnvironmentBlocked as exc:
                 row["blocked"].append(name)
-                row.update(status="blocked", error=str(exc))
+                why = scope["relevance"]["reasons"][name]
+                foreign = all(reason.startswith("fallback/") for reason in why)
+                row.update(status="blocked", error=str(exc) + (
+                    ". The target's own map does not select this check. It was added by %s, see relevance in target plan"
+                    % why[0] if foreign else ""))
             except ValueError as exc:
                 row["failed"].append(name)
                 row.update(status="failed", error=str(exc))
@@ -239,7 +266,7 @@ def command(root, a):
             if row["failed"] or row["blocked"]:
                 return row
         execution.qualify(root, cfg)
-        need(plan(root, a.name)[0] == scope, "Target changed during checks")
+        same("during checks")
         row["status"] = "passed"
         save()
         return row

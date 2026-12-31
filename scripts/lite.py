@@ -1361,6 +1361,7 @@ def _run(root, cfg, item, author, show=False):
     row = dict(diff=item["diff"], run=secrets.token_hex(16), author=author,
                status="running", seconds={}, completed={})
     _store(root, LAST, row)
+    since = time.time()
     with activity(root):
         for key in item["checks"]:
             with slots(root, cfg, [key]):
@@ -1382,7 +1383,8 @@ def _run(root, cfg, item, author, show=False):
                 _store(root, LAST, row)
                 return dict(item, **row, next=advice)
     check_inputs.remember(root, cfg, item["checks"], local=True)
-    need(preview(root, ws.config(root)) == item, "Checkout changed during checks. Preview lite again")
+    if preview(root, ws.config(root)) != item:
+        raise ValueError("Checkout changed during checks%s. Preview lite again" % ws.written(root, since))
     row["status"] = "review" if item["tier"] == "standard" else "passed"
     _store(root, LAST, row)
     return dict(item, **row, next="Obtain a separate review of this run" if row["status"] == "review"
