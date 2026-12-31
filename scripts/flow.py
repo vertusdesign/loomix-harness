@@ -694,6 +694,8 @@ def command(root, a):
             b["policies"] = [k for k in ("two_pass", "recipient", "design") if t[k]]
             b.setdefault("documents", [k for k in protected if k.endswith((".txt", ".md"))])
             b.update(E1=e, mode=t["mode"])
+            if "targets" in cfg and "baseline" not in b:
+                b["target_policy"] = digest(cfg)
             b.setdefault("baseline", scope(files))
             for k in ("I1", "W1", "behavior"):
                 b.pop(k, None)

@@ -1199,8 +1199,9 @@ def _check(root, cfg, key):
     extra = cfg["lite"].get("checks", {})
     if key not in extra:
         check = next(c for c in cfg["checks"] if c["id"] == key)
-        result = gate.invoke(check, root, {"id": key})
-        gate.counts(result, key)
+        with gate.observing(root, cfg, key):
+            result = gate.invoke(check, root, {"id": key})
+            gate.counts(result, key)
         return result["passed"]
     args = [s.replace("{loom}", str(ws.HOME)) for s in extra[key]]
     if args[0] == "{python}":

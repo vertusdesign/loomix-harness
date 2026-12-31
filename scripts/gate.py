@@ -1,6 +1,7 @@
 """Adapter protocol and fail-closed local evidence. Local receipts are not signatures."""
 
 import json
+from contextlib import contextmanager
 import os
 import secrets
 import subprocess
@@ -11,7 +12,7 @@ import worker
 from execution import qualify as verify_checkout
 
 from models import generate
-from workspace import CACHE, HOME, digest, need, parse, plan, read, safe, save
+from workspace import CACHE, HOME, Stated, digest, need, parse, plan, read, safe, save
 
 LIMIT = worker.PIPE_LIMIT
 
@@ -49,7 +50,26 @@ def invoke(c, root, packet, *, isolated=False, owner=None):
         raise ValueError("Check failed or returned invalid JSON: " + c["id"]) from None
 
 
+class EnvironmentBlocked(Stated):
+    """A required adapter could not exercise the product in this environment."""
+
+
+@contextmanager
+def observing(root, cfg, name):
+    """Invalidate old evidence until a shared adapter completes successfully."""
+    if "targets" not in cfg:
+        yield
+        return
+    import targets
+    prior = targets.failures(root, create=True)
+    targets.mark(root, {**prior, name: secrets.token_hex(16)})
+    yield
+    targets.mark(root, prior)
+
+
 def counts(data, name):
+    if data == {"blocked": "environment"}:
+        raise EnvironmentBlocked("Required environment unavailable: " + name)
     need(
         type(data) is dict
         and set(data) == {"passed", "failed", "skipped"}
@@ -74,6 +94,7 @@ def validate(record, p, cfg):
     need(
         type(record) is dict
         and set(record) == ({"freeze"} if "freeze" in record else set())
+        | ({"target_epoch"} if "targets" in cfg else set())
         | ({"execution"} if "execution" in record and "admission" in cfg else set())
         | ({"delivery"} if "delivery" in cfg else set()) | ({"candidate", "checks", "models", "run"} | ({"reports"} if "reports" in cfg else set()))
         and record["candidate"] == p["candidate"]
@@ -153,6 +174,9 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket,
         safe(root, ACCEPTED).unlink(missing_ok=True)
     save(root, path, {"status": "incomplete"})
     spec = cfg.get("preflight", {})
+    if "targets" in cfg:
+        import targets
+        record["target_epoch"] = digest(targets.failures(root, create=True))
     diagnostics = parts = None
     probed = set()
     try:
@@ -211,7 +235,7 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket,
                     batch.append(order.popleft())
                 parts.batch(batch, checks, record, attempt)
                 continue
-            with precheck.slots(root, p, cfg, [name], attempt), attempt.stage("adapter/" + name):
+            with precheck.slots(root, p, cfg, [name], attempt), attempt.stage("adapter/" + name), observing(root, cfg, name):
                 if name in models:
                     c = models[name]
                     m = generate(c["graph"])
@@ -275,6 +299,10 @@ def original(obj, purpose):
 
 
 def verify_reports(root, cfg, record):
+    if "targets" in cfg:
+        import targets
+        need(record.get("target_epoch") == digest(targets.failures(root)),
+             "Target check failed or was interrupted. Reopen and requalify")
     if "reports" in cfg:
         from receipts import stamp
         need(stamp(root, cfg) == record.get("reports"), "Native receipts changed")

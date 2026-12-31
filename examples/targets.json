@@ -1,0 +1,33 @@
+{
+  "floor": "critical",
+  "checks": [
+    {"id": "package", "argv": ["{python}", "-I", "checks/package.py"], "covers": ["package", "python", "regression", "boundaries", "recovery", "mutation", "faults", "isolation"]},
+    {"id": "permissions", "argv": ["{python}", "-I", "checks/permissions.py"], "covers": ["php"]},
+    {"id": "browser", "argv": ["{python}", "-I", "checks/browser.py"], "covers": ["web"]},
+    {"id": "exchange", "argv": ["{python}", "-I", "checks/exchange.py"], "covers": ["data"]},
+    {"id": "archive", "argv": ["{python}", "-I", "checks/archive.py"], "covers": ["web"]},
+    {"id": "binding", "argv": ["{python}", "-I", "checks/binding.py"], "covers": ["windows"]},
+    {"id": "menu", "argv": ["{python}", "-I", "checks/menu.py"], "covers": ["windows", "desktop"]}
+  ],
+  "resources": {"gui": ["menu"], "browser": ["browser", "binding"]},
+  "preflight": {
+    "selection": "impact",
+    "always": ["policy"],
+    "required": ["release.md"],
+    "adapters": [{"id": "policy", "argv": ["{python}", "-I", "checks/policy.py"]}],
+    "tiers": {"site": "critical"},
+    "areas": [
+      {"id": "site", "paths": ["site/*", "checks/permissions.py", "checks/browser.py"], "tests": ["permissions", "browser"], "depends": ["rates", "build"]},
+      {"id": "rates", "paths": ["rates/*", "checks/exchange.py"], "tests": ["exchange"], "depends": []},
+      {"id": "archive", "paths": ["archive/*", "checks/archive.py"], "tests": ["archive"], "depends": ["rates"]},
+      {"id": "client", "paths": ["client/*", "checks/binding.py"], "tests": ["binding"], "depends": ["build"]},
+      {"id": "shell", "paths": ["shell/*", "checks/menu.py"], "tests": ["menu"], "depends": ["build"]},
+      {"id": "build", "paths": ["build/*", "checks/package.py"], "tests": ["package"], "depends": []}
+    ]
+  },
+  "targets": {
+    "plugin": {"areas": ["site"], "profiles": ["web", "php", "data"], "required": ["package", "permissions"], "artifacts": ["site/plugin.zip"], "policy": "release.md", "owner": "Web team"},
+    "client": {"areas": ["client"], "profiles": ["windows"], "required": ["package", "binding"], "artifacts": ["client/extension.zip"], "policy": "release.md", "owner": "Client team"},
+    "desktop": {"areas": ["shell"], "profiles": ["windows", "desktop"], "required": ["package", "menu"], "artifacts": ["shell/application.zip"], "policy": "release.md", "owner": "Desktop team"}
+  }
+}

@@ -431,7 +431,7 @@ def config(root):
     cfg = read(root, CONFIG)
     need(
         type(cfg) is dict
-        and set(DEFAULT) <= set(cfg) <= set(DEFAULT) | {"preflight", "reports", "engineering", "delivery", "admission", "resources", "completion", "execution", "lite", "check_inputs"}
+        and set(DEFAULT) <= set(cfg) <= set(DEFAULT) | {"preflight", "targets", "reports", "engineering", "delivery", "admission", "resources", "completion", "execution", "lite", "check_inputs"}
         and type(cfg["goal"]) is str
         and cfg["floor"] in LEVELS
         and all(type(cfg[k]) is list for k in ("profiles", "checks", "models", "artifacts"))
@@ -499,8 +499,8 @@ def _drift(root, lock, expected):
         lock.get("count"), expected["count"], detail)
 
 
-def _plan(root, requested, files, cfg, *, current=None, exclusions=()):
-    """One in-memory view. Do not retain inputs between commands."""
+def composition(root, files, cfg, current=None):
+    """Validate the common inventory and declarations before choosing an execution scope."""
     lock = read(root, LOCK)
     expected = current if current is not None else view(project_names(files))
     if lock != expected:
@@ -509,7 +509,6 @@ def _plan(root, requested, files, cfg, *, current=None, exclusions=()):
         has_notice(safe(root, binding(root)).read_bytes()),
         "Restore project binding",
     )
-    profiles, level, required = policy(expected["discovery"], cfg, requested)
     checks = cfg["checks"]
     ids, covered = set(), set()
     for c in checks + cfg["models"]:
@@ -550,6 +549,9 @@ def _plan(root, requested, files, cfg, *, current=None, exclusions=()):
     if "admission" in cfg:
         import partitions
         partitions.validate(cfg, files)
+    if "targets" in cfg:
+        import targets
+        targets.validate(cfg)
     if "resources" in cfg:
         import resources
         resources.validate(cfg, ids | {c["id"] for c in cfg.get("preflight", {}).get("adapters", [])}
@@ -562,6 +564,14 @@ def _plan(root, requested, files, cfg, *, current=None, exclusions=()):
 
         for c in cfg["models"]:
             generate(c["graph"])
+    return expected, covered
+
+
+def _plan(root, requested, files, cfg, *, current=None, exclusions=()):
+    """One in-memory view. Do not retain inputs between commands."""
+    expected, covered = composition(root, files, cfg, current)
+    profiles, level, required = policy(expected["discovery"], cfg, requested)
+    checks = cfg["checks"]
     gaps = sorted(set(required) - covered)
     if "stateful" in profiles and not cfg["models"]:
         gaps.append("state model")
@@ -591,6 +601,9 @@ def _plan(root, requested, files, cfg, *, current=None, exclusions=()):
         review=LEVELS.index(level) >= 2,
     )
     from flow import attach
+
+    if "targets" in cfg:
+        result["targets"] = sorted(cfg["targets"])
 
     if "execution" in cfg or any(n.startswith(".github/workflows/") for n in files):
         import execution
