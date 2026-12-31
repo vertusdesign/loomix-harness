@@ -588,10 +588,8 @@ loomix plan</code></pre>
         <details>
           <summary>Which tests belong to one package?</summary>
           <p>For an approved product map, trace the package, build inputs and affected consumers. A shared library change can require both a website and an archive check. A website edit alone need not run an unrelated desktop menu test.</p>
-          <pre><code>loomix target plan plugin
-loomix target check plugin --trust TARGET_HASH
-loomix target verify plugin</code></pre>
-          <p>See <code>references/targets.md</code> for setup and baseline requirements. Inspect the plan and use its full target hash. A verified package still needs its delivery approvals. Branch integration keeps its own checks.</p>
+          <pre><code>loomix target plan plugin</code></pre>
+          <p>Inspect the selected and excluded checks. See <code>references/targets.md</code> for the baseline, trusted run and verification steps. A verified package still needs its delivery approvals. Branch integration keeps its own checks.</p>
         </details>
         <details>
           <summary>Choose where checks run</summary>
