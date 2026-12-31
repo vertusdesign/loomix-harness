@@ -133,7 +133,7 @@ class SwiftTests(unittest.TestCase):
         runner.assert_called_once()
         self.assertEqual(err.getvalue(), "")
         if count is None:
-            self.assertEqual((status, out.getvalue()), (1, ""))
+            self.assertEqual((status, out.getvalue()), (1 if fail else 24, ""))
         else:
             self.assertEqual(status, 0)
             self.assertEqual(json.loads(out.getvalue()), dict(passed=count, failed=0, skipped=0))
@@ -159,7 +159,7 @@ class SwiftTests(unittest.TestCase):
             with patch.object(resources, "ready", return_value={"available_workers": capacity}):
                 self.assertEqual(adapter._build_jobs(3), expected)
         for value in ("0", "5", "-1", "1.5"):
-            self.assertEqual(adapter.main(["swift", "--build-jobs", value]), 1)
+            self.assertEqual(adapter.main(["swift", "--build-jobs", value]), 25)
 
     def test_class_teardown_skip_blocks_full_and_selected_python(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -174,7 +174,7 @@ class SwiftTests(unittest.TestCase):
                     packet = json.dumps({"cases": ["test_example.Example.test_one"]}).encode()
                     proc = subprocess.run([sys.executable, "-I", "-B", str(Path(adapter.__file__).resolve()), *args],
                                           cwd=root, input=packet, capture_output=True)
-                    self.assertEqual(proc.returncode, int(skip), proc)
+                    self.assertEqual(proc.returncode, 20 if skip else 0, proc)
                     if skip:
                         self.assertEqual(proc.stdout, b"")
 
@@ -226,9 +226,9 @@ class SwiftTests(unittest.TestCase):
     def test_reject_filter_and_skip_overrides(self):
         with patch.object(subprocess, "run") as runner:
             for arg in ("--filter", "--skip", "--xunit-output", "--skip-build", "--disable-xctest"):
-                self.assertEqual(adapter.main(["swift", arg, "other"]), 1)
+                self.assertEqual(adapter.main(["swift", arg, "other"]), 25)
             with patch.dict(os.environ, {"_SWIFTPM_SKIP_TESTS_LIST": "Example"}):
-                self.assertEqual(adapter.main(["swift"]), 1)
+                self.assertEqual(adapter.main(["swift"]), 24)
         runner.assert_not_called()
 
     @unittest.skipUnless(sys.platform == "darwin", "Native macOS Swift toolchain")
@@ -267,7 +267,7 @@ final class Example: XCTestCase {
                                  env=dict(os.environ, HOME=folder, DEMO_SKIP=skip))
                 self.assertEqual(run.stderr, b"")
                 if skip == "1":
-                    self.assertEqual((run.returncode, run.stdout), (1, b""))
+                    self.assertEqual((run.returncode, run.stdout), (24, b""))
                 else:
                     self.assertEqual(run.returncode, 0)
                     self.assertEqual(json.loads(run.stdout), dict(passed=2, failed=0, skipped=0))

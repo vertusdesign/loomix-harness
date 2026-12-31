@@ -40,10 +40,10 @@ def label(name):
     return name
 
 
-def identity(tree):
+def identity(tree, former=False):
     info = tree.lstat()
     require(stat.S_ISDIR(info.st_mode) and not ws.link(info) and info.st_ino, "Unverified workspace")
-    return ws.digest([str(tree), info.st_dev, info.st_ino])
+    return ws.digest([str(tree), info.st_dev if former else ws.volume(tree, info), info.st_ino])
 
 
 @lru_cache(maxsize=1)
@@ -107,7 +107,7 @@ def local_only(root):
 
 def removable(tree, record, common):
     """Only a pristine disposable snapshot created here, still reachable from a local branch."""
-    if identity(tree) != record["identity"] or tree.resolve(strict=True) != tree:
+    if record["identity"] not in (identity(tree), identity(tree, former=True)) or tree.resolve(strict=True) != tree:
         return False
     local_only(tree)
     head = record["head"]
@@ -165,7 +165,21 @@ def command(root, a):
                 target.mkdir(mode=0o700, parents=True, exist_ok=False)
             ws.save(folder, record, dict(owner=owner, task=identity(task), trees={}))
         state = ws.read(folder, record)
-        require(state["owner"] == owner and state["task"] == identity(task), "Check task ownership")
+        mine = ws.same(state["owner"], root)
+        if not mine and a.action in ("status", "close"):
+            # The worktree that opened this job was deleted. Close still removes nothing but untouched copies.
+            listed = lanes.worktrees(root)
+            mine = listed is not None and not any(ws.same(state["owner"], path) for path in listed)
+        require(mine and state["task"] in (identity(task), identity(task, former=True)),
+                "Check task ownership. Another worktree of this repository opened this job")
+        if ws.same(state["owner"], root) and (state["owner"], state["task"]) != (owner, identity(task)):
+            # Records with a device number would get lost when that number changes, for example after a restart.
+            state.update(owner=owner, task=identity(task))
+            for role, entry in state["trees"].items():
+                tree = ws.safe(task, "trees/" + label(role))
+                if os.path.lexists(tree) and entry["identity"] == identity(tree, former=True):
+                    entry["identity"] = identity(tree)
+            ws.save(folder, record, state)
         for name in ("trees", "scratch", "logs"):
             result[name] = str(ws.safe(task, name))
         for name in ("evidence", "deliverables"):
@@ -174,6 +188,9 @@ def command(root, a):
             role = label(a.name)
             tree = ws.safe(task, "trees/" + role)
             require(role not in state["trees"] and not tree.exists(), "Role already allocated")
+            require(all(Path(lines[0][len("worktree "):]) != tree for lines in lanes.listing(root)),
+                    "Git still lists the deleted folder of this role. A commit made there may exist nowhere else. "
+                    "Check git worktree list, then run git worktree prune or use another role name")
             head = lanes.git(root, "rev-parse", "--verify", "HEAD")
             require(lanes.OID.fullmatch(head), "Use a committed revision")
             local_only(root)
@@ -192,9 +209,17 @@ def command(root, a):
             ws.save(folder, record, state)
             result["created"] = str(tree)
         elif a.action == "close":
+            trees = ws.safe(task, "trees")
             for role, entry in list(state["trees"].items()):
                 try:
                     tree = ws.safe(task, "trees/" + label(role))
+                    if a.idle and not os.path.lexists(tree) and trees.is_dir():
+                        # Somebody deleted or moved it. Git keeps its registration, because a moved tree still
+                        # needs that and a commit made there may exist nowhere else.
+                        del state["trees"][role]
+                        ws.save(folder, record, state)
+                        result.setdefault("missing", []).append(role)
+                        continue
                     if a.idle and entry["snapshot"] and removable(tree, entry, common):
                         recovery = ws.safe(folder, "evidence/" + key + "/tree-" + role + ".json")
                         with recovery.open("xb") as stream:

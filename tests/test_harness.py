@@ -4,6 +4,9 @@ import copy
 import json
 import os
 from pathlib import Path
+import shlex
+import shutil
+import subprocess
 import sys
 import time
 import unittest
@@ -15,9 +18,12 @@ import test_relay
 from freeze_fixture import freeze_relay, reopen
 import escort
 import harness
+import journal
 import model_policy as mp
 import workspace as ws
 import orca
+import relay
+import spend
 
 
 def sample():
@@ -505,6 +511,175 @@ class RoutingCLI(unittest.TestCase):
         self.assertEqual(self.do(*close)["closed"], "T1")
         self.assertEqual(self.calls, [])
 
+    def close_moved(self, **options):
+        number = self.cli("relay", "show", "--task", "T1")["revision"]
+        return self.do("relay", "close", "--task", "T1", "--revision", number, "--reason", "Moved", **options)
+
+    def copy_checkout(self, name="copy"):
+        """Another folder with the same content, as after a restored backup. It has its own identity."""
+        original, copied = self.root, self.root.with_name(name)
+        shutil.copytree(original, copied, symlinks=True)
+        self.root = copied
+        if os.name == "nt":  # A copy gets the permissions of its new parent folder.
+            self.follow_permission_advice()
+        return original
+
+    def follow_permission_advice(self):
+        """Run the commands exactly as the message gives them."""
+        message = self.cli("relay", "show", fail=True)
+        self.assertIn("loom-lite-v1", message)
+        commands = [line.strip() for line in message.splitlines()[1:] if line.strip()]
+        self.assertTrue(commands, message)
+        for command in commands:
+            subprocess.run(command if os.name == "nt" else shlex.split(command), check=True, stdout=subprocess.DEVNULL)
+        folder = relay.common(self.root)
+        show = ["icacls", str(folder), "/T"] if os.name == "nt" else ["ls", "-la", str(folder)]
+        rights = subprocess.run(show, capture_output=True, text=True, errors="replace").stdout
+        try:
+            for path in (folder, *folder.iterdir()):
+                journal.check_private(path, path == folder)
+        except ValueError as error:
+            self.fail("\n".join([str(error), *commands, rights]))
+
+    @unittest.skipIf(os.name == "nt", "copy_checkout checks this on Windows")
+    def test_open_permissions_name_the_folder_and_the_command(self):
+        folder = relay.common(self.root)
+        folder.chmod(0o755)
+        for path in folder.iterdir():
+            path.chmod(0o644)
+        self.follow_permission_advice()
+        self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(self.cli("relay", "show")["revision"], 2)
+
+    def test_copied_project_without_costs_can_close_its_task(self):
+        for name, keep in (("first", True), ("second", False)):
+            with self.subTest(original=keep):
+                source = self.copy_checkout(name)
+                if not keep:
+                    source.rename(source.with_name("away"))
+                self.assertIn("relay close", self.cli("status", fail=True))
+                self.assertEqual(self.cli("models", "report")["unresolved"], [])
+                self.assertEqual(self.close_moved()["closed"], "T1")
+                self.root = source
+
+    def test_copy_settles_costs_only_after_the_original_is_gone(self):
+        self.install()
+        operation = self.do(*self.args)["operation"]
+        home, project = harness.base(self.root), harness.project_id(self.root)
+        settle = ["models", "finish", "--operation", operation, "--actual-cents", "0", "--outcome", "stopped", "--confirmed"]
+        original = self.copy_checkout()
+        self.assertNotIn(str(original), json.dumps(self.cli("relay", "show")))
+        self.assertIn("models finish --task", self.close_moved(fail=True))
+        self.assertIn(operation, self.cli("models", "report")["unresolved"])
+        before = harness.records(home, project)
+        self.assertIn("It still exists", self.do(*settle, "--task", "T1", fail=True))
+        # A damaged journal at the old place proves nothing.
+        journal = next((original / ".git/loom-lite-v1").glob("*.json"))
+        saved = journal.read_bytes()
+        journal.write_bytes(b"{")
+        self.assertIn("cannot be checked", self.do(*settle, "--task", "T1", fail=True))
+        journal.write_bytes(saved)
+        self.assertEqual(harness.records(home, project), before)
+        # The original settles its own cost. The copy reads that from the ledger and can close.
+        copied, self.root = self.root, original
+        self.do(*settle)
+        self.root = copied
+        self.assertEqual(self.close_moved()["closed"], "T1")
+
+    def test_restored_copy_can_settle_what_the_lost_original_left(self):
+        self.install()
+        operation = self.do(*self.args)["operation"]
+        home, project = harness.base(self.root), harness.project_id(self.root)
+        original = self.copy_checkout()
+        original.rename(original.with_name("away"))
+        settle = ["models", "finish", "--operation", operation, "--actual-cents", "0", "--outcome", "stopped", "--confirmed"]
+        self.cli(*settle, "--task", "T1", session="stranger", fail=True)
+        self.do(*settle, "--task", "T1")
+        self.assertEqual(harness.records(home, project)[operation]["outcome"], "stopped")
+        self.assertEqual(harness.records(home, harness.project_id(self.root)), {})
+        self.assertEqual(self.close_moved()["closed"], "T1")
+
+    def test_reconnected_disk_keeps_a_way_to_close(self):
+        self.install()
+        operation = self.do(*self.args)["operation"]
+        home, project = harness.base(self.root), harness.project_id(self.root)
+        # The same folder as recorded while the disk had another device number.
+        state = relay.load(self.root, "T1")
+        place, store = Path(state["cost_place"]), (self.root / ".git").stat()
+        self.assertTrue(os.path.samefile(place, self.root))
+        elsewhere = ws.digest(["earlier device", str(place)])
+        harness.persist(home, elsewhere, harness.records(home, project))
+        harness.persist(home, project, {})
+        state.update(tree="0" * 64, cost_project=elsewhere, cost_store=ws.digest([store.st_dev + 1, store.st_ino]))
+        state["book"]["tree"] = state["tree"]
+        folder, name = relay.store(self.root, "T1")
+        ws.save(folder, name, dict(state=state, digest=ws.digest(state)))
+        self.cli("status", fail=True)
+        self.assertIn("models finish --task", self.close_moved(fail=True))
+        settle = ["models", "finish", "--task", "T1", "--operation", operation, "--actual-cents", "0",
+                  "--outcome", "stopped", "--confirmed"]
+        # A journal without the recorded place cannot show that the original is gone.
+        older = {k: v for k, v in state.items() if k != "cost_place"}
+        ws.save(folder, name, dict(state=older, digest=ws.digest(older)))
+        self.assertIn("cannot be checked", self.do(*settle, fail=True))
+        ws.save(folder, name, dict(state=state, digest=ws.digest(state)))
+        self.do(*settle)
+        self.assertEqual(harness.records(home, elsewhere)[operation]["outcome"], "stopped")
+        self.assertEqual(self.close_moved()["closed"], "T1")
+
+    def test_missing_volume_id_cannot_restore_a_replaced_permission(self):
+        with patch.object(ws, "volume", side_effect=lambda path, info: info.st_dev):
+            self.install()
+            former = harness.project_id(self.root)
+        with patch.object(ws, "volume", return_value="new-volume"):
+            self.install()
+            self.assertIsNone(harness.get_profile(harness.base(self.root), former))
+        with patch.object(ws, "volume", side_effect=lambda path, info: info.st_dev):
+            self.assertIn("volume identity", self.do(*self.args, fail=True))
+            preview = self.cli("setup", "--defaults")
+            self.cli("setup", "--defaults", "--apply", "--approve", preview["approval"], fail=True)
+        with patch.object(ws, "volume", return_value="new-volume"):
+            preview = self.cli("setup", "--defaults")
+            self.cli("setup", "--defaults", "--apply", "--approve", preview["approval"])
+        with patch.object(ws, "volume", side_effect=lambda path, info: info.st_dev):
+            self.assertFalse(self.do("models", "status")["bound"])
+            self.assertEqual(self.do(*self.args)["reason"], "current-session-only")
+
+    def test_a_shared_task_of_an_earlier_version_continues(self):
+        with patch.object(ws, "volume", side_effect=lambda path, info: info.st_dev):
+            before = harness.project_id(self.root)
+            state = relay.load(self.root, "T1")
+            state.update(tree=ws.checkout(self.root), cost_project=before)
+            state["book"]["tree"] = state["tree"]
+            folder, name = relay.store(self.root, "T1")
+            ws.save(folder, name, dict(state=state, digest=ws.digest(state)))
+            self.install()
+            operation = self.do(*self.args)["operation"]
+        with patch.object(ws, "volume", return_value="volume"):
+            self.assertNotEqual(harness.project_id(self.root), before)
+            self.assertEqual(harness.accounts(self.root), (harness.project_id(self.root), before))
+            self.do("status")
+            self.assertIn("still exists", self.close_moved(fail=True))
+            self.do("models", "finish", "--operation", operation, "--actual-cents", "7", "--outcome", "stopped", "--confirmed")
+            home = harness.base(self.root)
+            self.assertEqual(harness.records(home, before)[operation]["outcome"], "stopped")
+            # The limits of the user stay in force without a new approval, also for a launch through Orca.
+            self.assertTrue(self.do("models", "status")["bound"])
+            self.assertEqual(harness.governing(home, self.root), harness.get_profile(home, before))
+            self.assertIn("earlier version", self.do(*self.args, fail=True))
+            with patch.object(orca, "probe", side_effect=AssertionError("No launch")):
+                self.assertIn("No unmetered dispatch", self.do(
+                    "orca", "dispatch", "--bin", self.policy["executable"], "--target", "maker", "--apply", fail=True))
+            self.install()
+            self.assertEqual(harness.governing(home, self.root), harness.get_profile(home, harness.project_id(self.root)))
+            self.assertIn("earlier version", self.do(*self.args, fail=True))
+            task = relay.load(self.root, "T1")["task"]["relay"]
+            self.assertEqual(spend.summary(home, harness.accounts(self.root), task)["project_daily_cents"], 7)
+            # The journal takes over the new identity, and every step of the shared cycle keeps working.
+            self.do("e1")
+            self.assertEqual(relay.load(self.root, "T1")["tree"], ws.checkout(self.root))
+            self.do("relay", "offer", "--reason", "quota")
+
     def test_costs_of_a_deleted_worktree_can_be_settled(self):
         self.install()
         self.link()
@@ -569,6 +744,42 @@ class RoutingCLI(unittest.TestCase):
         self.cli("models", "brief", session=session, fail=True)
         self.cli("review", "--role", "technical", "--candidate", key, "--reviewer", session,
                  "--finding", "Independent full counterexample", session=session, fail=True)
+
+    def test_a_specialist_who_never_started_can_be_launched_again(self):
+        self.install()
+        with patch.object(escort, "dispatch", side_effect=ValueError("closed host")):
+            self.do(*self.args, fail=True)
+        item = self.cli("models", "report")["recent"][0]
+        op = self.cli("models", "report")["unresolved"][0]
+        self.do(*self.args, fail=True)  # Unknown.
+        self.do("orca", "reconcile", "--target", item["session"], "--outcome", "stopped", "--reason", "Host was closed")
+        self.assertNotEqual(self.do(*self.args)["status"], "launched")  # Stopped, but its cost is still open.
+        self.do("models", "finish", "--operation", op, "--actual-cents", "0", "--confirmed", "--outcome", "stopped")
+        work = self.do(*self.args)
+        self.assertNotEqual(work["operation"], op)
+        self.assertNotEqual(work["session"], item["session"])
+        self.finish(work["operation"])
+        self.do(*self.args, fail=True)  # This one ran, so its result stands.
+
+    def test_confirmed_running_is_not_a_failed_start_even_without_a_receipt(self):
+        self.install()
+        with patch.object(escort, "dispatch", side_effect=ValueError("lost response")):
+            self.do(*self.args, fail=True)
+        report = self.cli("models", "report")
+        self.do("orca", "reconcile", "--target", report["recent"][0]["session"],
+                "--outcome", "running", "--reason", "Observed the fixture worker running")
+        self.do("models", "finish", "--operation", report["unresolved"][0], "--actual-cents", "0",
+                "--confirmed", "--outcome", "stopped")
+        with patch.object(escort, "dispatch") as launch:
+            self.assertIn("already attempted", self.do(*self.args, fail=True))
+            launch.assert_not_called()
+
+    def test_a_launched_specialist_is_not_repeated_after_a_stop(self):
+        self.install()
+        work = self.do(*self.args)
+        self.do("models", "finish", "--operation", work["operation"], "--actual-cents", "0", "--confirmed",
+                "--outcome", "stopped")
+        self.do(*self.args, fail=True)
 
     def test_confirmation_of_stopped_worker_retires_assignment(self):
         self.install()

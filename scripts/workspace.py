@@ -7,6 +7,7 @@ import re
 import stat
 import sys
 import tempfile
+import time
 import unicodedata
 from contextlib import contextmanager
 from pathlib import Path
@@ -68,6 +69,19 @@ class Stated(ValueError):
     """A fixed sentence without paths or input values, so a local command can show it."""
 
 
+class Busy(ValueError):
+    """Another command holds this project."""
+
+
+class Named(ValueError):
+    """A problem of the project itself. Its owner needs the file name and the way out."""
+
+
+def told(error):
+    """Is this a prepared sentence, and not a system error that could quote paths or input?"""
+    return type(error) is ValueError or isinstance(error, (Stated, Busy, Named))
+
+
 def need(condition, reason):
     if not condition:
         raise ValueError(reason)
@@ -123,7 +137,21 @@ def safe(root, name):
 
 
 def read(root, name):
-    return parse(safe(root, name).read_text(encoding="utf-8-sig"))
+    try:
+        text = safe(root, name).read_text(encoding="utf-8-sig")
+        return parse(text)
+    except FileNotFoundError:
+        if name in (CONFIG, LOCK):
+            raise Named("No Loomix project here (%s is missing). Run init, or pass --root PROJECT before the command"
+                        % name) from None
+        raise
+    except json.JSONDecodeError as error:
+        if name == LOCK and re.search(r"^<{7} ", text, re.M):
+            raise Named(LOCK + " has a merge conflict. Run git checkout --ours -- " + LOCK
+                        + ", then adapt --apply") from None
+        raise Named("%s is not valid JSON at line %d, column %d" % (name, error.lineno, error.colno)) from None
+    except UnicodeDecodeError:
+        raise Named(name + " is not UTF-8 text") from None
 
 
 def replace(root, name, data):
@@ -142,7 +170,15 @@ def replace(root, name, data):
     try:
         if p.exists():
             tmp.chmod(stat.S_IMODE(p.stat().st_mode))
-        os.replace(tmp, p)
+        for left in range(20, -1, -1):
+            try:
+                os.replace(tmp, p)
+                break
+            except PermissionError:
+                # Windows refuses while another process has the old file open for reading.
+                if os.name != "nt" or not left:
+                    raise
+                time.sleep(0.05)
     finally:
         if tmp.exists():
             tmp.unlink()
@@ -206,9 +242,9 @@ def inventory(root, content=True, *, include_ignored=False, stats=None, exclusio
     common = tracked = None
     omitted = 0
     if safe(root, ".git").exists():
-        from relay import git_dirs
+        from relay import layout
         base = root.resolve(strict=True)
-        common, admin = git_dirs(base, observe=True)
+        common, admin = layout(base)
         # Explicitly match the private cache, even if a project removed its ignore rule.
         # Tagged rows distinguish indexed paths from ignored, untracked paths in one read.
         for row in _listing(base, admin, "-t", "--cached", "--others", "--ignored",
@@ -254,7 +290,6 @@ def inventory(root, content=True, *, include_ignored=False, stats=None, exclusio
             if excluded and not indexed(name):
                 if exclusions is not None:
                     exclusions.add(name)
-                need(not link(s) or p.name.lower() in IGNORE, "Move links out of the isolated candidate")
                 omitted += 1
                 continue
             if name == "CLAUDE.md" and stat.S_ISLNK(s.st_mode):
@@ -262,7 +297,8 @@ def inventory(root, content=True, *, include_ignored=False, stats=None, exclusio
                 need(target and "AGENTS.md" in entries, "Check the CLAUDE.md link to AGENTS.md")
                 entries[name] = [digest(["link", target, entries["AGENTS.md"]]), 0] if content else None
                 continue
-            need(not link(s), "Move links out of the isolated candidate")
+            if link(s):
+                raise Named("Loomix does not follow links. Replace this one with a file, or let Git ignore it: " + name)
             if stat.S_ISDIR(s.st_mode):
                 if common and os.path.lexists(p / ".git") and _peer(base / name, common):
                     need(not protected and not indexed(name), "Nested worktree overlaps a project input")
@@ -273,13 +309,12 @@ def inventory(root, content=True, *, include_ignored=False, stats=None, exclusio
                     continue
                 walk(p, excluded)
             elif stat.S_ISREG(s.st_mode):
-                need(
-                    not p.name.lower().startswith(".env") or p.name.endswith(".example"),
-                    "Use a clean checkout without private environment files",
-                )
+                if p.name.lower().startswith(".env") and p.suffix.lower() not in (".example", ".sample", ".template", ".dist"):
+                    raise Named("Use a checkout without private environment files. "
+                                "Let Git ignore this one or move it out: " + name)
                 entries[name] = [checksum(p), stat.S_IMODE(s.st_mode) & 0o111] if content else None
             else:
-                raise ValueError("Special file in checkout")
+                raise Named("Special file in checkout: " + name)
 
     walk(root)
     need(len(set(_key(n) for n in entries)) == len(entries), "Case collision")
@@ -299,6 +334,19 @@ def engine():
 
 def project_names(entries):
     return [n for n in entries if not n.startswith(".loom/")]
+
+
+def written(root, since):
+    """Name files written after a moment, for a refusal. A deletion or a restored date stays unnamed."""
+    names = []
+    try:
+        for name in inventory(root, False):
+            # Some systems stamp files with a clock that lags a few milliseconds behind. A date in the future says nothing.
+            if since - 0.02 <= (root / name).lstat().st_mtime <= time.time() + 2:
+                names.append(name)
+    except (ValueError, OSError):  # The refusal itself matters more than this hint.
+        return ""
+    return ". Written meanwhile: " + ", ".join(names[:3]) + (" and more" if len(names) > 3 else "") if names else ""
 
 
 def view(names):
@@ -332,11 +380,47 @@ def _spelling(location):
         return location
 
 
+def volume(path, st):
+    """Name the disk of a folder. After a restart macOS can give the same disk another device number."""
+    if sys.platform != "darwin":
+        return st.st_dev
+    try:
+        import ctypes as c
+
+        class Request(c.Structure):
+            _fields_ = [("count", c.c_uint16), ("reserved", c.c_uint16),
+                        *((key, c.c_uint32) for key in ("common", "volume", "directory", "file", "fork"))]
+
+        query = c.CDLL(None).getattrlist
+        query.argtypes = (c.c_char_p, c.c_void_p, c.c_void_p, c.c_size_t, c.c_uint32)
+        answer = c.create_string_buffer(20)
+        # ATTR_VOL_INFO | ATTR_VOL_UUID in <sys/attr.h>. The answer starts with its own length.
+        wanted = Request(5, 0, 0, 0x80040000, 0, 0, 0)
+        if (query(os.fsencode(path), c.byref(wanted), answer, len(answer), 0) == 0
+                and answer.raw[:4] == len(answer).to_bytes(4, sys.byteorder) and any(answer.raw[4:])):
+            return answer.raw[4:].hex()
+    except (ImportError, OSError, AttributeError):
+        pass
+    return st.st_dev  # A network or virtual disk has no such ID.
+
+
 def checkout(root):
     """A copy, including a copied receipt cache, must qualify independently."""
     location = _spelling(root.resolve(strict=True))
     st = location.stat()
+    return digest([os.path.normcase(str(location)), volume(location, st), st.st_ino])
+
+
+def former(root):
+    """The identity that earlier versions gave this folder on macOS. It uses the current device number."""
+    location = _spelling(root.resolve(strict=True))
+    st = location.stat()
     return digest([os.path.normcase(str(location)), st.st_dev, st.st_ino])
+
+
+def same(stored, root):
+    """Does a record belong to this folder? It can come from a version before the volume ID."""
+    return stored == checkout(root) or stored == former(root)
 
 
 @contextmanager
@@ -362,8 +446,25 @@ def file_lock(lock):
 
                 fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
-            raise ValueError("Project busy. Retry after the active check") from None
+            raise Busy("Project busy. Retry after the active check") from None
         yield stream
+
+
+def _unittest(root, name):
+    """Recognize candidate test methods without loading a project module or assuming its base class name."""
+    import ast
+    import adapter
+    path = safe(root, name)
+    if path.stat().st_size > 4 * 1024 * 1024:
+        return False
+    try:
+        tree = ast.parse(path.read_bytes())
+        declarations = adapter._Declarations(path)
+        declarations.visit(tree)
+    except (ValueError, SyntaxError, RecursionError):
+        return False
+    classes = {node.name for node in tree.body if isinstance(node, ast.ClassDef) and node.bases}
+    return bool(declarations.methods) and all(owner in classes for _, owner, _ in declarations.methods)
 
 
 def init(root, profiles, goal, floor, execution=None):
@@ -390,7 +491,8 @@ def init(root, profiles, goal, floor, execution=None):
         from execution import validate
         cfg["execution"] = execution
         validate(cfg)
-    if any(n.startswith("tests/test") and n.count("/") == 1 and n.endswith(".py") for n in names):
+    tests = [n for n in current if n.startswith("tests/test") and n.count("/") == 1 and n.endswith(".py")]
+    if tests and all(_unittest(root, n) for n in tests):
         cfg["checks"] = [
             dict(
                 id="unit",
@@ -477,34 +579,59 @@ def plan(root, requested=None, *, snapshot=None, report_omitted=False):
     return result, cfg
 
 
+def compatible(lock, current):
+    """New paths are fine while they bring no new technology, module or rule file. Tasks and reviews see the files."""
+    def facts(view):
+        d = view["discovery"]
+        return [view["version"], view["engine"], dict(d, signals=sorted(d["signals"]))]
+    return (type(lock.get("discovery")) is dict and "signals" in lock["discovery"]
+            and facts(dict(dict.fromkeys(("version", "engine")), **lock)) == facts(current))
+
+
 def _drift(root, lock, expected):
     """Explain a stale lock. It stores a digest of the paths, so new names come from Git."""
     if any(lock.get(k) != expected[k] for k in ("version", "engine")):
         return "Tool drift. The installed Loomix differs from .loom/lock.json. Inspect upgrade"
-    names = []
-    if (root / ".git").exists():
-        from lanes import git
-        try:
-            rows = git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", raw=True)
-            rows = [(row[:2], row[3:].decode("utf8")) for row in rows.split(b"\0") if row[3:9] != b".loom/"]
-            new = [name for mark, name in rows if mark in (b"??", b"A ", b"AM")]
-            gone = [name for mark, name in rows if mark in (b" D", b"D ")]
-            # Committed changes are not listed here. Name files only if they explain the difference.
-            if len(new) - len(gone) == expected["count"] - (lock.get("count") or 0):
-                names = new + gone
-        except ValueError:
-            pass
-    detail = ": " + ", ".join(names[:3]) + (" and more" if len(names) > 3 else "") if names else ""
-    return "Inventory drift, %s files recorded and %s found%s. Inspect adapt" % (
+    old, new = lock.get("discovery") or {}, expected["discovery"]
+    detail = ""
+    for word, left, right in (("New", new, old), ("Missing", old, new)):
+        found = sorted({str(item) for key, items in left.items() for item in set(items) - set(right.get(key) or ())})
+        if found:
+            detail += ". %s project features: %s" % (word, ", ".join(found[:6]))
+    names = _moved(root, expected["count"] - (lock.get("count") or 0))
+    if names:
+        detail += ". Files: " + ", ".join(names[:3]) + (" and more" if len(names) > 3 else "")
+    return "Inventory drift, %s files recorded and %s found%s. Inspect adapt, then adapt --apply" % (
         lock.get("count"), expected["count"], detail)
+
+
+def _moved(root, difference):
+    """List added and deleted files since the lock was written, but only if they explain its file count."""
+    if not (root / ".git").exists():
+        return []
+    from lanes import git
+    try:
+        others = git(root, "ls-files", "-z", "--others", "--exclude-standard", raw=True).split(b"\0")
+        for base in (git(root, "log", "-1", "--format=%H", "--", LOCK), "HEAD"):
+            if not base or (base != "HEAD" and git(root, "status", "--porcelain=v1", "--", LOCK)):
+                continue
+            rows = git(root, "diff", "--name-status", "--no-renames", "--diff-filter=AD", "-z", base, "--",
+                       raw=True).split(b"\0")
+            marked = list(zip(rows[::2], rows[1::2])) + [(b"A", name) for name in others if name]
+            marked = [(mark, name.decode("utf8")) for mark, name in marked if not name.startswith(b".loom/")]
+            if marked and sum(1 if mark == b"A" else -1 for mark, _ in marked) == difference:
+                return [name for mark, name in sorted(marked)]
+    except (ValueError, UnicodeError):
+        pass
+    return []
 
 
 def composition(root, files, cfg, current=None):
     """Validate the common inventory and declarations before choosing an execution scope."""
     lock = read(root, LOCK)
     expected = current if current is not None else view(project_names(files))
-    if lock != expected:
-        raise ValueError(_drift(root, lock, expected))
+    if not compatible(lock, expected):
+        raise Named(_drift(root, lock, expected))
     need(
         has_notice(safe(root, binding(root)).read_bytes()),
         "Restore project binding",

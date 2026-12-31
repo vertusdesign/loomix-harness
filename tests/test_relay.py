@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from freeze_fixture import freeze_relay
 import flow
+import lanes
 import loom
 import orca
 import relay
@@ -717,6 +718,73 @@ class Linked(unittest.TestCase):
             self.assertIn("UNKNOWN", self.do(*args, fail=True))
             self.assertEqual(calls.call_count, 3)
         self.assertEqual(self.cli("status")["next"], "orca reconcile")
+
+    def test_an_old_worktree_names_the_way_out_after_a_handover(self):
+        self.begin()
+        self.link()
+        version = self.offer()
+        (self.b / "extra.py").write_bytes(b"x")
+        self.assertIn("extra.py", self.take(version, fail=True))
+        (self.b / "extra.py").unlink()
+        self.take(version)
+        for command in (("plan",), ("route", "resume"), ("start", "--task", "T2")):
+            text = self.cli(*command, fail=True)
+            self.assertIn("relay detach --revision", text)
+        revision = text.partition("--revision ")[2].split()[0]
+        self.cli("relay", "detach", "--revision", revision, "--reason", "Moved to another worktree")
+        self.cli("start", "--task", "T2")
+        self.assertIn("other", self.cli("e1", root=self.b, fail=True))
+
+    def test_an_overlap_with_a_deleted_worktree_names_the_way_out(self):
+        self.begin()
+        self.link()
+        self.take(self.offer())
+        self.session = "other"
+        self.do("e1", root=self.b)
+        self.do("w1", root=self.b)
+        second = self.root.parent / "second"
+        self.git("worktree", "add", "-q", "--detach", str(second), "HEAD")
+        task = dict(ws.read(self.root, flow.TASK), id="T2")
+        task.pop("relay")
+        (second / flow.TASK).unlink()
+        ws.save(second, flow.TASK, task)
+        self.cli("e1", root=second)
+        self.cli("w1", root=second)
+        text = self.cli("relay", "open", *who("next"), root=second, fail=True)
+        self.assertIn("overlaps an approved shared task", text)
+        self.assertIn("T1 (app.py, core)", text)
+        self.assertNotIn("relay close", text)  # That worktree still exists, so its owner has to decide.
+        shutil.rmtree(self.b)
+        text = self.cli("relay", "open", *who("next"), root=second, fail=True)
+        revision = text.partition("relay close --task T1 --revision ")[2].split()[0]
+        close = ("relay", "close", "--task", "T1", "--revision", revision, "--reason", "Deleted")
+        self.cli(*close, root=second, session="next", fail=True)
+        self.cli(*close, root=second, session="other")
+        self.cli("relay", "open", *who("next"), root=second)
+
+    def test_ordinary_git_layouts_can_be_checked(self):
+        base = self.root.parent
+        self.git("add", "-A")
+        self.git("commit", "-qm", "fixture")
+        self.git("clone", "-q", "--bare", str(self.root), str(base / "bare.git"))
+        self.git("--git-dir", str(base / "bare.git"), "worktree", "add", "-q", "--detach", str(base / "of-bare"))
+        self.git("clone", "-q", "--separate-git-dir", str(base / "folder.git"), str(self.root), str(base / "separate"))
+        for name in ("of-bare", "separate"):
+            root = base / name
+            with self.subTest(name=name):
+                files = ws.inventory(root)
+                (root / "app.py").write_bytes(b"changed")
+                self.assertNotEqual(ws.inventory(root), files)
+                (root / ".gitignore").write_bytes(b"ignored.txt\n")
+                (root / "ignored.txt").write_bytes(b"x")
+                self.assertNotIn("ignored.txt", ws.inventory(root))
+                # There is no primary checkout to share, so the message names the setting that works here.
+                with self.assertRaisesRegex(ValueError, "or set LOOMIX_RUNNER_STATE_DIR"):
+                    lanes.runner_state_dir(root, {"resources": {"runner_state_dir": "project"}})
+        # A plain copy still points at the original and must not answer for it.
+        shutil.copytree(base / "of-bare", base / "copy")
+        with self.assertRaises(ValueError):
+            ws.inventory(base / "copy")
 
 
 if __name__ == "__main__":

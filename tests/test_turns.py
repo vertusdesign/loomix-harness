@@ -1,9 +1,11 @@
 """Exercise a real shared Git directory and isolated worktrees, without publishing."""
 
 from pathlib import Path
+import shutil
 import sys
 import time
 import os
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -12,6 +14,7 @@ import test_combine
 import lanes
 import turns
 import workarea
+import workspace as ws
 
 
 class Turns(test_combine.CompositionFixture):
@@ -165,9 +168,39 @@ class Turns(test_combine.CompositionFixture):
         self.queue.reserve()
         self.queue.update("cancel")
         self.git("update-ref", "refs/heads/main", self.git("rev-parse", "right"))
-        with patch("turns.time.time", return_value=int(time.time()) + turns.WINDOW + 5):
+        with patch("turns.time.time", return_value=int(time.time()) + turns.WAIT + 5):
             self.assertNotIn("tasks", self.cli("delivery", "status"))
         self.assertFalse(turns.path(self.queue).exists())
+
+    def test_a_lone_job_keeps_its_turn_until_somebody_waits(self):
+        now = int(time.time())
+        self.cli("turn", "join", "--job", "lone")
+        # The owner reviews for a while before taking the turn, and nobody else is there.
+        with patch("turns.time.time", return_value=now + turns.GRACE + 60):
+            self.cli("turn", "take", "--job", "lone")
+        # The preparation takes longer than the window. The reservation still works.
+        late = now + turns.GRACE + turns.WINDOW + 120
+        with patch("turns.time.time", return_value=late), patch("lanes.time.time", return_value=late):
+            self.assertEqual(self.cli("turn", "status")["position"], 1)
+            self.queue.reserve()
+            self.queue.update("cancel")
+
+    def test_an_idle_job_never_holds_somebody_who_waits(self):
+        now = int(time.time())
+        other = lanes.Queue(self.other)
+        self.cli("turn", "join", "--job", "idle")
+        with self.assertRaises(ValueError):
+            other.reserve()  # Within the first two minutes the place is still taken.
+        late = now + turns.GRACE + 5
+        with patch("turns.time.time", return_value=late), patch("lanes.time.time", return_value=late):
+            other.reserve()
+            other.update("cancel")
+        self.cli("turn", "join", "--job", "idle")
+        self.cli("turn", "take", "--job", "idle")
+        late = int(time.time()) + turns.WINDOW + 5
+        with patch("turns.time.time", return_value=late), patch("lanes.time.time", return_value=late):
+            self.other_turn("join", "--job", "next")
+            self.assertTrue(self.other_turn("take", "--job", "next")["can_take"])
 
     def test_second_read_and_candidate_list_fence_a_transient_change(self):
         pair = self.queue.reserve()
@@ -213,6 +246,30 @@ class Turns(test_combine.CompositionFixture):
         self.cli("area", "tree", "--job", "demo", "--name", "qa", fail=True)
         self.assertEqual(self.cli("area", "status", "--job", "demo")["roles"], [])
 
+    def test_a_role_with_a_deleted_folder_says_how_to_free_its_name(self):
+        self.cli("area", "open", "--job", "demo")
+        tree = Path(self.cli("area", "tree", "--job", "demo", "--name", "qa")["created"])
+        kept = Path(self.cli("area", "tree", "--job", "demo", "--name", "keep")["created"])
+        (kept / "draft.txt").write_bytes(b"own work")
+        shutil.rmtree(tree)
+        self.assertEqual(self.cli("area", "close", "--job", "demo", "--idle")["missing"], ["qa"])
+        self.assertIn("git worktree prune", self.cli("area", "tree", "--job", "demo", "--name", "qa", fail=True))
+        self.git("worktree", "prune")
+        self.assertEqual(self.cli("area", "tree", "--job", "demo", "--name", "qa")["created"], str(tree))
+
+    def test_a_job_of_an_earlier_version_survives_a_new_device_number(self):
+        with patch.object(ws, "volume", side_effect=lambda path, info: info.st_dev):
+            self.cli("area", "open", "--job", "demo")
+            tree = Path(self.cli("area", "tree", "--job", "demo", "--name", "qa")["created"])
+        with patch.object(ws, "volume", return_value="volume"):
+            self.assertEqual(self.cli("area", "status", "--job", "demo")["roles"], ["qa"])
+            # Now the device number changes. The volume ID stays.
+            with patch.object(ws, "former", return_value="0" * 64), \
+                    patch.object(workarea, "identity", wraps=lambda path, former=False: "0" * 64 if former else
+                                 ws.digest([str(path), "volume", path.lstat().st_ino])):
+                self.assertEqual(self.cli("area", "close", "--job", "demo", "--idle")["removed"], ["qa"])
+        self.assertFalse(tree.exists())
+
     def test_yield_gives_up_even_critical_priority(self):
         self.cli("turn", "join", "--job", "urgent", "--urgent", "--risk", "critical")
         self.cli("turn", "take", "--job", "urgent")
@@ -241,3 +298,107 @@ class Turns(test_combine.CompositionFixture):
         stream.write_bytes(b"unique")
         self.assertEqual(self.cli("area", "close", "--job", "demo", "--idle")["retained"], ["qa"])
         self.assertEqual(stream.read_bytes(), b"unique")
+
+    def test_a_job_of_a_deleted_worktree_can_be_closed(self):
+        self.other_area = lambda *args, **kw: self.at(self.other, "area", *args, "--job", "demo", **kw)
+        self.other_area("open")
+        self.other_area("tree", "--name", "qa")
+        kept = Path(self.other_area("tree", "--name", "kept")["created"])
+        (kept / "base.txt").write_bytes(b"unique")
+        self.cli("area", "close", "--job", "demo", "--idle", fail=True)
+        shutil.rmtree(self.other)
+        self.assertEqual(self.cli("area", "status", "--job", "demo")["roles"], ["kept", "qa"])
+        self.cli("area", "tree", "--job", "demo", "--name", "new", fail=True)
+        result = self.cli("area", "close", "--job", "demo", "--idle")
+        self.assertEqual((result["removed"], result["retained"]), (["qa"], ["kept"]))
+        self.assertEqual((kept / "base.txt").read_bytes(), b"unique")
+
+    def test_a_tree_deleted_by_hand_does_not_keep_the_job_open(self):
+        self.cli("area", "open", "--job", "demo")
+        tree = Path(self.cli("area", "tree", "--job", "demo", "--name", "qa")["created"])
+        shutil.rmtree(tree)
+        self.assertEqual(self.cli("area", "close", "--job", "demo")["retained"], ["qa"])
+        result = self.cli("area", "close", "--job", "demo", "--idle")
+        self.assertEqual((result["removed"], result["missing"], result["retained"]), ([], ["qa"], []))
+
+    def test_a_moved_tree_keeps_its_own_commit(self):
+        self.cli("area", "open", "--job", "demo")
+        tree = Path(self.cli("area", "tree", "--job", "demo", "--name", "qa")["created"])
+        (tree / "base.txt").write_bytes(b"unique")
+        self.git("commit", "-qam", "Only here", root=tree)
+        head = self.git("rev-parse", "HEAD", root=tree)
+        tree.rename(self.base / "moved")
+        self.assertEqual(self.cli("area", "close", "--job", "demo", "--idle")["missing"], ["qa"])
+        self.assertEqual(self.git("rev-parse", "HEAD", root=self.base / "moved"), head)
+        self.git("worktree", "repair", str(self.base / "moved"))
+        self.assertIn(head, self.git("worktree", "list", "--porcelain"))
+
+    def test_an_area_of_an_earlier_version_stays_with_its_owner(self):
+        with patch.object(ws, "volume", side_effect=lambda path, info: info.st_dev):
+            self.cli("area", "open", "--job", "demo")
+            self.cli("area", "tree", "--job", "demo", "--name", "qa")
+        with patch.object(ws, "volume", return_value="volume"):
+            self.at(self.other, "area", "close", "--job", "demo", "--idle", fail=True)
+            self.assertEqual(self.cli("area", "close", "--job", "demo", "--idle")["removed"], ["qa"])
+
+    def test_an_older_git_without_the_newer_listing_still_works(self):
+        real = lanes.git
+
+        def older(root, *args, **more):
+            if args[:2] == ("worktree", "list") and "-z" in args:
+                raise ValueError("usage")
+            return real(root, *args, **more)
+
+        expected = lanes.checkouts(self.root)
+        self.assertEqual(len(expected[0]), 2)
+        with patch.object(lanes, "git", older):
+            self.assertEqual(lanes.checkouts(self.root), expected)
+            self.cli("turn", "status")
+        with patch.object(lanes, "git", side_effect=[ValueError(), "worktree /a\n/b\nHEAD 1"]), \
+                self.assertRaisesRegex(ValueError, "Unclear"):
+            lanes.listing(self.root)
+
+    @unittest.skipIf(os.name == "nt" or not hasattr(os, "geteuid") or os.geteuid() == 0, "POSIX permissions")
+    def test_a_closed_folder_of_another_worktree_stops_nothing(self):
+        closed = self.base / "closed"
+        closed.mkdir()
+        self.git("worktree", "add", "-q", "--detach", str(closed / "tree"))
+        closed.chmod(0)
+        try:
+            self.assertFalse(lanes.checkouts(self.root)[1])
+            self.cli("turn", "status")
+        finally:
+            closed.chmod(0o700)
+
+    @unittest.skipIf(os.name == "nt", "POSIX groups")
+    def test_a_private_group_opens_nothing(self):
+        (self.base / "place").mkdir(mode=0o700)
+        os.chmod(self.base / "place", 0o770)
+        for alone in (True, False):
+            with patch.object(lanes, "alone", return_value=alone):
+                if alone:
+                    self.assertTrue(lanes.plain(self.base / "place", True))
+                else:
+                    with self.assertRaisesRegex(ValueError, "chmod go-w"):
+                        lanes.plain(self.base / "place", True)
+        os.chmod(self.base / "place", 0o707)
+        with patch.object(lanes, "alone", return_value=True), self.assertRaises(ValueError):
+            lanes.plain(self.base / "place", True)
+
+    @unittest.skipIf(os.name == "nt", "POSIX groups")
+    def test_only_a_group_of_one_person_is_private(self):
+        import grp
+        import pwd
+        me = pwd.getpwuid(os.getuid())
+        for name, members, primary, answer in ((me.pw_name, [], 7, True), (me.pw_name, [me.pw_name], 7, True),
+                                               (me.pw_name, ["guest"], 7, False), ("staff", [], 7, False),
+                                               (me.pw_name, [], 8, False)):
+            with self.subTest(name=name, members=members), \
+                    patch.object(pwd, "getpwuid", return_value=SimpleNamespace(
+                        pw_name=me.pw_name, pw_uid=me.pw_uid, pw_gid=primary)), \
+                    patch.object(pwd, "getpwall", return_value=[SimpleNamespace(pw_uid=os.getuid(), pw_gid=7)]), \
+                    patch.object(grp, "getgrgid", return_value=SimpleNamespace(gr_name=name, gr_mem=members)):
+                self.assertEqual(lanes.alone(7), answer)
+                # Another account can have this group as its own without being listed as a member.
+                with patch.object(pwd, "getpwall", return_value=[SimpleNamespace(pw_uid=-5, pw_gid=7)]):
+                    self.assertFalse(lanes.alone(7))

@@ -16,7 +16,7 @@ When another session or job might affect this work, apply [parallel work](teams.
 
 Read nested rules and `loomix plan`. Choose FULL for shared effects, uncertainty, new state, new flows, permissions, data, cross-screen or integration work. FAST fits a known local scope. MICRO allows one worker and one reversible mechanical edit in one file. Preserve the project floor independently. Add relevant profiles before work. Never lower the mode after E1.
 
-Use `loomix start --task D17 --mode FULL` once. Add `--design` for UI, `--two-pass` to separate behavior and presentation in FULL. Bind real sources and testable expectations per requirement in .loom/task.json. Attach [design inputs](bridges.md) before `loomix e1`. Recipients also run `loomix i1`. Obtain independent plans in clean contexts and a separate read-only feasibility review for FAST/FULL. Resolve conflicts with the owner, assign disjoint paths, record decisions, then run `loomix w1` before edits. Resume at the first open step. Inspect path changes with adapt. See the complete guide for the task schema.
+Use `loomix start --task D17 --mode FULL` once. Add `--design` for UI, `--two-pass` to separate behavior and presentation in FULL. Bind real sources and testable expectations per requirement in .loom/task.json. Attach [design inputs](bridges.md) before `loomix e1`. Recipients also run `loomix i1`. Obtain independent plans in clean contexts and a separate read-only feasibility review for FAST/FULL. Resolve conflicts with the owner, assign disjoint paths, record decisions, then run `loomix w1` before edits. Resume at the first open step. Inspect new technology, modules and rule files with adapt. See the complete guide for the task schema.
 
 ## Planning details
 
@@ -40,6 +40,14 @@ Give both planners the same E1 inputs without each other's answers. Prefer diffe
 }
 ~~~
 
+### Other people's merged work
+
+When main moves during a task, merge or rebase onto it and run `loomix w1 --base main` (or `origin/main`). Loomix compares the incoming branch with its common ancestor at the first E1. It takes over only incoming changes outside your packages that agree with both the merged commit and the working files. Your own changes stay in review. A task without a recorded starting commit needs ordinary package review. [Target checks](targets.md) retain the original comparison point for shared inputs.
+
+Use the project's configured integration branch, otherwise the remote default branch. Without a remote use `main` or `master`. A local branch must be included in the fetched main branch. In a queue the local `delivery` branch is sufficient. With several remotes apply the rules for [a new baseline](lite.md#which-main-branch-counts).
+
+A package path can name a file or folder that starts with a dot, such as `.github/workflows/test.yml`. The private `.loom` and `.git` folders stay out of reach.
+
 ## Implementation and two passes
 
 Tie each requirement to an effect and a negative test. Use [preflight](preflight.md) while iterating, resolve early product and technical objections together and inspect the integrated diff. Preserve [native acceptance](acceptance.md). A preflight cannot satisfy a checkpoint.
@@ -54,8 +62,8 @@ For an open defect use `loomix raise-issue --issue F1 --requirement R-1 --severi
 
 ## Pause, transfer and close
 
-Use `loomix pause --reason "Cause"` and `loomix resume --reason "Resolution"`. Recheck status. New facts require E1 and W1 again, revised plans require W1 again. Implementation drift invalidates admission. A pause with no other change keeps the reviewed candidate.
+Use `loomix pause --reason "Cause"` and `loomix resume --reason "Resolution"`. Recheck status. `loomix status`, `admit status`, `timings` and `relay show` also answer while a long check runs. They then return `busy: true`. New facts require E1 and W1 again, revised plans require W1 again. Implementation drift invalidates admission. A pause with no other change keeps the reviewed candidate.
 
 Review `loomix handoff` contents and provenance before an authorized transfer. A recipient places the packet in .loom/incoming.json, starts with `--recipient`, preserves requirement IDs, wording and expectations, maps local sources, checks and decisions and repeats E1, I1, W1 and local acceptance. See [handoff](handoff.md).
 
-Preserve .loom/local/work.json for local work and .loom/local/relay.json plus the shared ledger for [Orca](orca.md). To close a completed or deliberately abandoned task save the result and run `loomix archive --task D17 --reason "Reason"`. Open findings stop this command. Add `--unresolved` to abandon the task without acceptance. The result then lists them. If the project folder was renamed or moved during the task, restore its name to continue or archive the task in the new place. A shared task needs [relay close and relay detach](orca.md#another-git-worktree) instead. Repeat an interrupted archive command to finish it. This grants no admission to changed inputs. Review remaining design inputs and incoming packets before starting again.
+Preserve .loom/local/work.json for local work and .loom/local/relay.json plus the shared ledger for [Orca](orca.md). To close a completed or deliberately abandoned task save the result and run `loomix archive --task D17 --reason "Reason"`. Open findings stop this command. Add `--unresolved` to abandon the task without acceptance. The result then lists them. If the project folder was renamed or moved during the task, restore its name to continue or archive the task in the new place. A shared task needs [relay close and relay detach](orca.md#another-git-worktree) instead. Repeat an interrupted archive command to finish it. If the local record of a task is lost, `loomix status` names the way out. This grants no admission to changed inputs. Review remaining design inputs and incoming packets before starting again.

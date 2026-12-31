@@ -183,7 +183,7 @@ class Architecture(unittest.TestCase):
             self.check()
 
     def test_project_gate_and_e1_rule_drift(self):
-        self.write("tests/test_rules.py", "# Native adapter discovery fixture\n")
+        self.write("tests/test_rules.py", "import unittest\nclass Rules(unittest.TestCase):\n    pass\n")
         ws.init(self.root, [], "Check boundaries", "standard")
         cfg = ws.config(self.root)
         cfg["engineering"] = {"architecture": ".loom/architecture.json"}

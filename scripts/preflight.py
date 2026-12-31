@@ -143,36 +143,58 @@ def snapshot(root, cfg, files):
     return dict(stamp, files=files, digest=digest([stamp, files]))
 
 
+# The stash must leave the project file and its lock alone, or the baseline would describe an older pair.
+REBASE = (" Set the edits aside, for example with git stash push -u -- . ':(exclude).loom', or check out the commit "
+          "before them. Then run target baseline there and bring the edits back")
+TASK_POLICY = ("The project policy differs from the one at the first E1 of this task. "
+               "Finish the task with all checks or open a new one for this deliverable")
+UNMAPPED = ("Nobody stated what the unmapped paths affect, so every check counts. Give them an area in "
+            "preflight.areas of .loom/project.json.")
+
+
+def stale(data, now):
+    """Say why the comparison point is unusable. Without one every check counts, related or not."""
+    if type(data) is not dict or not data:
+        return "No target baseline in this folder." + REBASE
+    for key, text in (("checkout", "The target baseline belongs to another folder."),
+                      ("engine", "Loomix was updated after the target baseline."),
+                      ("config", ".loom/project.json changed after the target baseline.")):
+        if data.get(key) != now[key]:
+            return text + REBASE
+    return "The target baseline is damaged." + REBASE
+
+
 def changes(root, p, cfg, files, roots):
     if "task" in p:
         import flow
         book = flow.book(root, ws.read(root, flow.TASK))
-        prior = book["baseline"]
+        prior = book.get("target_baseline", book["baseline"]) if roots else book["baseline"]
         if roots and book.get("target_policy") != digest(cfg):
-            return set(), "no-baseline", {}
+            return set(), "no-baseline", dict(advice=TASK_POLICY)
         files = flow.scope(files)
     else:
         path = TARGET_BASE if roots else BASE
         data = ws.read(root, path) if safe(root, path).exists() else {}
         prior = data.get("files") if type(data) is dict else None
-        if prior is not None and data != snapshot(root, cfg, prior):
+        now = snapshot(root, cfg, prior)
+        if prior is not None and data != now:
             prior = None
+        if roots and prior is None:
+            return set(), "no-baseline", dict(advice=stale(data, now))
     if not isinstance(prior, dict):
         return set(), "no-baseline", {}
     changed = {k for k in files.keys() | prior.keys() if files.get(k) != prior.get(k)}
+    if roots:  # Composition verified the lock. It follows from the files, so it is no edit of its own.
+        changed.discard(ws.LOCK)
     comparison = {"baseline": digest(prior)} if roots else {}
     if prior.keys() != files.keys():
-        if roots and prior.keys() < files.keys():
-            # Composition already checked the adapted lock against the complete inventory.
-            # Only permit additions in the reviewed product or its build inputs.
-            added = files.keys() - prior.keys()
-            spec = cfg["preflight"]
-            primary = impact(spec, (), roots)["primary"]
-            if all(not path.startswith(".") and owners(spec, (path,)).intersection(primary)
-                   for path in added):
-                changed.discard(ws.LOCK)
-                comparison["additions"] = sorted(added)
-                return changed, None, comparison
+        # Composition already checked that no new technology, module or rule file came in unnoticed.
+        # The reviewed map judges a new or removed file like an edit of it: its areas and their consumers.
+        if roots and all(not path.startswith(".") and owners(cfg["preflight"], (path,))
+                         for path in files.keys() ^ prior.keys()):
+            comparison.update((key, sorted(names)) for key, names in (
+                ("additions", files.keys() - prior.keys()), ("removals", prior.keys() - files.keys())) if names)
+            return changed, None, comparison
         return changed, "inventory-change", comparison
     return changed, None if changed else "no-change", comparison
 
@@ -227,6 +249,13 @@ def selection(root, p, cfg, files, roots=()):
     all_ids = {c["id"] for c in early + cfg["checks"] + cfg["models"]}
     if fallback:
         include(sorted(all_ids - reasons.keys()), "fallback/" + fallback)
+    if roots and fallback == "required-input":
+        comparison["advice"] = "A required input changed. Keep all checks, even when that path has a mapped area"
+    elif roots and fallback == "inventory-change" and any(path.startswith(".") for path in changed):
+        comparison["advice"] = "A hidden path at the project root changed. Review the settings and keep all checks"
+    elif roots and detail["unmapped"]:
+        # An open task keeps the map from its first E1. It cannot move its own comparison point.
+        comparison["advice"] = UNMAPPED + (" The next task can then use it" if "task" in p else REBASE)
     detail.update(fallback=fallback, reasons=reasons, **comparison)
     return reason, budget, detail, all_ids
 
@@ -292,7 +321,7 @@ def isolated_check(root, check, inputs, files, stage, selection=None, observe=No
     import shutil
     import time
     from pathlib import Path
-    from gate import invoke, counts
+    from gate import available, counts, invoke
     from timing import utc
 
     name = check["id"]
@@ -314,7 +343,7 @@ def isolated_check(root, check, inputs, files, stage, selection=None, observe=No
                 packet["cases"] = selection[1]
             if observe:
                 packet["observe"] = {k: t for k, t in observe[0].items() if t["file"] in inputs}
-            result = invoke(check, folder, packet, isolated=True, owner=root)
+            result = available(invoke(check, folder, packet, isolated=True, owner=root), name)
             if (observe or selection) and type(result) is dict and "failed_cases" in result:
                 from calibration import FailedCases
                 raise FailedCases(result["failed_cases"])

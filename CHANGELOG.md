@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Integrate [PR #5](https://github.com/vertusdesign/loomix-harness/pull/5). Mapped additions, renames and deletions keep relevant target checks. Local edits can add tests under separate review. Merged files retain their effect on the original target baseline. Recovery checks distinguish stopped workers, unavailable worktrees and confirmed launches.
+
 - [Check one deliverable](references/targets.md) with a reviewed impact map. Explain why each check applies, follow changed shared inputs to consumers and keep package evidence separate from project admission. Existing maps retain their selection rules.
 - Share runner locks across linked worktrees without requiring a writable home. Choose the primary project's private cache or one directory across projects. Check access before launch and retry temporary RAM shortages within the configured wait. See [runner settings](references/resources.md#choose-one-runner-folder).
 - Integrate [PR #4](https://github.com/vertusdesign/loomix-harness/pull/4). Local checks follow more multiline operations and distinguish mapped inputs from personal editor state. Workflow and export advice can accompany a mapped edit. A reopened requirement is visible in the loop report.

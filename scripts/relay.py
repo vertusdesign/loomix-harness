@@ -4,11 +4,11 @@ import os
 from pathlib import Path
 import re
 import secrets
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 
 import flow
-from workspace import CACHE, checkout, digest, file_lock, inventory, link, need, read, safe, save
+from workspace import CACHE, checkout, digest, file_lock, inventory, link, need, read, safe, same, save, volume
 
 REF = CACHE + "relay.json"
 ROLES = ("worker", "planner", "advisor", "product", "technical")
@@ -87,6 +87,25 @@ def git_dirs(root, *, observe=False, expected=None):
     return base, target
 
 
+def layout(root):
+    """Git folders of any ordinary checkout. Only shared tasks need the standard layout."""
+    try:
+        return git_dirs(root, observe=True)
+    except ValueError as error:
+        if str(error) != "Unsupported Git layout":
+            raise
+    # A submodule, a separate Git folder or a worktree of a bare repository. Ask Git itself.
+    from lanes import git
+    need(Path(git(root, "rev-parse", "--show-toplevel")).resolve() == root, "Unconfirmed Git worktree")
+    base, target = (Path(git(root, "rev-parse", "--path-format=absolute", key))
+                    for key in ("--git-common-dir", "--absolute-git-dir"))
+    if target != base:
+        # A copied folder keeps the pointer of the original. The original answers for itself.
+        back = Path(_pointer(safe(target, "gitdir"), True))
+        need(back.is_absolute() and back.resolve() == (root / ".git").resolve(), "Unconfirmed Git worktree")
+    return base, target
+
+
 def common(root):
     return safe(git_dirs(root)[0], "loom-lite-v1")
 
@@ -124,6 +143,9 @@ def validate_packet(packet, task):
 def write(root, state, event, reason=None, member=None):
     from coordination import invalidate_stale
     invalidate_stale(state["task"], state["book"])
+    if same(state["tree"], root):
+        # A journal from before the volume ID takes over the current identity of its folder.
+        state["tree"] = state["book"]["tree"] = checkout(root)
     state["revision"] += 1
     state["events"].append(
         dict(
@@ -139,11 +161,12 @@ def write(root, state, event, reason=None, member=None):
 
 def local(root, t, active=True):
     s = load(root, t["id"])
-    need(
-        s["task"]["relay"] == t["relay"] and s["tree"] == checkout(root),
-        "This tree is not the writer. Use relay show or take. If the recorded folder was moved or deleted, "
-        "use relay close and then relay detach",
-    )
+    if s["task"]["relay"] != t["relay"] or not same(s["tree"], root):
+        from workspace import Named
+        raise Named(
+            "This tree is not the writer of %s. Use relay show or take. If the work went on in another worktree, free this "
+            "folder with relay detach --revision %d --reason TEXT. If the recorded folder was moved or deleted, "
+            "use relay close and then relay detach" % (t["id"], s["revision"]))
     need(s["phase"] == "active" or not active, "Use relay show to inspect the transfer")
     return s
 
@@ -181,7 +204,7 @@ def restore_archive(root, state):
 def owner(s, a):
     need(
         a.session == s["owner"]["session"],
-        "Supply --session of the current writer before the command",
+        "Supply --session of the current writer before the command. relay show names it as " + s["owner"]["session"],
     )
 
 
@@ -274,16 +297,44 @@ def settled(s):
 
 
 def cost_project(root, state):
-    """Use a moved repository's original cost ledger only for reconciliation."""
+    """Name the ledger with this task's reservations. A moved or copied repository can read it."""
     import harness
-    current = harness.project_id(root)
-    project = state.get("cost_project", current)
-    if project != current:
-        meta = git_dirs(root)[0].stat()
-        need(re.fullmatch("[0-9a-f]{64}", project) and meta.st_ino
-             and state.get("cost_store") == digest([meta.st_dev, meta.st_ino]),
-             "Restore the original repository to reconcile its costs")
+    project = state.get("cost_project", harness.project_id(root))
+    need(re.fullmatch("[0-9a-f]{64}", project), "Inconsistent shared journal")
     return project
+
+
+def cost_store(root):
+    """Recognize the shared Git directory after its project was renamed. Earlier versions kept the device number."""
+    folder = git_dirs(root)[0]
+    meta = folder.stat()
+    return [digest([disk, meta.st_ino]) for disk in (volume(folder, meta), meta.st_dev)] if meta.st_ino else [""]
+
+
+def settlement(root, state):
+    """Name the ledger for recording a final cost. A copy may do so only once the original is gone."""
+    import harness
+    project = cost_project(root, state)
+    if project not in harness.accounts(root):
+        need(state.get("cost_store") in filter(None, cost_store(root)) or not _original(root, state),
+             "Settle these costs in the repository that opened the task. It still exists or cannot be checked")
+    return project
+
+
+def _original(root, state):
+    """Does another repository still hold this task at the place where it was opened?"""
+    place, name = state.get("cost_place"), digest(flow.identifier(state["task"]["id"]).casefold()) + ".json"
+    if not isinstance(place, str):
+        return True
+    try:
+        # A disk without a permanent ID can return with another device number.
+        if os.path.samefile(Path(place, ".git"), git_dirs(root)[0]):
+            return False
+        return read(Path(place), ".git/loom-lite-v1/" + name)["state"]["task"]["relay"] == state["task"]["relay"]
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except (ValueError, OSError, KeyError, TypeError):
+        return True
 
 
 def finished(root, t, s):
@@ -291,19 +342,20 @@ def finished(root, t, s):
     runs = harness.records(harness.base(root), cost_project(root, s))
     need(not any(r["task"] == t["relay"] and not r.get("outcome") for r in runs.values()),
          "Reconcile all cost reservations before archive. If the worktree was deleted, use models finish --task")
+    # The ledger decides. A copy of the journal can miss what the original settled later.
     need(all(not entry.get("operation_key") or entry.get("finished")
+             or runs.get(entry["operation_key"], {}).get("outcome")
              for entry in s.get("dispatches", {}).values()),
          "Finish outstanding specialist costs before archive. If the worktree was deleted, use models finish --task")
 
 
 def _present(root, tree):
     """Find the recorded checkout among this repository's worktrees that still exist."""
-    from lanes import git
-    for row in git(root, "worktree", "list", "--porcelain", "-z").split("\0"):
-        if row.startswith("worktree "):
-            path = Path(row[9:])
-            if path.is_dir() and checkout(path) == tree:
-                return path
+    from lanes import listing
+    for lines in listing(root):
+        path = Path(lines[0][9:])
+        if path.is_dir() and same(tree, path):
+            return path
 
 
 def abandoned(root, key):
@@ -356,12 +408,13 @@ def conflict(root, key):
 
 
 @contextmanager
-def guard(root, a):
-    """Order of locks is always tree first, then task in the common directory."""
+def guard(root, a, watch=False):
+    """Order of locks is always tree first, then task in the common directory. A watcher only reads."""
+    hold = (lambda path: nullcontext()) if watch else file_lock
     special = a.command == "relay"
     if getattr(a, "abandoned", None):
         d, name = store(root, a.abandoned)
-        with file_lock(safe(d, name + ".lock")):
+        with hold(safe(d, name + ".lock")):
             yield
         return
     task = read(root, flow.TASK) if safe(root, flow.TASK).is_file() else {}
@@ -372,7 +425,7 @@ def guard(root, a):
         key = a.task if a.command == "start" else task.get("id")
         if key and linked(root):
             d, name = store(root, key, create=True)
-            with file_lock(safe(d, name + ".lock")):
+            with hold(safe(d, name + ".lock")):
                 need(
                     not safe(d, name).exists(),
                     "Task ID in shared journal. Use relay show or repair",
@@ -383,7 +436,7 @@ def guard(root, a):
         return
     key = (getattr(a, "task", None) if special else None) or task.get("id") or (ref or {}).get("id")
     d, name = store(root, key, special and a.action == "open")
-    with file_lock(safe(d, name + ".lock")):
+    with hold(safe(d, name + ".lock")):
         if not special:
             need(ref and ref == marker(task), "Use relay take, repair or show first")
             authorize(root, task, a)
@@ -401,7 +454,7 @@ def fingerprint(root):
 
 def describe(root, s):
     b = s["book"]
-    here = s["tree"] == checkout(root)
+    here = same(s["tree"], root)
     issues, view = b["issues"], "snapshot"
     if here and s["phase"] == "active":
         try:
@@ -412,7 +465,7 @@ def describe(root, s):
         task=s["task"]["id"],
         phase=s["phase"],
         revision=s["revision"],
-        here=s["tree"] == checkout(root),
+        here=here,
         owner=s["owner"],
         members=s["members"],
         diverse=s["diverse"],
@@ -558,18 +611,17 @@ def command(root, a):
         from coordination import invalidate_stale
         invalidate_stale(current, b)
         if b.get("W1"):
-            from coordination import conflicts
-            need(not any(hit["approved"] for hit in conflicts(root, current)),
-                 "Existing plan overlaps an approved shared task. Coordinate before opening relay")
+            from coordination import exclusive
+            exclusive(root, current, "Existing plan overlaps an approved shared task. Coordinate before opening relay")
         token = secrets.token_hex(16)
         t = dict(current, relay=token)
         b.update(tree=tree, relay=token, visit=token)
         import harness
-        meta = git_dirs(root)[0].stat()
         s = dict(
             schema=1,
             cost_project=harness.project_id(root),
-            cost_store=digest([meta.st_dev, meta.st_ino]),
+            cost_store=cost_store(root)[0],
+            cost_place=str(git_dirs(root)[0].parent),
             phase="active",
             book=b,
             task=t,
@@ -588,6 +640,8 @@ def command(root, a):
         return receipt(root, s, a)
     s = load(root, key)
     t, b = s["task"], s["book"]
+    if same(s["tree"], root):
+        tree = s["tree"]
     if action == "show":
         return describe(root, s)
     if action == "repair" and s["phase"] != "closed":
@@ -646,7 +700,11 @@ def command(root, a):
         )
         compatible(root, t, current)
         need(not safe(root, flow.BOOK).exists(), "Preserve the destination's local journal")
-        need(fingerprint(root) == s["snapshot"], "Reconcile code and settings before takeover")
+        if fingerprint(root) != s["snapshot"]:
+            from lanes import unclean
+            odd = [name for name in unclean(root) if name != flow.TASK]
+            raise ValueError("Reconcile code and settings before takeover. This worktree needs the same files as at the offer"
+                             + (". Uncommitted here: " + ", ".join(odd[:3]) if odd else ". Check out the same commit"))
         s.update(tree=tree, phase="active", owner=member(a, s))
         s.pop("before", None)
         b["tree"] = tree

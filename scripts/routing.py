@@ -451,16 +451,15 @@ def command(root, a):
                 files = ws.inventory(root, exclusions=exclusions)
                 current = ws.view(ws.project_names(files))
                 lock = ws.read(root, ws.LOCK)
-                need(lite.compatible(lock, current) and ws.has_notice(ws.safe(root, ws.binding(root)).read_bytes()),
-                     "Check binding, discovery and engine before routing")
+                if not ws.compatible(lock, current):
+                    raise ws.Named(ws._drift(root, lock, current))
+                if not ws.has_notice(ws.safe(root, ws.binding(root)).read_bytes()):
+                    raise ws.Named("Restore the Loomix notice in " + ws.binding(root))
                 local = lite.preview(root, cfg, files=files, exclusions=exclusions, current=current)
                 result = _select(a, current["discovery"], cfg, now, True, local)
                 if getattr(a, "with_plan", False):
-                    if lock == current:
-                        plan, _ = ws._plan(root, None, files, cfg, current=current, exclusions=exclusions)
-                        result["plan"] = brief_plan(plan)
-                    else:
-                        result["full_plan_pending"] = "Review new paths with adapt before managed admission"
+                    plan, _ = ws._plan(root, None, files, cfg, current=current, exclusions=exclusions)
+                    result["plan"] = brief_plan(plan)
                 return result
         if (getattr(a, "with_plan", False)
                 and now.get("state") not in ("STALE", "BLOCKED") and not now.get("paused")):
@@ -477,8 +476,10 @@ def command(root, a):
         cfg = ws.config(root)
         lock = ws.read(root, ws.LOCK)
         current = ws.view(ws.project_names(ws.inventory(root, False)))
-        linked = ws.has_notice(ws.safe(root, ws.binding(root)).read_bytes())
-        need(lock == current and linked, "Inspect project or tool drift before routing")
+        if not ws.compatible(lock, current):
+            raise ws.Named(ws._drift(root, lock, current))
+        if not ws.has_notice(ws.safe(root, ws.binding(root)).read_bytes()):
+            raise ws.Named("Restore the Loomix notice in " + ws.binding(root))
         return _select(a, current["discovery"], cfg, now, True)
 
     if not active(root):
@@ -494,7 +495,7 @@ def command(root, a):
         brief=True,
         level="release" if "release" in a.intent else a.level,
     )
-    with ws.lease(root), relay.guard(root, request):
+    def answer():
         status = workflow(root, request)
         if status.get("relay", {}).get("unknown_count"):
             # Reconcile the launch first, even when the checkout cannot be scanned.
@@ -511,3 +512,11 @@ def command(root, a):
                 out["guides"] = _guides(out["use"], set(a.intent), status, True, False)
             return out
         return project(status)
+
+    try:
+        with ws.lease(root), relay.guard(root, request):
+            return answer()
+    except ws.Busy:
+        # A long check holds the project. Answer from the files, and say that they can still change.
+        with relay.guard(root, request, watch=True):
+            return dict(answer(), busy=True)

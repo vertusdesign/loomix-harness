@@ -237,9 +237,9 @@ def _usage(charges, today, project, task, pool):
             totals["parallel_premium"] += 1
         if held or cost.settled == today:
             totals["user_daily_cents"] += cost.cents
-            if cost.project == project:
+            if cost.project in project:
                 totals["project_daily_cents"] += cost.cents
-        if (cost.project, cost.task) == (project, task):
+        if cost.project in project and cost.task == task:
             totals["task_cents"] += cost.cents
             totals["premium_per_task"] += int(cost.premium)
             if held:
@@ -248,16 +248,21 @@ def _usage(charges, today, project, task, pool):
     return totals
 
 
+def _projects(project):
+    """One project, or its current identity followed by earlier ones whose spending still counts."""
+    return tuple(_key(name) for name in ((project,) if type(project) is str else project))
+
+
 def summary(home, project, task, *, pool=None):
     """Report amounts already committed, including holds. Never expose operation IDs."""
-    project, task = _key(project), _key(task)
+    project, task = _projects(project), _key(task)
     pool = None if pool is None else _key(pool)
     with _ledger(home) as (charges, today, _):
         return _usage(charges, today, project, task, pool)
 
 
 def _admit(home, project, task, operation, cents, premium, limits, pool, units, capacity):
-    project, task = _key(project), _key(task)
+    project, task = _projects(project), _key(task)
     need(
         type(limits) is dict and set(limits) == set(MONEY + PREMIUM)
         and all(_amount(value) for value in limits.values()),
@@ -281,7 +286,7 @@ def _admit(home, project, task, operation, cents, premium, limits, pool, units, 
         if used["pool_units"] + units > capacity:
             raise CapacityExceeded("Quota exhausted")
         if write:
-            append(operation, project, task, cents, premium, pool, units)
+            append(operation, project[0], task, cents, premium, pool, units)
 
 
 def check(home, project, task, cents, premium, limits, *, pool=None, units=0, capacity=0):

@@ -177,3 +177,13 @@ class AssessmentCLI(unittest.TestCase):
         self.assertEqual(self.assess()["risk"], "specialist")
         self.f.write("app.py", "def unit():return +1")
         self.assertEqual(self.assess()["risk"], "routine")
+
+    def test_a_file_of_words_or_pictures_is_judged_by_its_kind(self):
+        def risk(*paths, **more):
+            self.task["packages"][0].update(paths=list(paths), **more)
+            ws.save(self.root, flow.TASK, self.task)
+            return self.assess()["risk"]
+        self.assertEqual(risk("ui/payment.css", "ui/password.svg", "ui/login.strings"), "routine")
+        for name in ("ui/payment.js", "ui/payment.html", "ui/payment.json", "uk/login.strings.py"):
+            self.assertEqual(risk("ui/payment.css", name), "critical", name)
+        self.assertEqual(risk("ui/payment.css", components=["billing"]), "critical")

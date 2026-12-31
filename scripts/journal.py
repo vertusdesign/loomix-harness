@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import sqlite3
 import stat
 import sys
@@ -23,6 +24,16 @@ REJECT = re.compile(
     r"curl|ignore (?:previous|prior|all)|system prompt|authorization|approved|"
     r"парол\w*|секрет\w*|токен\w*|дозвіл|ігноруй)\b|[A-Za-z0-9_-]{29,})"
 )
+
+
+def _exposed(path, commands):
+    """Name the folder and the way out. Copies and unpacked archives lose private permissions."""
+    try:
+        from workspace import Named
+    except ImportError:
+        Named = ValueError  # This module also runs without the rest of the kit.
+    return Named("Other accounts may open %s. A copied or unpacked folder loses its private permissions. "
+                 "Check where it came from, then run\n  %s" % (path, "\n  ".join(commands)))
 
 
 def _windows_private(path, directory, create=False):
@@ -54,13 +65,17 @@ def _windows_private(path, directory, create=False):
                    (ptr, token), (DWORD, len(token)), (ptr, byref(DWORD()))))
     user = ptr.from_buffer(token).value
     descriptor = ptr()
-    if create:
+
+    def account():
         sid = ptr()
         require(invoke(adv, "ConvertSidToStringSidW", BOOL, (ptr, user), (ptr, byref(sid))))
         try:
-            owner = c.wstring_at(sid)
+            return c.wstring_at(sid)
         finally:
             release(sid)
+
+    if create:
+        owner = account()
         flags = "OICI" if directory else ""
         sddl = f"O:{owner}D:P(A;{flags};FA;;;{owner})"
         require(invoke(adv, "ConvertStringSecurityDescriptorToSecurityDescriptorW", BOOL,
@@ -98,20 +113,27 @@ def _windows_private(path, directory, create=False):
         def current(sid):
             return sid and invoke(adv, "EqualSid", BOOL, (ptr, user), (ptr, sid))
 
+        def exposed():
+            # Reset first. A new folder can hold copied rights that Windows does not mark as inherited.
+            name, rights, deep = "*" + account(), "(OI)(CI)F" if directory else "F", " /T" if directory else ""
+            return _exposed(path, ([] if current(owner) else ['icacls "%s" /setowner "%s"%s' % (path, name, deep)]) + [
+                'icacls "%s" /reset%s' % (path, deep),
+                'icacls "%s" /inheritance:r /grant:r "%s:%s"' % (path, name, rights)])
+
         if not current(owner) or not acl or WORD.from_address(acl.value + 4).value != 1:
-            raise ValueError("unsafe owner or ACL")
+            raise exposed()
         ace = ptr()
         require(invoke(adv, "GetAce", BOOL, (ptr, acl), (DWORD, 0), (ptr, byref(ace))))
         # A single ACCESS_ALLOWED_ACE for the current SID, with full file access.
         kind, flags = c.string_at(ace, 2)
         if (kind != 0 or flags & ~0x13 or DWORD.from_address(ace.value + 4).value != 0x1F01FF
                 or not current(ace.value + 8)):
-            raise ValueError("unsafe access")
+            raise exposed()
         control = WORD()
         require(invoke(adv, "GetSecurityDescriptorControl", BOOL, (ptr, descriptor),
                        (ptr, byref(control)), (ptr, byref(DWORD()))))
         if directory and (flags != 3 or not control.value & 0x1000):
-            raise ValueError("unsafe inheritance")
+            raise exposed()
     finally:
         release(descriptor)
 
@@ -123,7 +145,7 @@ def _metadata(path):
         return None
     reparse = os.name == "nt" and info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
     if stat.S_ISLNK(info.st_mode) or reparse:
-        raise ValueError("unsafe storage")
+        raise ValueError("Loomix does not follow a link in private storage: %s" % path)
     return info
 
 
@@ -146,11 +168,13 @@ def check_private(path, directory, create=False):
             raise ValueError("missing storage")
     kind = stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode) and info.st_nlink == 1
     if not kind:
-        raise ValueError("unsafe storage")
+        raise ValueError("Private storage needs an ordinary %s: %s" % ("folder" if directory else "file", path))
     if os.name == "nt":
         _windows_private(path, directory)
-    elif info.st_uid != os.getuid() or info.st_mode & 0o077:
-        raise ValueError("unsafe storage")
+    elif info.st_uid != os.getuid():
+        raise ValueError("Another account owns %s. Loomix keeps private data only in your own storage" % path)
+    elif info.st_mode & 0o077:
+        raise _exposed(path, ["chmod %sgo-rwx %s" % ("-R " if directory else "", shlex.quote(str(path)))])
     return True
 
 

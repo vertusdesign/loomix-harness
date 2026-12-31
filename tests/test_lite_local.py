@@ -1,9 +1,12 @@
 """Check local folders, macOS names and merges against real Git checkouts."""
 
+import contextlib
 import copy
 import os
 from pathlib import Path
+import shutil
 import sys
+from types import SimpleNamespace
 import unicodedata
 import unittest
 from unittest.mock import patch
@@ -11,7 +14,26 @@ from unittest.mock import patch
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "scripts"), str(Path(__file__).resolve().parent)]
 import lite
 import test_lite
+import workarea
 import workspace as ws
+
+
+class Renumbered:
+    """File facts under another device number, as macOS can report them after a restart."""
+
+    def __init__(self, info):
+        self.info = getattr(info, "info", info)
+
+    def __getattr__(self, key):
+        return self.info.st_dev + 1 if key == "st_dev" else getattr(self.info, key)
+
+
+@contextlib.contextmanager
+def renumbered():
+    stat, lstat = Path.stat, Path.lstat
+    with (patch.object(Path, "stat", lambda path, **options: Renumbered(stat(path, **options))),
+          patch.object(Path, "lstat", lambda path: Renumbered(lstat(path)))):
+        yield
 
 
 class LocalState(unittest.TestCase):
@@ -89,6 +111,54 @@ class LocalState(unittest.TestCase):
                 if path.parent.name == "__pycache__":
                     path.parent.rmdir()
         self.assertEqual(self.t.cli("lite")["tier"], "lite")
+
+    def test_a_folder_opened_in_finder_stays_local(self):
+        t = self.t
+        view = "\0\0\0\1Bud1\0\0\x10"
+        self.ignore("*.log")  # Finder files need no ignore rule.
+        for folder in ("", "Sources/", "Sources/App/UI/", "Resources/l10n/", "Resources/l10n/lang0/"):
+            t.file(folder + ".DS_Store", view)
+        self.assertEqual(t.cli("lite")["tier"], "lite")
+        self.assertEqual(t.cli("route", "ui")["mode"], "LITE")
+        # Only Finder's own format is a view setting. Anything else under this name can be a build input.
+        store = t.root / "Resources/l10n/.DS_Store"
+        for data in (b"", b"\0\0\0\1Bud", b"input" + view.encode()):
+            with self.subTest(data=data):
+                store.write_bytes(data)
+                self.assertIn("Resources/l10n/.DS_Store", self.reason())
+        store.unlink()
+        store.mkdir()
+        (store / "a").write_bytes(view.encode())
+        self.assertIn("Resources/l10n/.DS_Store", self.reason())
+
+    def test_a_reviewed_bytecode_folder_is_accepted_by_its_exact_path(self):
+        t = self.t
+        for name in ("scripts/support.py", "Sources/App/UI/tool.py", "helpers/other.py"):
+            t.file(name, "x = 1")
+        self.ignore("__pycache__/", ignored=["scripts/__pycache__/**", "Sources/App/UI/__pycache__/**"])
+        for name in ("scripts/__pycache__/support.cpython-313.pyc", "Sources/App/UI/__pycache__/tool.cpython-39.pyc"):
+            t.file(name, "state")
+        self.assertEqual(t.cli("lite")["tier"], "lite")
+        for name in ("scripts/__pycache__/support.py", "scripts/__pycache__/nested/a.pyc",
+                     "helpers/__pycache__/other.cpython-313.pyc"):
+            with self.subTest(name=name):
+                path = t.file(name, "input")
+                self.assertIn(name.partition("__pycache__")[0] + "__pycache__", self.reason())
+                path.unlink()
+                if path.parent.name == "nested":
+                    path.parent.rmdir()
+        cfg = ws.config(t.root)
+        for pattern, accepted in (("tests/a/__pycache__/**", True), ("__pycache__/**", True), ("__pycache__", False),
+                                  ("**/__pycache__/**", False), ("scripts/__pycache__/a/**", False),
+                                  (".loom/__pycache__/**", False), ("secrets/__pycache__/**", False),
+                                  ("scripts/node_modules/**", False)):
+            changed = copy.deepcopy(cfg)
+            changed["lite"]["ignored"] = [pattern]
+            with self.subTest(pattern=pattern):
+                if accepted:
+                    lite.validate(changed)
+                else:
+                    self.assertRaises(ValueError, lite.validate, changed)
 
     def test_reviewed_local_folders_are_exact(self):
         t = self.t
@@ -237,6 +307,43 @@ class LocalState(unittest.TestCase):
                 folder.parent.name.swapcase()) / folder.name):
             if os.path.exists(other):
                 self.assertEqual(ws.checkout(other), ws.checkout(folder))
+
+    @unittest.skipUnless(sys.platform == "darwin", "Only macOS has a volume ID")
+    def test_restart_of_a_mac_keeps_baseline_and_candidate(self):
+        t = self.t
+        t.ui.write_bytes(b'Text("Revised")')
+        before = t.cli("lite"), t.cli("plan")["candidate"], ws.checkout(t.root), workarea.identity(t.root)
+        self.assertEqual(before[0]["tier"], "lite")
+        with renumbered():
+            self.assertNotEqual(t.root.stat().st_dev, os.stat(t.root).st_dev)
+            self.assertEqual((t.cli("lite"), t.cli("plan")["candidate"], ws.checkout(t.root), workarea.identity(t.root)),
+                             before)
+            # Without a volume ID the number still counts, as on a network disk.
+            with patch.object(ws, "volume", lambda path, info: info.st_dev):
+                self.assertNotEqual(ws.checkout(t.root), before[2])
+                self.assertIn("checkout", self.reason())
+
+    def test_disk_identity_has_a_fallback(self):
+        folder, other = (SimpleNamespace(st_dev=n) for n in (1, 2))
+        names = [ws.volume(self.t.root, info) for info in (folder, other)]
+        if sys.platform != "darwin":
+            self.assertEqual(names, [1, 2])
+            return
+        self.assertEqual(names[0], names[1])
+        self.assertRegex(names[0], r"\A[0-9a-f]{32}\Z")
+        self.assertEqual(ws.volume(self.t.root / "Sources", folder), names[0])
+        for missing in ("/dev", self.t.root / "missing"):  # A virtual disk, and a folder that disappeared.
+            self.assertEqual(ws.volume(missing, folder), 1)
+
+    def test_a_copy_on_the_same_disk_is_another_checkout(self):
+        copied = self.t.root.with_name("copy")
+        shutil.copytree(self.t.root, copied, symlinks=True)
+        self.assertNotEqual(ws.checkout(copied), ws.checkout(self.t.root))
+        # Even under the old name a copy has its own identity.
+        before = ws.checkout(self.t.root)
+        self.t.root.rename(self.t.root.with_name("away"))
+        copied.rename(self.t.root)
+        self.assertNotEqual(ws.checkout(self.t.root), before)
 
     def test_anchor_names_an_untracked_file(self):
         t = self.t

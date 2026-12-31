@@ -109,8 +109,7 @@ def command(root, a):
     policy = cfg.get("execution", {})
     github = cfg.get("completion", {}).get("github", policy.get("github"))
     live = None
-    need(not lanes.git(root, "status", "--porcelain=v1", "--untracked-files=normal"),
-         "Inspect the worktree and commit the exact reviewed changes")
+    lanes.committed(root, "Inspect the worktree and commit the exact reviewed changes")
     supplied = any(value is not None for value in remote)
     if supplied:
         need(github and a.github == github and a.branch == branch and

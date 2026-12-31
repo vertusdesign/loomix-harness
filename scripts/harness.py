@@ -73,6 +73,13 @@ def project_id(root):
     return ws.checkout(root)
 
 
+def accounts(root):
+    """Name the budget of this project first, then the one from before the volume ID. Both count toward its limits."""
+    import relay
+    place = relay.common(root).parent if (root / ".git").exists() else root
+    return tuple(dict.fromkeys((project_id(root), ws.former(place))))
+
+
 def trusted(home, create=False):
     from journal import check_private
     return check_private(home, True, create)
@@ -95,6 +102,21 @@ def get_profile(home, project):
         need(mp.number(shared[key]), "Check the shared ceilings")
         profile["limits"][key] = min(profile["limits"][key], shared[key])
     return profile
+
+
+def governing(home, root):
+    """The policy of this project. One applied before the volume ID keeps its limits until another replaces it."""
+    if trusted(home):
+        for project in accounts(root):
+            if ws.safe(home, project + ".json").exists():
+                replacement = ws.read(home, project + ".json").get("replaced_by")
+                if replacement:
+                    # A device number alone can no longer grant a launch, even after a transient UUID failure.
+                    need(ws.safe(home, replacement + ".json").is_file() and get_profile(home, replacement) is None,
+                         "Restore the volume identity before using specialist settings")
+                    return None
+                return get_profile(home, project)
+    return None
 
 
 def setup(root, a):
@@ -165,6 +187,11 @@ def setup(root, a):
     need(a.approve == key, "Confirm the exact reviewed setup preview")
     trusted(home, True)
     with ws.file_lock(ws.safe(home, project + ".lock")), ws.file_lock(ws.safe(home, "settings.lock")):
+        identities = accounts(root)
+        need(identities[0] == project, "Volume identity changed. Review setup again")
+        if ws.safe(home, project + ".json").exists():
+            need(not ws.read(home, project + ".json").get("replaced_by"),
+                 "Restore the volume identity before replacing specialist settings")
         if profile:
             shared = {k: profile["limits"][k] for k in ("user_daily_cents", "parallel_premium")}
             if ws.safe(home, "ceilings.json").exists():
@@ -172,6 +199,10 @@ def setup(root, a):
                 need(all(shared[k] <= ceiling[k] for k in shared), "Review shared ceilings first")
             else:
                 ws.save(home, "ceilings.json", shared)
+        for earlier in identities[1:]:
+            # Retire the previous permission before changing this one. Never rewrite costs or run history.
+            ws.save(home, earlier + ".json", dict(project=earlier, policy=None, digest=ws.digest(None),
+                                                 replaced_by=project))
         ws.save(home, project + ".json", dict(project=project, policy=profile, digest=ws.digest(profile)))
     return dict(result, applied=True)
 
@@ -251,7 +282,7 @@ def current_binding(root, level=None):
     config = ws.config(root)
     lock = ws.read(root, ws.LOCK)
     names = ws.project_names(ws.inventory(root, False))
-    need(lock == ws.view(names), "Review project or engine drift before delegation")
+    need(ws.compatible(lock, ws.view(names)), "Review project or engine drift before delegation")
     profiles, level, _ = ws.policy(lock["discovery"], config, level)
     return profiles, level, config.get("engineering", {})
 
@@ -330,7 +361,7 @@ def decide(root, home, project, task, state, a, policy):
         if key in checks:
             return checks[key]
         try:
-            spend.check(home, project, task.get("relay", "preview"), row["cents"], row["premium"],
+            spend.check(home, accounts(root), task.get("relay", "preview"), row["cents"], row["premium"],
                         policy["limits"], **quota)
             checks[key] = True
         except spend.CapacityExceeded:
@@ -382,6 +413,12 @@ def launch(root, home, project, task, state, a, policy, row, decision, previous,
         need(expected == state["book"]["E1"], "Recheck the current E1 first")
         revision = state["book"]["E1"]
     key = ws.digest([project, task["relay"], a.role, a.part, revision])
+    attempt = 1
+    while never_ran(previous.get(key), state):
+        # A confirmed launch failure cost nothing and reviewed nothing. Each new attempt has its own number.
+        attempt += 1
+        need(attempt <= 5, "Five launches of this subtask never started. Check the host first")
+        key = ws.digest([project, task["relay"], a.role, a.part, revision, attempt])
     need(key not in previous, "This subtask was already attempted. Inspect the previous outcome")
     session = "mx-" + key[:18]
     identity = relay.member(argparse.Namespace(actor=session, new_session=session, role=a.role,
@@ -398,14 +435,16 @@ def launch(root, home, project, task, state, a, policy, row, decision, previous,
     run = dict(task=task["relay"], part=a.part, role=a.role, skill=decision["skill"], host=policy["host"],
                risk=decision["risk"], model_key=mp.identity(row), choice=public(row),
                session=session, started=int(time.time()), state="reserving")
-    need(get_profile(home, project) == policy and time.time() < policy["expires"]
+    need(governing(home, root) == policy and time.time() < policy["expires"]
          and mp.context(root) == (policy["host"], client), "Settings or environment changed")
     previous[key] = run
     persist(home, project, previous)
     try:
         with ws.file_lock(ws.safe(home, "settings.lock")):
-            need(get_profile(home, project) == policy, "Recheck the effective policy")
-            spend.reserve(home, project, task["relay"], key, row["cents"], row["premium"],
+            need(governing(home, root) == policy, "Recheck the effective policy")
+            identities = accounts(root)
+            need(identities[0] == project, "Volume identity changed. Review the specialist assignment again")
+            spend.reserve(home, identities, task["relay"], key, row["cents"], row["premium"],
                           policy["limits"], **mp.quota(policy, row))
     except spend.CapacityExceeded:
         previous.pop(key)
@@ -428,6 +467,15 @@ def launch(root, home, project, task, state, a, policy, row, decision, previous,
     persist(home, project, previous)
     return dict(decision, status="launched", operation=key, session=session,
                 verification=result.get("model_receipt", "host-reported"), admission=False)
+
+
+def never_ran(row, state):
+    """Only a settled entry counts: stopped, free of charge, and closed in the shared journal too."""
+    if not row or row.get("state") != "finished" or row.get("outcome") != "stopped" or row.get("actual_cents") != 0:
+        return False
+    item = state.get("dispatches", {}).get(row["session"])
+    return item is None or bool(item.get("status") == "stopped" and item.get("finished")
+                                and item.get("outcome") == "stopped" and not item.get("model_receipt"))
 
 
 def finish(home, project, state, a):
@@ -491,7 +539,7 @@ def command(root, a):
             return assess(root, task, a, state)
     home, project = base(root), project_id(root)
     host, client = mp.context(root)
-    policy = get_profile(home, project)
+    policy = governing(home, root)
     if a.action == "status":
         return dict(host=host, client=client, mode=policy["mode"] if policy else "balanced",
                     transport=policy["transport"] if policy else "current-session",
@@ -504,7 +552,7 @@ def command(root, a):
             state = relay.abandoned(root, a.abandoned)
             relay.settled(state)
             relay.owner(state, a)
-            return _settle(root, home, relay.cost_project(root, state), state, a)
+            return _settle(root, home, relay.settlement(root, state), state, a)
     task = ws.read(root, flow.TASK) if flow.active(root) else {}
     if a.action == "report":
         history = records(home, project)
@@ -516,13 +564,13 @@ def command(root, a):
                 # Show only this task's pending operations. A move does not transfer a launch policy.
                 history.update({k: v for k, v in records(home, prior).items()
                                 if v["task"] == key and not v.get("outcome")})
-        usage = spend.summary(home, project, key)
+        usage = spend.summary(home, accounts(root), key)
         usage.pop("pool_units", None)
         pools = {}
         for r in policy["models"] if policy else ():
             spec = mp.quota(policy, r)
             if r["pool"] not in pools:
-                used = spend.summary(home, project, key, pool=spec["pool"])["pool_units"]
+                used = spend.summary(home, accounts(root), key, pool=spec["pool"])["pool_units"]
                 pools[r["pool"]] = dict(used=used, capacity=spec["capacity"])
         return dict(usage=usage, pools=pools, limits=policy["limits"] if policy else {},
                     attempts=len(history), recent=[dict(operation=k, **v) for k, v in
@@ -560,11 +608,16 @@ def command(root, a):
         need(task == ws.read(root, flow.TASK), "Task changed")
         state = relay.local(root, task)
         relay.owner(state, a)
-        need(relay.cost_project(root, state) == project, "Close the moved task and review the new project first")
+        prior = relay.cost_project(root, state)
+        need(prior in accounts(root), "Close the moved task and review the new project first")
         if not trusted(home):
             need(a.action != "finish", "No private ledger")
             return decide(root, home, project, task, state, a, None)
         if a.action == "finish":
-            return _settle(root, home, project, state, a)
+            return _settle(root, home, prior, state, a)
         with ws.file_lock(ws.safe(home, project + ".lock")):
-            return decide(root, home, project, task, state, a, get_profile(home, project))
+            profile = governing(home, root)
+            # One task keeps all its costs in one ledger.
+            need(prior == project or not profile, "This task keeps its costs under the project ID of an earlier version. "
+                                                  "Settle them, close the task and start a new one")
+            return decide(root, home, project, task, state, a, profile)

@@ -1,5 +1,6 @@
 """Evidence-driven project tasks. No provider calls or implicit permissions."""
 
+import os
 import re
 from datetime import datetime, timezone
 from pathlib import PurePosixPath
@@ -13,9 +14,12 @@ from workspace import (
     engine,
     inventory,
     need,
+    portable,
     read,
     safe,
+    same,
     save,
+    told,
 )
 
 TASK = ".loom/task.json"
@@ -53,14 +57,31 @@ def string(x):
 
 
 def identifier(x):
-    need(string(x) and ID.fullmatch(x), "Expected a stable ID")
+    need(string(x) and ID.fullmatch(x), "Expected a stable ID of up to 64 letters, digits, - or _ without spaces")
     return x
 
 
 def active(root):
     exists = safe(root, TASK).is_file()
-    need(exists or not safe(root, BOOK).exists(), "Missing task. Restore .loom/task.json")
+    if not exists and safe(root, BOOK).exists():
+        raise ValueError("Missing task. Restore .loom/task.json, or close it without acceptance: archive --task %s "
+                         "--unresolved --reason TEXT" % read(root, BOOK).get("id"))
     return exists
+
+
+def lost(root, a):
+    """Close a task whose file is gone. Its history stays in the archive, and nothing counts as accepted."""
+    b = read(root, BOOK)
+    path = CACHE + "archive/" + identifier(b["id"]) + ".json"
+    need(a.task == b["id"] and string(a.reason), "Confirm task id and archive reason")
+    if safe(root, path).exists():
+        # An interrupted command already saved this journal. Another task keeps its archive.
+        need(read(root, path)["ledger"] == b, "Archive exists")
+    else:
+        save(root, path, dict(task=None, ledger=b, reason=a.reason))
+    safe(root, ACCEPTED).unlink(missing_ok=True)
+    safe(root, BOOK).unlink()
+    return dict(archived=b["id"], unresolved=sorted(k for k, v in b["issues"].items() if v["status"] == "open"))
 
 
 def book(root, t, moved=False):
@@ -72,7 +93,7 @@ def book(root, t, moved=False):
     if safe(root, BOOK).exists():
         data = read(root, BOOK)
         need(data["id"] == t["id"], "Task ID changed. Restore original or use start")
-        need(data.get("tree", checkout(root)) == checkout(root) or moved,
+        need("tree" not in data or same(data["tree"], root) or moved,
              "This task started in another folder. Restore the original folder name. If it moved for good, "
              "archive the task here and start a new one. To transfer work between worktrees open a relay first")
         return data
@@ -103,7 +124,7 @@ def settle(root, t, b, files, cfg, a):
     need(not left or a.unresolved, "Open findings " + ", ".join(left[:8]) + ". Resolve or withdraw them. "
          "To close the task without acceptance add --unresolved")
     safe(root, ACCEPTED).unlink(missing_ok=True)
-    if left or "lite" not in cfg or "relay" not in t and b.get("tree", checkout(root)) != checkout(root):
+    if left or "lite" not in cfg or "relay" not in t and not same(b.get("tree", checkout(root)), root):
         return left
     # A later lite --advance has no task to check. Keep which files this seal accepted.
     from admission import revisions
@@ -253,26 +274,14 @@ def packet(root):
 
 def facts(root, t, files, cfg):
     identifier(t["id"])
-    need(
-        set(t) - {"relay"}
-        == {
-            "id",
-            "owner",
-            "mode",
-            "risks",
-            "recipient",
-            "design",
-            "two_pass",
-            "requirements",
-            "decisions",
-            "packages",
-            "plans",
-            "technical",
-            "phases",
-            "presentation",
-        },
-        "Wrong task schema",
-    )
+    known = {"id", "owner", "mode", "risks", "recipient", "design", "two_pass", "requirements", "decisions",
+             "packages", "plans", "technical", "phases", "presentation"}
+    unknown, absent = sorted(set(t) - known - {"relay"}), sorted(known - set(t))
+    need(not unknown and not absent, "Wrong task schema in .loom/task.json"
+         + (". Unknown: " + ", ".join(unknown[:3])[:200] if unknown else "")
+         + (". Missing: " + ", ".join(absent[:3]) if absent else ""))
+    strange = sorted(set(map(str, t["risks"])) - RISKS) if type(t["risks"]) is list else []
+    need(not strange, "Unknown risk: " + ", ".join(strange[:3])[:200] + ". Use " + ", ".join(sorted(RISKS)))
     mode = t["mode"]
     need(
         mode in MODES
@@ -291,6 +300,9 @@ def facts(root, t, files, cfg):
     ids, sources = set(), {}
     for r in t["requirements"]:
         key = identifier(r["id"])
+        need(type(r.get("check")) is not str or r["check"] in checks,
+             "%s names the check %s, which .loom/project.json does not define. Defined: %s"
+             % (key, ascii(r["check"])[:80], ", ".join(sorted(checks)) or "none yet"))
         need(
             set(r) == {"id", "text", "source", "expect", "check"}
             and key not in ids
@@ -367,17 +379,16 @@ def workplan(t, ids, protected):
         )
         workers.add(identifier(job["worker"]).casefold())
         for name in job["paths"]:
+            need(string(name), "Name every file of a work package as text")
+            parts = name.split("/")
             need(
-                string(name)
-                and PurePosixPath(name).as_posix() == name
-                and not any(
-                    (s.startswith(".") and not (i == 0 and s == ".design")) or not s
-                    for i, s in enumerate(name.split("/"))
-                )
+                PurePosixPath(name).as_posix() == name
+                and not any(s in ("", ".", "..") or s.casefold().rstrip(". ") == ".git" for s in parts)
+                and parts[0].casefold() != ".loom"
                 and name not in protected
                 and not set(name) & set(":*?\\")
                 and name.casefold() not in paths,
-                "Protected, invalid or overlapping path",
+                "Protected, invalid or overlapping path in a work package: " + name[:200],
             )
             paths.add(name.casefold())
         for key in job["components"]:
@@ -431,8 +442,117 @@ def revision(root, t, b, files, cfg):
     }
     outside = sorted(changed - {s for job in t["packages"] for s in job["paths"]})
     need(not outside, "Changes outside approved package: " + ", ".join(outside[:3])
-         + (" and %d more" % (len(outside) - 3) if len(outside) > 3 else ""))
+         + (" and %d more" % (len(outside) - 3) if len(outside) > 3 else "")
+         + ". Restore them or add them to a package. If they came with another branch, run w1 --base BRANCH")
     return changed
+
+
+def start_commit(root):
+    """A task without committed history can still use ordinary package review."""
+    if (root / ".git").exists():
+        from lanes import git
+        try:
+            return git(root, "rev-parse", "--verify", "HEAD")
+        except ValueError:
+            pass
+    return None
+
+
+def merged(root, cfg, book, t, files, name):
+    """Accept the files that an integrated branch brought. Each must hold exactly the bytes of that branch."""
+    from lanes import OID, contains, git, mainline, tracked, unknown_main
+    from lite import _blob_ids
+    remote = mainline(root, cfg)
+    leaves = {ref: leaf for branches in tracked(root).values() for leaf, ref in branches.items() if leaf != "HEAD"}
+    known = {leaves[ref] for ref in remote if ref in leaves} | {
+        x for x in (cfg.get("delivery"), cfg.get("execution", {}).get("branch")) if type(x) is str}
+    # Without this limit any helper branch could carry files past the reviewers.
+    if not known and git(root, "remote"):
+        raise ValueError(unknown_main(root, cfg))
+    known = known or {"main", "master"}
+    here = git(root, "rev-parse", "--symbolic-full-name", "HEAD")
+    names = {"refs/heads/" + name: name, "refs/remotes/" + name: leaves.get("refs/remotes/" + name)}
+    refs = [row.split(" ") for row in git(root, "for-each-ref", "--format=%(refname) %(objectname)", *names).splitlines()]
+    refs = [row for row in refs if row[0] in names]
+    need(len(refs) == 1 and refs[0][0] != here, "Name the other branch that you merged, for example main or origin/main")
+    ref, commit = refs[0]
+    need(names[ref] in known, "This project integrates into " + ", ".join(sorted(known)))
+    head = git(root, "rev-parse", "--verify", "HEAD")
+    need(contains(root, head, commit), "Merge or rebase onto %s first" % name)
+    if not (ref.startswith("refs/heads/") and cfg.get("delivery") == names[ref]):
+        # Anybody can move a local branch or push to a fork. The fetched main branches show what was integrated.
+        # A remote that was never fetched shows nothing.
+        if not remote and git(root, "remote"):
+            raise ValueError(unknown_main(root, cfg))
+        behind = [other[len("refs/remotes/"):] for other in remote if not contains(root, other, commit)]
+        need(not behind, "%s has commits that %s does not contain. Name the remote main branch, or integrate and "
+                         "fetch first" % (name, " and ".join(behind)))
+    # Equality with an old main is not evidence of a merge. In particular it would hide a
+    # deletion of any file which existed only on the feature branch at the start of work.
+    start = book.get("start_commit") or ""
+    need(OID.fullmatch(start), "No Git revision at the first E1. Review the changed files in their packages")
+    tip = book.get("merged_tip")
+    need(not tip or OID.fullmatch(tip) and contains(root, commit, tip),
+         "The integration branch no longer contains the previous merge. Review the changed files in their packages")
+    bases = git(root, "merge-base", "--all", start, commit).splitlines()
+    need(len(bases) == 1, "Ambiguous Git base. Review the changed files in their packages")
+
+    def changed_between(a, b):
+        names = git(root, "diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z",
+                    a, b, "--", raw=True).decode("utf8").split("\0")
+        return {portable(path) for path in names if path}
+
+    previous = book.get("merged_paths", {})
+    incoming = changed_between(bases[0], commit)
+    divergent = changed_between(commit, head)
+    listed = {}
+    for row in git(root, "ls-tree", "-rz", commit, raw=True).decode("utf8").split("\0"):
+        if row:
+            facts, _, path = row.partition("\t")
+            listed[portable(path)] = facts.split()
+    latest, base = scope(files), book["baseline"]
+    own = {s for job in t["packages"] for s in job["paths"]}
+    carriage = git(root, "config", "--type=bool-or-str", "--default", "false", "--get", "core.autocrlf") == "true"
+
+    def same(key):
+        if key in divergent:
+            return False
+        # Compare a previously accepted path with its last integration, including a later revert.
+        if key in previous:
+            if previous[key] == listed.get(key):
+                return False
+        elif key not in incoming:
+            return False
+        if key not in listed or key not in latest:
+            return key not in listed and key not in latest
+        mode, kind, oid = listed[key]
+        # Read the file itself. Index flags or a filter cannot hide an own edit on top of the merged version.
+        if kind != "blob" or os.name != "nt" and (mode == "100755") != bool(latest[key][1]):
+            return False
+        if oid in _blob_ids(root, key, oid, False):
+            return True
+        # Other line endings are an edit too, unless Git itself writes them here.
+        if oid not in _blob_ids(root, key, oid):
+            return False
+        ending = git(root, "ls-files", "--eol", "-z", "--", ":(literal)" + key, raw=True)
+        if ending.split()[:2] != [b"i/lf", b"w/crlf"]:
+            return False
+        attrs = git(root, "check-attr", "-z", "text", "eol", "--", key).split("\0")
+        return attrs[2] != "unset" and (attrs[5] == "crlf" or attrs[5] == "unspecified" and carriage)
+
+    accepted = sorted(k for k in latest.keys() | base.keys() if latest.get(k) != base.get(k) and k not in own and same(k))
+    need(accepted, "No changed file outside the packages matches an incoming change from " + name)
+    need(git(root, "rev-parse", "--verify", "HEAD") == head, "HEAD changed. Review the merge again")
+    if "targets" in cfg and "target_baseline" not in book:
+        # A merge can change a shared input even when it changes no file assigned to this task.
+        book["target_baseline"] = base.copy()
+    book["merged_tip"] = commit
+    for key in accepted:
+        book.setdefault("merged_paths", {})[key] = listed.get(key)
+        base.pop(key, None)
+        if key in latest:
+            base[key] = latest[key]
+    return "w1 after merging %s %s with %d files" % (name, commit[:12], len(accepted))
 
 
 def reviewers(t):
@@ -542,6 +662,9 @@ def brief(t, b, result, a, shared=None, unknown=()):
         state=result["state"],
         next=result["next"],
         paused=bool(b.get("pause")),
+        # The reason of a pause is private free text. Other reasons are fixed sentences of this program.
+        **({"reason": result["reason"][:300]} if "reason" in result and not b.get("pause") else {}),
+        **({"missing": result["missing"][:limit]} if result.get("missing") else {}),
         requirements=[identifier(r["id"]) for r in t["requirements"][:limit]],
         issues=findings,
         issue_view="snapshot" if unknown else "current",
@@ -589,6 +712,8 @@ def command(root, a):
     cmd = a.command
     if cmd == "start":
         return start(root, a)
+    if cmd == "archive" and a.unresolved and not safe(root, TASK).is_file() and safe(root, BOOK).is_file():
+        return lost(root, a)
     need(active(root), "Use start to create a managed task")
     t = read(root, TASK)
     exclusions = set() if cmd == "status" else None
@@ -694,8 +819,10 @@ def command(root, a):
             b["policies"] = [k for k in ("two_pass", "recipient", "design") if t[k]]
             b.setdefault("documents", [k for k in protected if k.endswith((".txt", ".md"))])
             b.update(E1=e, mode=t["mode"])
-            if "targets" in cfg and "baseline" not in b:
-                b["target_policy"] = digest(cfg)
+            if "baseline" not in b:
+                b["start_commit"] = start_commit(root)
+                if "targets" in cfg:
+                    b["target_policy"] = digest(cfg)
             b.setdefault("baseline", scope(files))
             for k in ("I1", "W1", "behavior"):
                 b.pop(k, None)
@@ -711,16 +838,21 @@ def command(root, a):
             workplan(t, ids, protected)
             if "relay" in t:
                 import relay
-                from coordination import conflicts
+                from coordination import exclusive
 
                 relay.check_plan(root, t)
-                need(not any(hit["approved"] for hit in conflicts(root, t)),
-                     "Shared scope overlaps an approved task. Coordinate ownership before W1")
+                exclusive(root, t, "Shared scope overlaps an approved task. Coordinate ownership before W1")
+            if getattr(a, "base", None):
+                cmd = merged(root, cfg, b, t, files, a.base)
             if not b.get("started"):
-                need(scope(files) == b["baseline"], "Reconcile early changes before first W1")
+                early = sorted(k for k in scope(files).keys() | b["baseline"].keys()
+                               if scope(files).get(k) != b["baseline"].get(k))
+                need(not early, "Reconcile early changes before first W1: " + ", ".join(early[:3])
+                     + ". Set them aside, for example with git stash, run w1 and bring them back")
             b["started"] = True
             value = plan_stamp(e, t, b["baseline"])
             if value == b.get("W1"):
+                revision(root, t, b, files, cfg)  # An unchanged plan still has to cover every changed file.
                 return {"W1": value}
             b["W1"] = value
             b.pop("behavior", None)
@@ -819,6 +951,9 @@ def status(root, t, b, files, cfg, a, exclusions):
                 state, step = "EVIDENCE_COMPLETE", "w1"
             else:
                 step = "w1"
+                if b["W1"] == plan_stamp(e, t, b["baseline"]):
+                    # Only a file outside the packages can be wrong now. Repeating W1 would change nothing.
+                    step = "restore files outside the packages or add them, then w1"
                 revision(root, t, b, files, cfg)
                 state, step = "PLAN_APPROVED", "design --record" if t["design"] else "plan"
                 routing = hasattr(a, "route_view")
@@ -834,6 +969,8 @@ def status(root, t, b, files, cfg, a, exclusions):
                     result["engineering"] = p["engineering"]
                 if p["missing"]:
                     step = "implement"
+                    if "implementation" not in p["missing"] and set(p["missing"]) & set(p["obligations"]):
+                        step = "add checks that cover the missing obligations"
                     if p["missing"] == ["documentation review"]:
                         step = "plan and finish --docs"
                     if "FULL scope review" in p["missing"]:
@@ -875,7 +1012,7 @@ def status(root, t, b, files, cfg, a, exclusions):
                                 result["W2"] = "PASS"
     except (ValueError, OSError, KeyError, TypeError, AttributeError) as exc:
         state = "STALE" if state == "STALE" else "BLOCKED"
-        result["reason"] = str(exc) if type(exc) is ValueError else "Check project files"
+        result["reason"] = str(exc) if told(exc) else "Check project files"
     if state not in ("BLOCKED", "STALE"):
         from escalation import assess
         from workspace import policy
@@ -992,13 +1129,10 @@ def approvals(root, p, obj, command, candidate, reviewer, finding, role, decisio
     used = authors(t)
     for item in reviews.values():
         person = identifier(item["reviewer"]).casefold()
-        need(
-            person not in used
-            and item["record"] == digest(obj["record"])
-            and string(item["finding"])
-            and len(item["finding"]) >= 12,
-            "Use separate independent reviewers with counterexamples",
-        )
+        need(person not in used and item["record"] == digest(obj["record"]),
+             "Use separate independent reviewers for this result. The owner, a planner or a worker cannot review it")
+        need(string(item["finding"]) and len(item["finding"]) >= 12,
+             "Describe in at least 12 characters what you checked and which counterexample you tried")
         used.add(person)
     pending = sorted(set(required) - set(reviews))
     if command == "review" and decision == "changes":

@@ -1,7 +1,9 @@
 """Exercise opt-in composition against synthetic linked worktrees only."""
 
 from pathlib import Path
+import shutil
 import sys
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_delivery
@@ -47,6 +49,103 @@ class CompositionFixture(test_preflight.Fixture):
     def ready(self, root, *options, fail=False):
         freeze(lambda *args: self.at(root, *args), self.at(root, "plan"))
         return self.at(root, "delivery", "ready", *options, fail=fail)
+
+
+class Everyday(CompositionFixture):
+    FINDER = b"\0\0\0\1Bud1" + bytes(32)
+
+    def third(self):
+        tree = self.base / "third"
+        self.git("worktree", "add", "-q", "-b", "third", str(tree), "main")
+        (tree / "base.txt").write_bytes(b"third")
+        self.git("commit", "-qam", "third", root=tree)
+        return tree
+
+    def test_a_deleted_worktree_frees_its_place(self):
+        queue = lanes.Queue(self.other)
+        queue.reserve()
+        self.assertEqual(self.queue.update("status")["position"], None)
+        self.queue.update("reserve")
+        self.assertFalse(self.queue.update("status")["ready"])
+        shutil.rmtree(self.other)
+        self.assertTrue(self.queue.update("status")["ready"])
+
+    def test_an_unclear_worktree_list_frees_nothing(self):
+        lanes.Queue(self.other).reserve()
+        self.queue.update("reserve")
+        shutil.rmtree(self.other)
+        with patch.object(lanes, "worktrees", return_value=None):
+            self.assertFalse(self.queue.update("status")["ready"])
+
+    def test_a_locked_worktree_on_a_disconnected_disk_keeps_its_place(self):
+        lanes.Queue(self.other).reserve()
+        self.queue.update("reserve")
+        self.git("worktree", "lock", "--reason", "Portable disk", str(self.other))
+        away = self.base / "away"
+        self.other.rename(away)
+        self.assertFalse(self.queue.update("status")["ready"])
+        away.rename(self.other)
+        self.git("worktree", "unlock", str(self.other))
+        self.assertFalse(self.queue.update("status")["ready"])
+        shutil.rmtree(self.other)
+        self.assertTrue(self.queue.update("status")["ready"])
+
+    def test_an_offer_of_a_deleted_worktree_is_never_combined(self):
+        third = self.third()
+        for root in (self.root, self.other, third):
+            self.ready(root)
+        shutil.rmtree(third)
+        self.assertEqual(len(self.cli("delivery", "candidates")["candidates"]), 2)
+        result = self.cli("delivery", "combine")
+        self.assertEqual(self.git("show", result["head"] + ":base.txt"), "before")
+
+    def test_batch_rechecks_sources_without_a_candidates_preview(self):
+        third = self.third()
+        for root in (self.root, self.other, third):
+            self.ready(root)
+        self.cli("turn", "join", "--job", "left")
+        self.git("worktree", "remove", str(third))
+        with patch.object(lanes, "worktrees", return_value=None):
+            self.cli("turn", "take", "--job", "left", "--batch", fail=True)
+            self.cli("delivery", "combine", fail=True)
+            self.assertEqual(len(self.cli("delivery", "candidates")["candidates"]), 3)
+        result = self.cli("turn", "take", "--job", "left", "--batch")["batch"]
+        self.assertEqual(self.git("show", result["head"] + ":base.txt"), "before")
+        self.assertEqual(len(self.cli("delivery", "candidates")["candidates"]), 2)
+
+    def test_own_records_and_finder_files_leave_a_clean_revision(self):
+        (self.root / ".DS_Store").write_bytes(self.FINDER)
+        self.assertEqual(lanes.unclean(self.root), [])
+        self.cli("turn", "join", "--job", "clean")
+        self.cli("turn", "leave", "--job", "clean")
+        for name, data in ((".DS_Store", b"input of the build"), ("app copy.py", self.FINDER), ("notes.txt", b"x")):
+            with self.subTest(name=name):
+                (self.root / name).write_bytes(data)
+                self.assertIn(name, self.cli("turn", "join", "--job", "dirty", fail=True))
+                (self.root / name).unlink()
+        self.source.write_bytes(b"state=2")
+        self.assertIn("app.py", self.cli("turn", "join", "--job", "dirty", fail=True))
+        self.git("add", "app.py")
+        self.assertIn("app.py", self.cli("turn", "join", "--job", "dirty", fail=True))
+
+    def test_a_tracked_finder_file_or_task_is_still_a_change(self):
+        (self.root / ".DS_Store").write_bytes(self.FINDER)
+        self.git("add", "-f", ".DS_Store")
+        self.assertEqual(lanes.unclean(self.root), [".DS_Store"])
+        self.git("commit", "-qm", "tracked")
+        (self.root / ".DS_Store").write_bytes(self.FINDER + b"new")
+        self.assertEqual(lanes.unclean(self.root), [".DS_Store"])
+
+    def test_the_long_check_of_another_project_is_named(self):
+        with lanes.heavy(root=self.base / "neighbour"):
+            with self.assertRaisesRegex(ValueError, "neighbour"):
+                with lanes.heavy(wait=0):
+                    self.fail("Two long checks at once")
+        # Nobody is blamed for a check that already ended, and a failed note never stops one.
+        with patch.object(lanes.Queue, "save", side_effect=OSError), lanes.heavy(root=self.base / "second"):
+            with self.assertRaises(ValueError) as caught, lanes.heavy(wait=0):
+                self.fail("Two long checks at once")
+        self.assertNotIn("neighbour", str(caught.exception))
 
 
 class Compose(CompositionFixture):

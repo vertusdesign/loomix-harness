@@ -184,7 +184,7 @@ class Inputs(unittest.TestCase):
                 self.assertEqual(t.cli("route", "ui", extra, *risk)["mode"], "FULL")
         t.file("Sources/App/UI/Welcome.swift", 'Text("Welcome")')
         result = t.cli("route", "ui", "ui-stress", "render-audit", "--with-plan")
-        self.assertIn("full_plan_pending", result)
+        self.assertEqual(result["plan"]["level"], "strict")
         self.assertEqual(result["mode"], "LITE")
         t.ui.write_bytes(b"FileManager.default.trashItem(at: url, resultingItemURL: nil)")
         self.assertEqual(t.cli("route", "ui", "ui-stress")["mode"], "FULL")

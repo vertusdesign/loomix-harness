@@ -125,6 +125,24 @@ def conflicts(root, task, records=None):
     return sorted(found, key=lambda x: x["task"].casefold())
 
 
+def exclusive(root, task, message):
+    """Refuse a second approved plan for the same scope, and name what holds it."""
+    hits = [hit for hit in conflicts(root, task) if hit["approved"]]
+    if not hits:
+        return
+    import relay
+    names = ["%s (%s)" % (hit["task"], ", ".join((hit["files"] + hit["components"] + hit["contracts"])[:3]))
+             for hit in hits[:3]]
+    text = message + ": " + ", ".join(names)
+    for hit in hits:
+        s = relay.load(root, hit["task"])
+        if not relay._present(root, s["tree"]):
+            text += (". The worktree of %s no longer exists. Its last owner closes it with relay close --task %s "
+                     "--revision %d" % (hit["task"], hit["task"], s["revision"]))
+            break
+    raise ValueError(text)
+
+
 def command(root, a):
     import flow
     from parallel import destination
@@ -163,7 +181,7 @@ def command(root, a):
         if a.integration_owner:
             flow.identifier(a.integration_owner)
         current_owner = next((r["owner"] for r in records
-                              if r["tree"] == ws.checkout(root)), None)
+                              if ws.same(r["tree"], root)), None)
         owner = a.integration_owner or current_owner
         ws.need(a.target and len(a.include) <= LIMIT and
                 len(set(k.casefold() for k in a.include)) == len(a.include),

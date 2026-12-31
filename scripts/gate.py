@@ -5,6 +5,7 @@ from contextlib import contextmanager
 import os
 import secrets
 import subprocess
+import time
 
 import admission as precheck
 import check_inputs
@@ -12,9 +13,37 @@ import worker
 from execution import qualify as verify_checkout
 
 from models import generate
-from workspace import CACHE, HOME, Stated, digest, need, parse, plan, read, safe, save
+from workspace import CACHE, HOME, Stated, digest, need, parse, plan, read, safe, save, written
 
 LIMIT = worker.PIPE_LIMIT
+
+
+class Failed(ValueError):
+    """The check ran and refused."""
+
+
+def failure(argv, code, packet=None):
+    """Say what kind of failure this is. Output can be private, so name the command that shows it."""
+    import adapter
+    import shlex
+    import re
+    ours = "{loom}/scripts/adapter.py" in argv
+    human = adapter.direct(argv) if ours and "junit" not in argv else None
+    reason = adapter.REASONS.get(code) if ours else None
+    if ours and code == 25:
+        return reason + ". Compare them with references/test-adapters.md"
+    why = reason or "It ended with exit code %d" % code
+    # A command can contain an inline program, private arguments or a temporary output path.
+    # Render only the built-in discovery forms and simple local Python file invocations.
+    show = human
+    if (not show and len(argv) >= 2 and argv[0] == "{python}" and argv[-1].endswith(".py")
+            and not argv[-1].startswith("-") and set(argv[1:-1]) <= {"-I", "-B", "-S"}):
+        show = ["python" if os.name == "nt" else "python3", *argv[1:]]
+    if not show or not all(re.fullmatch(r"[\w./*-]+", arg) for arg in show):
+        return why + ". Review the configured command in .loom/project.json and run it privately"
+    needs = "" if human or not packet else " with %s on standard input" % (
+        json.dumps(packet) if set(packet) == {"id"} else "the packet from references/test-adapters.md")
+    return "%s. To see the output run `%s`%s" % (why, shlex.join(show), needs)
 
 
 def invoke(c, root, packet, *, isolated=False, owner=None):
@@ -40,14 +69,19 @@ def invoke(c, root, packet, *, isolated=False, owner=None):
                 timeout=c.get("timeout_seconds", 300),
                 env=env,
             )
-        need(result.returncode == 0 and len(result.stdout) <= LIMIT, "Process failed")
+        if result.returncode:
+            raise Failed("Check failed: %s. %s" % (c["id"], failure(c["argv"], result.returncode, packet)))
+        need(len(result.stdout) <= LIMIT, "Too much output")
         return parse(result.stdout.decode("utf8"))
     except worker.Pending:
         raise
+    except Failed as error:
+        raise ValueError(str(error)) from None
     except subprocess.TimeoutExpired:
         raise ValueError("Adapter timed out: " + c["id"] + ". Review timeout_seconds in .loom/project.json") from None
     except (OSError, subprocess.SubprocessError, ValueError):
-        raise ValueError("Check failed or returned invalid JSON: " + c["id"]) from None
+        raise ValueError("Check did not start or returned invalid JSON: %s. Compare its output with references/test-adapters.md"
+                         % c["id"]) from None
 
 
 class EnvironmentBlocked(Stated):
@@ -63,21 +97,30 @@ def observing(root, cfg, name):
     import targets
     prior = targets.failures(root, create=True)
     targets.mark(root, {**prior, name: secrets.token_hex(16)})
-    yield
+    try:
+        yield
+    except EnvironmentBlocked:
+        # The adapter tested nothing. That says as little about older evidence as not starting it.
+        targets.mark(root, prior)
+        raise
     targets.mark(root, prior)
 
 
-def counts(data, name):
+def available(data, name):
+    """Every kind of adapter can say that it could not start."""
     if data == {"blocked": "environment"}:
         raise EnvironmentBlocked("Required environment unavailable: " + name)
-    need(
-        type(data) is dict
-        and set(data) == {"passed", "failed", "skipped"}
-        and all(type(n) is int for n in data.values())
-        and data["passed"] > 0
-        and data["failed"] == data["skipped"] == 0,
-        "Incomplete or skipped: " + name,
-    )
+    return data
+
+
+def counts(data, name):
+    available(data, name)
+    text = "Incomplete or skipped: " + name
+    need(type(data) is dict and set(data) == {"passed", "failed", "skipped"}
+         and all(type(n) is int for n in data.values()),
+         text + ". It must report passed, failed and skipped as whole numbers. See references/test-adapters.md")
+    need(data["passed"] > 0 and data["failed"] == data["skipped"] == 0,
+         text + ". It reported passed %(passed)d, failed %(failed)d, skipped %(skipped)d" % data)
 
 
 def metrics(m):
@@ -163,6 +206,7 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket,
     from preflight import Diagnostics, required
 
     key = p["candidate"]
+    since = time.time()
     record = dict(candidate=key, run=attempt.row["run"], checks={}, models={})
     if stamp:
         record["freeze"] = digest(stamp)
@@ -239,7 +283,7 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket,
                 if name in models:
                     c = models[name]
                     m = generate(c["graph"])
-                    actual = invoke(c, root, dict(id=name, routes=m["routes"]))
+                    actual = available(invoke(c, root, dict(id=name, routes=m["routes"])), name)
                     need(actual == m["expected"], "State trace mismatch: " + name)
                     record["models"][name] = metrics(m)
                 else:
@@ -247,7 +291,7 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket,
                     views = cfg.get("admission", {}).get("precision", {}).get("views", {}).get(name)
                     if views:
                         packet["views"] = views
-                    result = invoke(checks.get(name) or early[name], root, packet)
+                    result = available(invoke(checks.get(name) or early[name], root, packet), name)
                     if views:
                         import precision
                         need(type(result) is dict, "Expected render evidence")
@@ -259,7 +303,8 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket,
                     if name in checks or selected is not None:
                         record["checks"][name] = result
         with attempt.stage("recheck"):
-            need(plan(root, p["level"])[0] == p, "Project changed while testing")
+            if plan(root, p["level"])[0] != p:
+                raise ValueError("Project changed while testing" + written(root, since))
             if selected is None:
                 need(p["checks"] or p["models"], "No tests configured")
                 validate(record, p, cfg)
@@ -288,6 +333,7 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket,
     status = "qualified" if qualify else "tested" if selected is None else "preflight-passed"
     attempt.finish(status)
     if selected is None:
+        check_inputs.remember(root, cfg)
         save(root, path, dict(status=status, record=record, proof=digest([status, record])))
     return dict(status=status, **record)
 
@@ -313,9 +359,12 @@ def evidence(root, p, cfg, command, candidate=None, reviewer=None, finding=None,
     worker.ensure_clear(root)
     key = p["candidate"]
     path = CACHE + key + ".json"
-    need(not p["missing"] and safe(root, path).is_file(), "No complete evidence. Run qualify")
+    if p["missing"] or not safe(root, path).is_file():
+        other = check_inputs.explain(check_inputs.drift(root, cfg))
+        raise ValueError("No complete evidence. " + (other or "Run qualify"))
     obj = read(root, path)
     if command == "review":
+        finding = " ".join(finding.split())
         precheck.verdict(decision, finding)
     need(obj["status"] != "rejected", "The final review requested changes. Use admit reopen with the cause and fix them")
     need(obj["status"] in ("qualified", "reviewing", "reviewed", "sealed"), "Rerun qualify")

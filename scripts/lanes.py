@@ -1,6 +1,6 @@
 """Cooperative integration queue. Standalone so native runners can use the same protocol."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack, suppress
 import errno
 from hashlib import sha256
 import json
@@ -62,8 +62,21 @@ def plain(path, folder=False):
             and (stat.S_ISDIR(info.st_mode) if folder else
                  stat.S_ISREG(info.st_mode) and info.st_nlink == 1), "Unsafe queue path")
     if os.name != "nt":
-        require(info.st_uid == os.getuid() and not info.st_mode & 0o022, "Unsafe queue owner")
+        require(info.st_uid == os.getuid() and not info.st_mode & (0o002 if alone(info.st_gid) else 0o022),
+                "Unsafe queue owner. Other accounts can change this. Check it, then run chmod go-w " + str(path))
     return True
+
+
+def alone(gid):
+    """Many Linux systems give every person a group of their own. It opens nothing to anybody else."""
+    import grp
+    import pwd
+    try:
+        me, group = pwd.getpwuid(os.getuid()), grp.getgrgid(gid)
+    except KeyError:
+        return False
+    return (gid == me.pw_gid and group.gr_name == me.pw_name and set(group.gr_mem) <= {me.pw_name}
+            and not any(other.pw_gid == gid and other.pw_uid != me.pw_uid for other in pwd.getpwall()))
 
 
 @contextmanager
@@ -131,7 +144,7 @@ def _runner_dir(root, cfg):
         import relay
         import workspace as ws
         require(root is not None, "Supply the checkout root for the project runner pool")
-        common, _ = relay.git_dirs(Path(root).resolve(strict=True), observe=True)
+        common, _ = relay.layout(Path(root).resolve(strict=True))
         primary = common.parent
         require(ws.safe(primary, ws.CONFIG).is_file(),
                 "Use a bound primary Git checkout or set " + RUNNER_ENV)
@@ -174,12 +187,170 @@ def runner_state_dir(root=None, cfg=None):
 
 
 @contextmanager
-def heavy(wait=30, *, folder=None):
+def heavy(wait=30, *, folder=None, root=None):
     # One heavy coordinator per shared pool. Workers belong to its native pool.
     if folder is None:
         folder = runner_state_dir()
-    with lock(folder, "heavy", wait) as elapsed:
-        yield elapsed
+    note = folder / "heavy.owner"
+    with ExitStack() as held:
+        try:
+            elapsed = held.enter_context(lock(folder, "heavy", wait))
+        except Denied:
+            raise
+        except ValueError as error:
+            raise ValueError(str(error) + _holder(note)) from None
+        # The note only helps others. It must never stop a check or outlive it.
+        try:
+            note.unlink(missing_ok=True) if root is None else Queue.save(note, dict(project=str(root)))
+        except (OSError, ValueError):
+            pass
+        try:
+            yield elapsed
+        finally:
+            with suppress(OSError):
+                note.unlink(missing_ok=True)
+
+
+def _holder(note):
+    """Name the project that runs the long check. This is a hint and proves nothing."""
+    try:
+        if plain(note) and note.stat().st_size <= 8192:
+            project = json.loads(note.read_bytes())["project"]
+            return " in " + (project if project.isprintable() else ascii(project))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return ""
+
+
+# Finder writes the view settings of a folder into a file with this header.
+FINDER = b"\0\0\0\1Bud1"
+RECORDS = {".loom/task.json", ".loom/incoming.json", ".loom/design.json"}
+
+
+def finder(path):
+    """Is this Finder's own ordinary file, and not an input that only borrows its name?"""
+    try:
+        info = path.lstat()
+        if path.name != ".DS_Store" or not stat.S_ISREG(info.st_mode):
+            return False
+        with path.open("rb") as stream:
+            return stream.read(len(FINDER)) == FINDER
+    except OSError:
+        return False
+
+
+def unclean(root, *more):
+    """Uncommitted files. The untracked task records belong to Loomix and stay in the candidate anyway."""
+    odd = []
+    for row in git(root, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", *more,
+                   raw=True).decode("utf8", "replace").split("\0"):
+        mark, name = row[:3], row[3:]
+        if row and not (mark in ("?? ", "!! ") and (name in RECORDS or finder(root / name))):
+            odd.append(name)
+    return odd
+
+
+def committed(root, message, *more):
+    """Name what is still open. A plain refusal leaves the author guessing."""
+    odd = unclean(root, *more)
+    require(not odd, message + ". Check " + ", ".join(odd[:3])
+            + (" and %d more" % (len(odd) - 3) if len(odd) > 3 else ""))
+
+
+def listing(root):
+    """Git's records of the worktrees of this repository. The first line of each holds the path."""
+    words = {"worktree", "HEAD", "branch", "detached", "bare", "locked", "prunable"}
+    try:
+        rows, end = git(root, "worktree", "list", "--porcelain", "-z"), "\0"
+    except ValueError:
+        # Git before 2.36 has no -z here. A name with a line break would add an unknown line.
+        rows, end = git(root, "worktree", "list", "--porcelain"), "\n"
+    blocks = [block.split(end) for block in rows.split(end * 2) if block.strip(end)]
+    require(all(lines[0].startswith("worktree ") and (end == "\0" or {x.partition(" ")[0] for x in lines} <= words)
+                for lines in blocks), "Unclear list of Git worktrees")
+    return blocks
+
+
+def checkouts(root):
+    """Existing checkouts of this repository as Git lists them. Is that list also complete?"""
+    found, complete = [], True
+    for lines in listing(root):
+        path = Path(lines[0][len("worktree "):])
+        if "bare" in lines[1:]:
+            continue
+        try:
+            if (path / ".git").exists():
+                found.append(path.resolve())
+            else:
+                # A submodule or a separate Git folder is listed by another name. The lock is Git's own mark
+                # for a worktree on a disk that is not always connected.
+                complete &= not path.is_dir() and not any(line.partition(" ")[0] == "locked" for line in lines[1:])
+        except OSError:
+            complete = False  # Another account or a protected folder. It exists, but nothing more is known.
+    return found, complete
+
+
+def worktrees(root):
+    """All checkouts, or None where the list cannot prove that a missing one was deleted."""
+    found, complete = checkouts(root)
+    return found if complete else None
+
+
+def _working(root, remote):
+    """Is this remote another working checkout? Its HEAD is then whatever branch somebody opened there."""
+    try:
+        path = root / git(root, "config", "--local", "--get", "remote.%s.url" % remote).removeprefix("file://")
+        return (path / ".git").exists() or (path / "config").is_file() and git(
+            root, "config", "--file", str(path / "config"), "--type=bool", "--get", "core.bare") != "true"
+    except (ValueError, OSError):
+        return True
+
+
+def tracked(root):
+    """The fetched branches of every remote as {remote: {branch: ref}}. A remote name can contain a slash."""
+    found = {name: {} for name in git(root, "remote").splitlines()}
+    for row in git(root, "for-each-ref", "--format=%(refname) %(symref)", "refs/remotes").splitlines():
+        name, _, target = row.partition(" ")
+        short = name[len("refs/remotes/"):]
+        remote = max((r for r in found if short.startswith(r + "/")), key=len, default=short.partition("/")[0])
+        found.setdefault(remote, {})[short[len(remote) + 1:]] = target or name
+    return found
+
+
+def integrates(cfg):
+    branch = cfg.get("delivery") or cfg.get("execution", {}).get("branch")
+    return branch if type(branch) is str else None
+
+
+def mainline(root, cfg):
+    """Remote copies of the branch that this project integrates into, as last fetched. A commit must be in all."""
+    branch, refs, found = integrates(cfg), {}, tracked(root)
+    for remote, leaves in found.items():
+        names = [branch] if branch else ["main", "master"]
+        if not branch and "HEAD" in leaves and not _working(root, remote):
+            names.insert(0, leaves["HEAD"][len("refs/remotes/" + remote + "/"):])
+        refs[remote] = next((leaves[leaf] for leaf in names if leaf in leaves), None)
+    # In a fork the project itself is "upstream" by convention. Anybody can push own work to the fork.
+    if "upstream" in refs:
+        refs = {"upstream": refs["upstream"]}
+    # A fork cannot establish integration while another required remote has no known main.
+    return sorted(refs.values()) if all(refs.values()) else []
+
+
+def unknown_main(root, cfg):
+    """Say how to name the main branch if no fetched one was found."""
+    found = tracked(root)
+    names = ["upstream"] if "upstream" in found else sorted(found, key=lambda name: (name != "origin", name))
+    branch = integrates(cfg)
+    if branch:
+        return "No fetched branch %s of %s is known here. Run git fetch %s, or push the branch first" % (
+            branch, " or ".join(names), names[0])
+    return ("No main branch of %s is known here. Run git fetch %s and git remote set-head %s --auto, or set delivery "
+            "in .loom/project.json" % (" or ".join(names), names[0], names[0]))
+
+
+def contains(root, ref, commit):
+    return git(root, "rev-list", "--count", ref + ".." + commit) == "0"
 
 
 class Queue:
@@ -192,7 +363,9 @@ class Queue:
         require(shared.is_dir() and shared.resolve() == shared, "Unsafe Git directory")
         self.folder = shared / "loomix-integration-v1"
         self.key = sha256(branch.encode()).hexdigest()
-        self.owner = digest(self.root)
+        # Another letter case can open the same folder. Use the name that Git lists.
+        listed, _ = checkouts(self.root)
+        self.owner = digest(next((p for p in listed if os.path.samefile(p, self.root)), self.root))
         self.ref = "refs/heads/" + branch
 
     def revisions(self):
@@ -232,6 +405,12 @@ class Queue:
         path = self.folder / (self.key + ".json")
         prior = self.read(path)
         rows = [r for r in prior if r["expires"] > now and r["base"] == base]
+        if any(r["owner"] != self.owner for r in rows):
+            # A deleted worktree cannot integrate. Its place must not block the others for two hours.
+            listed = worktrees(self.root)
+            if listed is not None:
+                present = {self.owner, *map(digest, listed)}
+                rows = [r for r in rows if r["owner"] in present]
         if rows != prior:
             self.save(path, rows)
         return rows, prior
@@ -271,8 +450,9 @@ class Queue:
             if action == "reserve" and before_reserve:
                 before_reserve(self, head, now)
             if action in ("reserve", "check"):
-                require(head != base and not git(self.root, "status", "--porcelain", "-uall"),
-                        "Freeze a clean candidate in a separate worktree")
+                message = "Freeze a clean candidate in a separate worktree"
+                require(head != base, message + ". This one has no commit beyond " + self.ref[len("refs/heads/"):])
+                committed(self.root, message)
                 require(expected is None or (mine and (head, base, mine["ticket"]) == expected),
                         "Candidate or destination changed. Integrate and recheck")
                 require(len(include) <= 32 and len(set(include)) == len(include),

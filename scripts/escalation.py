@@ -4,6 +4,7 @@ from pathlib import PurePosixPath
 import re
 
 import model_policy as mp
+from profiles import INERT
 
 
 # Only path segments and structured identifiers in the current work package.
@@ -43,7 +44,9 @@ def _scope(task, changed, raise_to):
     if task.get("recipient") or task.get("two_pass"):
         raise_to("specialist", "multiple-stages")
     words = set()
-    for name in runtime | components | contracts:
+    # A renamed button in payment.strings needs a proofreader, not an architect of payments.
+    named = {p for p in runtime if PurePosixPath(p).suffix.lower() not in INERT}
+    for name in named | components | contracts:
         # Handle both camelCase and names such as OAuthMiddleware.
         for piece in re.split(r"[^a-zA-Z0-9]+", name):
             words.add(piece.lower())

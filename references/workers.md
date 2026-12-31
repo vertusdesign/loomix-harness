@@ -14,7 +14,18 @@ The [worker supervisor](../scripts/worker.py) records a private pending marker b
 
 A confirmed shutdown releases the reservation and permits ordinary temporary cleanup. The failed run still needs investigation and a fresh pass. If a macOS sandbox refuses both signal 0 and `ps`, Loomix reaps the finished child and requires the process group to disappear. Two refused probes alone confirm nothing. If termination or pipe closure is uncertain, Loomix reports **Worker shutdown pending** and retains the marker and affected scratch areas. Loss of the coordinator can also leave a pending marker. Never treat an unlocked resource, a quiet log, a timeout or an old PID as proof of completion.
 
+## What Loomix clears by itself
+
+The next check removes a leftover marker if this computer can prove that the job ended. An empty marker or one ending in `-uncertain.pending` requires manual recovery because recording the last observation failed. Look for the original name without `-uncertain` in the shared pool. For ordinary markers one of these two facts is enough.
+
+- The same computer has restarted since the launch.
+- The coordinator no longer exists and neither does the whole process group or job leader that it started.
+
+The marker names the computer, its start and, on Linux, the PID namespace. A marker from another computer or container stays. Give cloned virtual machines their own machine ID or name, otherwise they look like one computer. So does a marker from an older Loomix, one whose process number is in use again or one that the system refuses to answer about. On Windows only the process facts count. If Loomix itself reported an uncertain end, for example because a helper kept the output open, the marker says so. Then only a restart of the computer or a person clears it. A helper that left its group and closed the output stays invisible here, which is why adapters must not start one.
+
 ## Recover one interrupted job
+
+These steps apply when Loomix cannot prove the end of the job and keeps the hold.
 
 1. Stop retries and retain the checkout, matching scratch areas and local evidence. Locate the named `.worker-*.pending` file in `.loom/local/workers` in the owning checkout. A direct call in an unbound disposable directory keeps the marker at its root. A participating [resource pool](resources.md#choose-one-runner-folder) also uses the same filename in the runner folder selected at launch. Resolve pending work there before changing the folder. A pool marker contains one byte and is locked while supervised. The message names the project that started the job. This is a hint and proves nothing about the process.
 2. Reconcile the exact coordinator and job with the operating system or native host. Check creation times, job or process-group membership, live descendants, open handles, ongoing writes and any native scheduler. PIDs can be reused. Never signal a number copied from a marker or use a broad process-name match. If ownership or shutdown is uncertain, keep the hold and obtain host-level help.

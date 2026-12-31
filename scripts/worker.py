@@ -34,6 +34,78 @@ class Pending(ValueError):
     """There is no positive shutdown evidence. Keep the marker and scratch data."""
 
 
+def _place():
+    """Name this computer, its current start and process namespace. A PID means something only there."""
+    host = boot = space = None
+    try:
+        if sys.platform == "darwin":
+            import ctypes as c
+            system, value, size = c.CDLL(None), c.create_string_buffer(64), c.c_size_t(64)
+            if system.sysctlbyname(b"kern.bootsessionuuid", value, c.byref(size), None, c.c_size_t(0)) == 0:
+                boot = value.value.decode("ascii")
+            raw = c.create_string_buffer(16)
+            if system.gethostuuid(raw, (c.c_long * 2)(5, 0)) == 0:
+                host = raw.raw.hex()
+        elif sys.platform.startswith("linux"):
+            boot = Path("/proc/sys/kernel/random/boot_id").read_text("ascii").strip()
+            # Cloned virtual machines can share the ID. Another name keeps the marker.
+            host = Path("/etc/machine-id").read_text("ascii").strip() + " " + os.uname().nodename
+            space = os.readlink("/proc/self/ns/pid")
+        elif os.name == "nt":
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Cryptography", 0,
+                                winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
+                host = str(winreg.QueryValueEx(key, "MachineGuid")[0])
+    except (OSError, AttributeError, UnicodeError):
+        pass
+    return dict(host=ws.digest(host) if host else None, boot=boot or None, space=space)
+
+
+def _gone(pid, group=False):
+    """Positive evidence only. A reused number or a refused question keeps the hold."""
+    if type(pid) is not int or pid <= 1:
+        return False
+    if os.name == "nt":
+        return _exited(pid)
+    try:
+        (os.killpg if group else os.kill)(pid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        pass
+    return False
+
+
+def _over(facts):
+    """Did a lost job end? Its computer restarted, or its coordinator and whole process group are gone."""
+    if type(facts) is not dict or not facts.get("host"):
+        return False
+    here = _place()
+    if facts["host"] != here["host"] or facts.get("space") != here["space"]:
+        return False  # Another computer, a container or a virtual machine shares this folder.
+    if facts.get("boot") != here["boot"]:
+        return bool(facts.get("boot") and here["boot"])
+    if facts.get("open"):
+        return False  # Loomix itself saw that something was still running. The process group cannot show it.
+    return _gone(facts.get("coordinator")) and _gone(facts.get("leader"), group=True)
+
+
+def _facts(path):
+    """Read a marker or an owner note. Later lines add what became known after the launch."""
+    try:
+        ws.need(path.stat().st_size <= 65536, "Oversized worker record")
+        text = path.read_bytes()
+        try:
+            return json.loads(text)
+        except ValueError:
+            facts = {}
+            for line in text.splitlines():
+                facts.update(json.loads(line))
+            return facts
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
 def _folder(root):
     return ws.safe(root, ".loom/local/workers") if ws.safe(root, ws.CONFIG).is_file() else root
 
@@ -43,9 +115,12 @@ def ensure_clear(root):
     with _LOCK:
         folder = _folder(Path(root))
         if folder.exists():
-            for path in folder.iterdir():
+            for path in list(folder.iterdir()):
                 if path.name.startswith(".worker-") and path.name.endswith(".pending") and path not in _ACTIVE:
-                    raise Pending(_HOLD + " (" + path.name + ")")
+                    if not path.name.endswith("-uncertain.pending") and _over(_facts(path)):
+                        ws.safe(folder, path.name).unlink(missing_ok=True)
+                        continue
+                    raise Pending(_HOLD + " (" + str(path) + ")")
 
 
 @contextmanager
@@ -57,7 +132,7 @@ def _record(root):
         folder = _folder(root)
         folder.mkdir(mode=0o700, exist_ok=True, parents=True)
         path = folder / (".worker-" + secrets.token_hex(16) + ".pending")
-        details = dict(coordinator=os.getpid(), started=time.time_ns(), pooled=bool(shared),
+        details = dict(_place(), coordinator=os.getpid(), started=time.time_ns(), pooled=bool(shared),
                        scratch=getattr(_LOCAL, "scratch", []))
         with path.open("xb") as marker:
             marker.write(ws.raw(details) + b"\n")
@@ -72,7 +147,8 @@ def _record(root):
     except Pending:
         clear = not reserved
         if reserved:
-            raise Pending(_HOLD + " (" + path.name + ")") from None
+            hold = _uncertain(path, shared)
+            raise Pending(_HOLD + " (" + hold.name + ")") from None
         raise
     finally:
         with _LOCK:
@@ -93,8 +169,12 @@ def _pool_clear(folder):
     for name in names:
         if name.endswith(".pending"):
             with reader(ws.safe(folder, name)) as marker:
-                if not writer_present(marker):
-                    raise Pending(_HOLD + " (" + name + _owner_of(folder, name) + ")")
+                held = writer_present(marker)
+            if not held:
+                if not _over(_facts(ws.safe(folder, _note(name)))):
+                    raise Pending(_HOLD + " (" + str(folder / name) + _owner_of(folder, name) + ")")
+                ws.safe(folder, name).unlink(missing_ok=True)
+                ws.safe(folder, _note(name)).unlink(missing_ok=True)
         elif (re.fullmatch(r"\.worker-[0-9a-f]{32}\.owner", name)
               and name[:-len("owner")] + "pending" not in names):
             ws.safe(folder, name).unlink()  # Its marker was already recovered.
@@ -113,6 +193,44 @@ def _owner_of(folder, name):
         return ", started in " + (project if project.isprintable() else ascii(project))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return ""
+
+
+def _add(folder, name, **facts):
+    """Add to the shared note what became known, so another project can judge a lost job later."""
+    try:
+        ws.save(folder, _note(name), dict(ws.read(folder, _note(name)), **facts))
+        return True
+    except (OSError, ValueError, TypeError):
+        return False  # Without the leader a lost job only waits for a person.
+
+
+def _uncertain(path, shared):
+    """Record that the end is uncertain. Only a restart of this computer settles it without a person."""
+    hold = path
+    try:
+        with ws.safe(path.parent, path.name).open("ab") as marker:
+            marker.write(ws.raw({"open": True}) + b"\n")
+            marker.flush()
+            os.fsync(marker.fileno())
+    except (OSError, ValueError):
+        # A full disk can leave the earlier, incomplete process facts readable.
+        # Keep the hold but remove any basis for automatic retirement.
+        try:
+            with ws.safe(path.parent, path.name).open("r+b") as marker:
+                marker.truncate(0)
+                os.fsync(marker.fileno())
+        except (OSError, ValueError):
+            # A read-only marker may still have a writable parent. Preserve it for manual recovery.
+            try:
+                hold = ws.safe(path.parent, path.name).rename(path.with_name(path.stem + "-uncertain.pending"))
+            except (OSError, ValueError):
+                pass
+    if shared and not _add(shared, path.name, open=True):
+        try:
+            ws.safe(shared, _note(path.name)).unlink(missing_ok=True)  # No facts prove nothing.
+        except (OSError, ValueError):
+            pass
+    return hold
 
 
 @contextmanager
@@ -144,7 +262,7 @@ def _reservation(folder, name, root):
             marker.flush()
             os.fsync(marker.fileno())
             try:
-                ws.save(folder, _note(name), dict(project=str(root)))
+                ws.save(folder, _note(name), dict(_place(), project=str(root), coordinator=os.getpid()))
             except (OSError, ValueError):
                 pass  # Without the note a stuck slot is only harder to find.
         clear = True
@@ -386,6 +504,18 @@ if os.name == "nt":
     _open = _bind("OpenThread", [win.DWORD, win.BOOL, win.DWORD], win.HANDLE)
     _owner = _bind("GetProcessIdOfThread", [win.HANDLE], win.DWORD)
     _resume = _bind("ResumeThread", [win.HANDLE], win.DWORD)
+    _process = _bind("OpenProcess", [win.DWORD, win.BOOL, win.DWORD], win.HANDLE)
+    _wait = _bind("WaitForSingleObject", [win.HANDLE, win.DWORD], win.DWORD)
+
+    def _exited(pid):
+        """The job ends with its coordinator, because closing the last handle stops every member."""
+        handle = _process(0x00100000, False, pid)  # SYNCHRONIZE
+        if not handle:
+            return ct.get_last_error() == 87  # ERROR_INVALID_PARAMETER means that no such process exists.
+        try:
+            return _wait(handle, 0) == 0
+        finally:
+            _close(handle)
 
     class _Limits(ct.Structure):
         _fields_ = [("times", ct.c_int64 * 2), ("flags", win.DWORD), ("working", ct.c_size_t * 2),
@@ -504,7 +634,7 @@ def _pipe(stream, key, data, results):
             results["error"] = True
 
 
-def _execute(job, process, data, timeout, record):
+def _execute(job, process, data, timeout, record, shared=None):
     deadline = time.monotonic() + timeout
     results, threads = {}, []
     clean = False
@@ -514,6 +644,8 @@ def _execute(job, process, data, timeout, record):
             marker.write(ws.raw({"leader": process.pid}) + b"\n")
             marker.flush()
             os.fsync(marker.fileno())
+        if shared:
+            _add(shared, record.name, leader=process.pid)
         for name in ("stdout", "stderr", "stdin"):
             stream = getattr(process, name)
             if stream is not None:
@@ -583,7 +715,7 @@ def _run(args, cwd, timeout, owner, input, check, kwargs):
                 process = subprocess.Popen(args, cwd=cwd, **job.options, **kwargs)
             except (KeyboardInterrupt, SystemExit):
                 raise Pending(_HOLD) from None
-            result = _execute(job, process, input, timeout, record)
+            result = _execute(job, process, input, timeout, record, shared)
         finally:
             job.close()
     if check:

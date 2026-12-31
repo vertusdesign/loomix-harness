@@ -2,6 +2,20 @@
 
 Review the runner, project code, environment and inputs before [qualification](acceptance.md). The [built-in adapter](../scripts/adapter.py) runs trusted tools locally. Use an isolated environment without credentials, private data or network access. A passing count describes the run the adapter saw. Review the expected coverage separately.
 
+## Read a failure
+
+The adapter keeps test output private. Its exit code identifies the kind of problem. For ordinary Python scripts and built-in discovery, the failure can show a command to run privately. For inline code or custom arguments, inspect the check in `.loom/project.json`. Keep its output out of shared logs.
+
+| Exit code | Reason |
+|---|---|
+| 1 | Some tests failed, a test file could not be loaded or the test program stopped |
+| 20 | A test was skipped, expected to fail or did not finish |
+| 21 | Tests that this adapter does not run, such as pytest functions or replaced methods |
+| 22 | No tests were found |
+| 23 | The test program was not found or could not start |
+| 24 | The report is missing, incomplete or lists skipped tests |
+| 25 | Wrong adapter arguments. No tests ran |
+
 ## Python unittest
 
 Use this check argument list for standard-library discovery.

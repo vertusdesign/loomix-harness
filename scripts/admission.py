@@ -4,8 +4,10 @@ import re
 import secrets
 import sys
 import shutil
+import time
 from contextlib import contextmanager, nullcontext
 
+import check_inputs
 import flow
 import workspace as ws
 from workspace import need
@@ -189,7 +191,8 @@ def recovery(root, p, cfg, state, step):
 
 
 def note(text):
-    need(flow.string(text) and 12 <= len(text) <= 1000, "Record a specific finding or reason")
+    text = " ".join(text.split()) if type(text) is str else text
+    need(flow.string(text) and 12 <= len(text) <= 1000, "Record a specific finding or reason in 12 to 1000 characters")
     return text
 
 
@@ -244,9 +247,11 @@ def review(root, p, cfg, a):
         old = dict(candidate=a.candidate, git=rev, level=p["level"], authors=sorted(authors),
                    reviews={}, nonce=secrets.token_hex(16), epoch=old.get("epoch"), cause=old.get("cause"))
     entries = old["reviews"]
-    need(old["authors"] == sorted(authors) and a.role not in entries and who not in authors
-         and who not in {r["reviewer"].casefold() for r in entries.values()},
-         "Use separate independent reviewers and a consistent author")
+    need(old["authors"] == sorted(authors), "The authors of this work changed. Use the same author as in the first review")
+    need(a.role not in entries, "The %s review of this candidate is already recorded" % a.role)
+    need(who not in authors, "%s wrote or planned this work. Use an independent reviewer" % a.reviewer)
+    need(who not in {r["reviewer"].casefold() for r in entries.values()},
+         "%s already reviewed this candidate in another role. Use a separate reviewer" % a.reviewer)
     entries[a.role] = dict(reviewer=a.reviewer, decision=a.decision,
                            finding=verdict(a.decision, note(a.finding)))
     if task and "relay" in task:
@@ -255,6 +260,7 @@ def review(root, p, cfg, a):
     old["status"] = "changes" if a.decision == "changes" else "pending" if pending else "frozen"
     ws.safe(root, flow.ACCEPTED).unlink(missing_ok=True)
     write(root, p, old)
+    check_inputs.remember(root, cfg)
     return dict(status=old["status"], candidate=a.candidate, pending=pending, admission=False)
 
 
@@ -280,8 +286,11 @@ def slots(root, p, cfg, names, attempt=None, *, isolated=False, probe=False):
             return check_inputs.measure(root, cfg, batch) == {n: p["inputs"][n] for n in batch}
 
         need(current(), "Project or adapter inputs changed while waiting. Review the new plan")
+        since = time.time()
         yield grant
-        need(current(), "Project changed during readiness" if probe else "Project changed while testing")
+        if not current():
+            raise ValueError(("Project changed during readiness" if probe else "Project changed while testing")
+                             + ws.written(root, since))
 
 
 def readiness(root, p, cfg, attempt=None):
@@ -388,6 +397,10 @@ def command(root, a):
                                                   and data.get("git") != carried(root, p, cfg, data)):
         reviewed = {}
     advice = recovery(root, p, cfg, state, step)
+    if data.get("candidate") != p["candidate"] and state != "INCOMPLETE":
+        other = check_inputs.explain(check_inputs.drift(root, cfg))
+        if other:
+            advice, step = other, "inspect-environment"
     level = data.get("level")
     if data.get("candidate") != p["candidate"] and level in ws.LEVELS and level != p["level"] and a.level is None:
         advice = "the recorded reviews belong to --level %s. Repeat this command with that level first" % level

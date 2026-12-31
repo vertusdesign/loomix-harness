@@ -54,7 +54,13 @@ class Inventory(unittest.TestCase):
         self.assertEqual(set(snapshot), set(ws.inventory(self.root, False)))
         self.write(".loom/extra.tmp")
         self.assertNotEqual(ws.plan(self.root)[0]["candidate"], initial["candidate"])
+        # A shared settings file joins the candidate. A new rule file also needs adapt.
+        before = ws.plan(self.root)[0]
         self.write(".claude/settings.json")
+        after = ws.plan(self.root)[0]
+        self.assertEqual(after["files"], before["files"] + 1)
+        self.assertNotEqual(after["candidate"], before["candidate"])
+        self.write("source/CLAUDE.md")
         with self.assertRaisesRegex(ValueError, "drift"):
             ws.plan(self.root)
 

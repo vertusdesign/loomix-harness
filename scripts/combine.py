@@ -66,10 +66,10 @@ def clean(root):
     need(tracked and all(line.startswith(("H 100644 ", "H 100755 ")) for line in tracked),
          "Check sparse, hidden, linked or unmerged index entries")
     names = {ws.portable(line.split("\t", 1)[1]) for line in tracked}
-    need(set(ws.inventory(root, False, include_ignored=True)) - {flow.TASK} <= names,
-         "Check ignored candidate inputs before offering")
-    need(not git(root, "status", "--porcelain", "-uall", "--ignore-submodules=all"),
-         "Offer only a clean, committed revision")
+    extra = sorted(name for name in set(ws.inventory(root, False, include_ignored=True)) - names - {flow.TASK}
+                   if not lanes.finder(root / name))
+    need(not extra, "Check ignored candidate inputs before offering: " + ", ".join(extra[:3]))
+    lanes.committed(root, "Offer only a clean, committed revision", "--ignore-submodules=all")
 
 
 def canonical(name):
@@ -278,6 +278,24 @@ def rebuild_source(root, cfg, level, head, base):
                 original_base=old)
 
 
+def offers(queue, *, assembling):
+    """Read the registry under the queue lock. An offline tree keeps its offer but cannot join a batch."""
+    path = registry(queue)
+    prior = load(path, queue.key)
+    mine = ws.checkout(queue.root)
+    if all(r["owner"] == mine for r in prior):
+        return prior
+    listed = lanes.worktrees(queue.root)
+    if listed is None:
+        need(not assembling, "Cannot verify the offering worktrees. Restore access before combining")
+        return prior
+    present = {mine, *map(ws.checkout, listed)}
+    kept = [r for r in prior if r["owner"] in present]
+    if kept != prior:
+        save(path, queue.key, kept)
+    return kept
+
+
 def command(root, a, cfg, branch):
     need(branch == cfg.get("delivery") and not a.include, "Use configured delivery without --include")
     need(a.action == "ready" or not (a.component or a.contract), "Declare scopes with delivery ready")
@@ -289,7 +307,7 @@ def command(root, a, cfg, branch):
         head, base = queue.revisions()
         now = int(time.time())
         live, _ = queue.current(base, now)
-        prior = load(path, queue.key)
+        prior = offers(queue, assembling=a.action == "combine")
         rows = [r for r in prior if r["issued"] <= now < r["expires"]]
         if rows != prior:
             save(path, queue.key, rows)
