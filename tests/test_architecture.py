@@ -183,7 +183,12 @@ class Architecture(unittest.TestCase):
             self.check()
 
     def test_project_gate_and_e1_rule_drift(self):
-        self.write("tests/test_rules.py", "import unittest\nclass Rules(unittest.TestCase):\n    pass\n")
+        self.write("tests/test_rules.py", (
+            "from pathlib import Path\nimport unittest\n"
+            "class Rules(unittest.TestCase):\n"
+            "    def test_ui_keeps_storage_separate(self):\n"
+            "        ui = Path(__file__).parents[1] / 'src' / 'ui.py'\n"
+            "        self.assertNotIn('import storage', ui.read_text(encoding='utf8'))\n"))
         ws.init(self.root, [], "Check boundaries", "standard")
         cfg = ws.config(self.root)
         cfg["engineering"] = {"architecture": ".loom/architecture.json"}
