@@ -25,7 +25,10 @@ def failure(argv, code, packet=None):
     import adapter
     import shlex
     human = adapter.direct(argv)
-    reason = adapter.REASONS.get(code) if human else None
+    ours = any(a.replace("\\", "/").endswith("scripts/adapter.py") for a in argv)
+    reason = adapter.REASONS.get(code) if ours else None
+    if ours and code == 25:
+        return reason + ". Compare them with references/test-adapters.md"
     show = human or [("python" if os.name == "nt" else "python3") if a == "{python}" else a.replace("{loom}", str(HOME))
                      for a in argv]
     needs = "" if human or not packet else " with %s on standard input" % (

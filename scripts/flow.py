@@ -17,6 +17,7 @@ from workspace import (
     portable,
     read,
     safe,
+    same,
     save,
     told,
 )
@@ -73,9 +74,12 @@ def lost(root, a):
     b = read(root, BOOK)
     path = CACHE + "archive/" + identifier(b["id"]) + ".json"
     need(a.task == b["id"] and string(a.reason), "Confirm task id and archive reason")
-    need(not safe(root, path).exists(), "Archive exists")
+    if safe(root, path).exists():
+        # An interrupted command already saved this journal. Another task keeps its archive.
+        need(read(root, path)["ledger"] == b, "Archive exists")
+    else:
+        save(root, path, dict(task=None, ledger=b, reason=a.reason))
     safe(root, ACCEPTED).unlink(missing_ok=True)
-    save(root, path, dict(task=None, ledger=b, reason=a.reason))
     safe(root, BOOK).unlink()
     return dict(archived=b["id"], unresolved=sorted(k for k, v in b["issues"].items() if v["status"] == "open"))
 
@@ -89,7 +93,7 @@ def book(root, t, moved=False):
     if safe(root, BOOK).exists():
         data = read(root, BOOK)
         need(data["id"] == t["id"], "Task ID changed. Restore original or use start")
-        need(data.get("tree", checkout(root)) == checkout(root) or moved,
+        need("tree" not in data or same(data["tree"], root) or moved,
              "This task started in another folder. Restore the original folder name. If it moved for good, "
              "archive the task here and start a new one. To transfer work between worktrees open a relay first")
         return data
@@ -120,7 +124,7 @@ def settle(root, t, b, files, cfg, a):
     need(not left or a.unresolved, "Open findings " + ", ".join(left[:8]) + ". Resolve or withdraw them. "
          "To close the task without acceptance add --unresolved")
     safe(root, ACCEPTED).unlink(missing_ok=True)
-    if left or "lite" not in cfg or "relay" not in t and b.get("tree", checkout(root)) != checkout(root):
+    if left or "lite" not in cfg or "relay" not in t and not same(b.get("tree", checkout(root)), root):
         return left
     # A later lite --advance has no task to check. Keep which files this seal accepted.
     from admission import revisions
@@ -296,6 +300,9 @@ def facts(root, t, files, cfg):
     ids, sources = set(), {}
     for r in t["requirements"]:
         key = identifier(r["id"])
+        need(type(r.get("check")) is not str or r["check"] in checks,
+             "%s names the check %s, which .loom/project.json does not define. Defined: %s"
+             % (key, ascii(r["check"])[:80], ", ".join(sorted(checks)) or "none yet"))
         need(
             set(r) == {"id", "text", "source", "expect", "check"}
             and key not in ids
@@ -442,9 +449,10 @@ def revision(root, t, b, files, cfg):
 
 def merged(root, cfg, book, t, files, name):
     """Accept the files that an integrated branch brought. Each must hold exactly the bytes of that branch."""
-    from lanes import git, mainline
+    from lanes import contains, git, mainline
     from lite import _blob_ids
-    known = {ref.split("/", 3)[3] for ref in mainline(root, cfg)} | {
+    remote = mainline(root, cfg)
+    known = {ref.split("/", 3)[3] for ref in remote} | {
         x for x in (cfg.get("delivery"), cfg.get("execution", {}).get("branch")) if type(x) is str}
     # Without this limit any helper branch could carry files past the reviewers.
     known = known or {"main", "master"}
@@ -456,6 +464,11 @@ def merged(root, cfg, book, t, files, name):
     ref, commit = refs[0]
     need(names[ref] in known, "This project integrates into " + ", ".join(sorted(known)))
     need(git(root, "rev-list", "--count", "HEAD.." + commit) == "0", "Merge or rebase onto %s first" % name)
+    if not (ref.startswith("refs/heads/") and cfg.get("delivery") == names[ref]):
+        # Anybody can move a local branch or push to a fork. The fetched main branches show what was integrated.
+        behind = [other[len("refs/remotes/"):] for other in remote if not contains(root, other, commit)]
+        need(not behind, "%s has commits that %s does not contain. Name the remote main branch, or integrate and "
+                         "fetch first" % (name, " and ".join(behind)))
     listed = {}
     for row in git(root, "ls-tree", "-rz", commit, raw=True).decode("utf8").split("\0"):
         if row:
@@ -469,8 +482,13 @@ def merged(root, cfg, book, t, files, name):
             return key not in listed and key not in latest
         mode, kind, oid = listed[key]
         # Read the file itself. Index flags or a filter cannot hide an own edit on top of the merged version.
-        return (kind == "blob" and oid in _blob_ids(root, key, oid)
-                and (os.name == "nt" or (mode == "100755") == bool(latest[key][1])))
+        if kind != "blob" or os.name != "nt" and (mode == "100755") != bool(latest[key][1]):
+            return False
+        if oid in _blob_ids(root, key, oid, False):
+            return True
+        # Other line endings are an edit too, unless Git itself writes them here.
+        return oid in _blob_ids(root, key, oid) and (
+            os.name == "nt" or git(root, "check-attr", "-z", "eol", "--", key).split("\0")[2:3] == ["crlf"])
 
     accepted = sorted(k for k in latest.keys() | base.keys() if latest.get(k) != base.get(k) and k not in own and same(k))
     need(accepted, "No changed file outside the packages matches " + name)

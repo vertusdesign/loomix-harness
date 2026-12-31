@@ -21,7 +21,7 @@ The next check removes a leftover marker if this computer can prove that the job
 - The same computer has restarted since the launch.
 - The coordinator no longer exists and neither does the whole process group or job leader that it started.
 
-The marker names the computer, its start and, on Linux, the PID namespace. A marker from another computer, a container or a virtual machine always stays. So does a marker from an older Loomix, one whose process number is in use again or one that the system refuses to answer about. On Windows only the process facts count. A process that left its group on purpose stays invisible here, which is why adapters must not do that.
+The marker names the computer, its start and, on Linux, the PID namespace. A marker from another computer or container stays. Give cloned virtual machines their own machine ID or name, otherwise they look like one computer. So does a marker from an older Loomix, one whose process number is in use again or one that the system refuses to answer about. On Windows only the process facts count. If Loomix itself reported an uncertain end, for example because a helper kept the output open, the marker says so. Then only a restart of the computer or a person clears it. A helper that left its group and closed the output stays invisible here, which is why adapters must not start one.
 
 ## Recover one interrupted job
 

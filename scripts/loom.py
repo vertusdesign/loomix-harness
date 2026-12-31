@@ -494,7 +494,8 @@ def main():
                 "Stop. Check the root, binding via plan, version and active task. "
                 "For shared sessions check relay show and status --brief."
             )
-        print("Loomix: " + text, file=sys.stderr)
+        # A file name can hold control characters for the terminal.
+        print("Loomix: " + "".join(c if c.isprintable() or c == "\n" else "?" for c in text), file=sys.stderr)
         return 2
 
 

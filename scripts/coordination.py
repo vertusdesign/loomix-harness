@@ -181,7 +181,7 @@ def command(root, a):
         if a.integration_owner:
             flow.identifier(a.integration_owner)
         current_owner = next((r["owner"] for r in records
-                              if r["tree"] == ws.checkout(root)), None)
+                              if ws.same(r["tree"], root)), None)
         owner = a.integration_owner or current_owner
         ws.need(a.target and len(a.include) <= LIMIT and
                 len(set(k.casefold() for k in a.include)) == len(a.include),

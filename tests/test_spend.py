@@ -139,6 +139,12 @@ class Spend(unittest.TestCase):
         self.reserve("four", 50, project="Q")
         with self.assertRaisesRegex(ValueError, "user_daily_cents"):
             self.reserve("five", 1, project="Q")
+        # The same project under a newer identity continues its limits.
+        with self.assertRaisesRegex(ValueError, "project_daily_cents"):
+            self.reserve("six", 1, task="T3", project=("New", "P"))
+        with self.assertRaisesRegex(ValueError, "task_cents"):
+            spend.check(self.home, ("New", "P"), "T", 1, False, dict(LIMITS, project_daily_cents=999, user_daily_cents=999))
+        spend.check(self.home, "New", "T", 1, False, dict(LIMITS, user_daily_cents=999))
         self.assertEqual(self.summary()["task_cents"], 150)
         self.assertEqual(self.summary()["project_daily_cents"], 250)
         self.assertEqual(spend.summary(self.home, "Q", "T")["task_cents"], 50)

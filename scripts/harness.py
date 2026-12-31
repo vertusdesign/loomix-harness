@@ -73,6 +73,13 @@ def project_id(root):
     return ws.checkout(root)
 
 
+def accounts(root):
+    """Name the budget of this project first, then the one from before the volume ID. Both count toward its limits."""
+    import relay
+    place = relay.common(root).parent if (root / ".git").exists() else root
+    return tuple(dict.fromkeys((project_id(root), ws.former(place))))
+
+
 def trusted(home, create=False):
     from journal import check_private
     return check_private(home, True, create)
@@ -330,7 +337,7 @@ def decide(root, home, project, task, state, a, policy):
         if key in checks:
             return checks[key]
         try:
-            spend.check(home, project, task.get("relay", "preview"), row["cents"], row["premium"],
+            spend.check(home, accounts(root), task.get("relay", "preview"), row["cents"], row["premium"],
                         policy["limits"], **quota)
             checks[key] = True
         except spend.CapacityExceeded:
@@ -411,7 +418,7 @@ def launch(root, home, project, task, state, a, policy, row, decision, previous,
     try:
         with ws.file_lock(ws.safe(home, "settings.lock")):
             need(get_profile(home, project) == policy, "Recheck the effective policy")
-            spend.reserve(home, project, task["relay"], key, row["cents"], row["premium"],
+            spend.reserve(home, accounts(root), task["relay"], key, row["cents"], row["premium"],
                           policy["limits"], **mp.quota(policy, row))
     except spend.CapacityExceeded:
         previous.pop(key)
@@ -530,13 +537,13 @@ def command(root, a):
                 # Show only this task's pending operations. A move does not transfer a launch policy.
                 history.update({k: v for k, v in records(home, prior).items()
                                 if v["task"] == key and not v.get("outcome")})
-        usage = spend.summary(home, project, key)
+        usage = spend.summary(home, accounts(root), key)
         usage.pop("pool_units", None)
         pools = {}
         for r in policy["models"] if policy else ():
             spec = mp.quota(policy, r)
             if r["pool"] not in pools:
-                used = spend.summary(home, project, key, pool=spec["pool"])["pool_units"]
+                used = spend.summary(home, accounts(root), key, pool=spec["pool"])["pool_units"]
                 pools[r["pool"]] = dict(used=used, capacity=spec["capacity"])
         return dict(usage=usage, pools=pools, limits=policy["limits"] if policy else {},
                     attempts=len(history), recent=[dict(operation=k, **v) for k, v in
@@ -574,11 +581,16 @@ def command(root, a):
         need(task == ws.read(root, flow.TASK), "Task changed")
         state = relay.local(root, task)
         relay.owner(state, a)
-        need(relay.cost_project(root, state) == project, "Close the moved task and review the new project first")
+        prior = relay.cost_project(root, state)
+        need(prior in accounts(root), "Close the moved task and review the new project first")
         if not trusted(home):
             need(a.action != "finish", "No private ledger")
             return decide(root, home, project, task, state, a, None)
         if a.action == "finish":
-            return _settle(root, home, project, state, a)
+            return _settle(root, home, prior, state, a)
         with ws.file_lock(ws.safe(home, project + ".lock")):
-            return decide(root, home, project, task, state, a, get_profile(home, project))
+            profile = get_profile(home, project)
+            # One task keeps all its costs in one ledger.
+            need(prior == project or not profile, "This task keeps its costs under the project ID of an earlier version. "
+                                                  "Settle them, close the task and start a new one")
+            return decide(root, home, project, task, state, a, profile)

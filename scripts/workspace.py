@@ -398,6 +398,18 @@ def checkout(root):
     return digest([os.path.normcase(str(location)), volume(location, st), st.st_ino])
 
 
+def former(root):
+    """The identity that earlier versions gave this folder on macOS. It uses the current device number."""
+    location = _spelling(root.resolve(strict=True))
+    st = location.stat()
+    return digest([os.path.normcase(str(location)), st.st_dev, st.st_ino])
+
+
+def same(stored, root):
+    """Does a record belong to this folder? It can come from a version before the volume ID."""
+    return stored == checkout(root) or stored == former(root)
+
+
 @contextmanager
 def lease(root):
     need(safe(root, CONFIG).is_file(), "Run init first")
@@ -548,7 +560,8 @@ def compatible(lock, current):
     def facts(view):
         d = view["discovery"]
         return [view["version"], view["engine"], dict(d, signals=sorted(d["signals"]))]
-    return facts(lock) == facts(current)
+    return (type(lock.get("discovery")) is dict and "signals" in lock["discovery"]
+            and facts(dict(dict.fromkeys(("version", "engine")), **lock)) == facts(current))
 
 
 def _drift(root, lock, expected):

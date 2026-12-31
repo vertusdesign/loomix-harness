@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_flow
+import check_inputs
 import flow
 import lanes
 import workspace as ws
@@ -52,6 +53,12 @@ class Daily(test_flow.Work):
         self.assertIn("Check failed: save. It ended with exit code 7", text)
         self.assertIn("check.py", text)
         self.assertNotIn("PRIVATE", text)
+        cfg = ws.read(self.root, ws.CONFIG)
+        ws.save(self.root, ws.CONFIG, dict(cfg, checks=[dict(cfg["checks"][0], argv=[
+            "{python}", "-I", "{loom}/scripts/adapter.py", "junit", "report.xml"])]))
+        text = self.cli("test", "--trust", self.cli("plan")["candidate"], fail=True)
+        self.assertIn("The adapter arguments are wrong", text)
+        ws.save(self.root, ws.CONFIG, cfg)
         (self.root / "check.py").write_bytes(b"print('not json')")
         text = self.cli("test", "--trust", self.cli("plan")["candidate"], fail=True)
         self.assertIn("references/test-adapters.md", text)
@@ -70,6 +77,17 @@ class Daily(test_flow.Work):
             self.assertNotIn("hidden", text)
             self.cli("seal", fail=True)
         self.assertNotIn(b"hidden", ws.safe(self.root, ws.CACHE + "inputs.json").read_bytes())
+        # A local check in between says nothing about the terminal of the managed one, and an edit is no other terminal.
+        cfg["check_inputs"]["save"]["files"] = ["app.py"]
+        with patch.dict(os.environ, BUILD_MODE="hidden-one"):
+            self.assertEqual(check_inputs.drift(self.root, cfg), [])
+            with patch.dict(os.environ, BUILD_MODE="hidden-three"):
+                check_inputs.remember(self.root, cfg, local=True)
+                self.assertEqual(check_inputs.drift(self.root, cfg, local=True), [])
+                self.assertEqual(check_inputs.drift(self.root, cfg), ["BUILD_MODE"])
+            self.source.write_bytes(b"state=2")
+            self.assertEqual(check_inputs.drift(self.root, cfg), [])
+            self.assertEqual(check_inputs.drift(self.root, cfg, local=True), ["BUILD_MODE"])
 
     # Packages
 
@@ -92,6 +110,9 @@ class Daily(test_flow.Work):
             text = self.cli("e1", fail=True)
             for word in words:
                 self.assertIn(word, text)
+        ws.save(self.root, flow.TASK, dict(good, requirements=[dict(good["requirements"][0], check="unit")]))
+        self.assertIn("R-1 names the check 'unit', which .loom/project.json does not define. Defined: save",
+                      self.cli("e1", fail=True))
         path = self.root / flow.TASK
         path.write_bytes(b'{\n "id": "D1",\n "mode" "FULL"\n}')
         self.assertIn("line 3", self.cli("e1", fail=True))
@@ -142,7 +163,67 @@ class Daily(test_flow.Work):
         # The file of the helper branch stays outside the plan.
         self.assertIn("smuggled.txt", self.cli("w1", fail=True))
 
+    def test_a_local_main_ahead_of_the_remote_one_shows_nothing(self):
+        self.repository()
+        self.git("remote", "add", "origin", str(self.root))
+        self.git("update-ref", "refs/remotes/origin/main", "main")
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        self.setup_task()
+        (self.root / "notes.txt").write_bytes(b"own edit outside the package")
+        self.git("commit", "-qam", "work")
+        self.git("branch", "-f", "main", "feature")
+        self.assertIn("origin/main does not contain", self.cli("w1", "--base", "main", fail=True))
+        self.cli("w1", "--base", "origin/main", fail=True)
+        # A queue integrates into the local branch, so there its own state counts.
+        cfg = ws.config(self.root)
+        with patch.object(lanes, "mainline", return_value=["refs/remotes/origin/main"]):
+            state = ws.read(self.root, flow.BOOK)
+            files = ws.inventory(self.root)
+            task = ws.read(self.root, flow.TASK)
+            with self.assertRaises(ValueError):
+                flow.merged(self.root, cfg, state, task, files, "main")
+            flow.merged(self.root, dict(cfg, delivery="main"), state, task, files, "main")
+        # After the push the same commit is integrated.
+        self.git("update-ref", "refs/remotes/origin/main", "main")
+        self.cli("w1", "--base", "main")
+
+    @unittest.skipIf(os.name == "nt", "Git writes these line endings on Windows itself")
+    def test_changed_line_endings_are_an_edit(self):
+        self.repository()
+        (self.root / "run.sh").write_bytes(b"#!/bin/sh\nexit 0\n")
+        (self.root / "run.bat").write_bytes(b"@echo off\r\n")
+        (self.root / ".gitattributes").write_bytes(b"*.bat text eol=crlf\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "scripts")
+        self.git("branch", "-f", "main", "feature")
+        self.setup_task()
+        self.git("switch", "-q", "main")
+        (self.root / "run.bat").write_bytes(b"@echo on\r\n")
+        self.git("commit", "-qam", "main moves")
+        self.git("switch", "-q", "feature")
+        self.git("merge", "-q", "--no-edit", "main")
+        self.assertIn(b"\r\n", (self.root / "run.bat").read_bytes())
+        (self.root / "run.sh").write_bytes(b"#!/bin/sh\r\nexit 0\r\n")
+        self.cli("w1", "--base", "main")
+        text = self.cli("w1", fail=True)
+        self.assertIn("run.sh", text)
+        self.assertNotIn("run.bat", text)
+        (self.root / "run.sh").write_bytes(b"#!/bin/sh\nexit 0\n")
+        self.cli("w1")
+
     # Lost, moved and updated
+
+    def test_a_task_of_an_earlier_version_continues_in_the_same_folder(self):
+        with patch.object(ws, "volume", side_effect=lambda path, info: info.st_dev):
+            self.setup_task()
+        old = ws.read(self.root, flow.BOOK)["tree"]
+        with patch.object(ws, "volume", return_value="volume"):
+            self.assertNotEqual(ws.checkout(self.root), old)
+            self.cli("status")
+            self.cli("pause", "--reason", "Update")
+            self.assertEqual(ws.read(self.root, flow.BOOK)["tree"], ws.checkout(self.root))
+            ws.save(self.root, flow.BOOK, dict(ws.read(self.root, flow.BOOK), tree="0" * 64))
+            self.assertIn("another folder", self.cli("resume", "--reason", "Updated", fail=True))
 
     def test_a_task_without_its_file_can_be_closed(self):
         self.setup_task()
@@ -153,6 +234,12 @@ class Daily(test_flow.Work):
         self.cli("archive", "--task", "D9", "--unresolved", "--reason", "Lost the file", fail=True)
         self.assertEqual(self.cli("archive", "--task", "D1", "--unresolved", "--reason", "Lost the file")["archived"], "D1")
         self.assertIsNone(ws.read(self.root, ws.CACHE + "archive/D1.json")["task"])
+        # An interruption after the archive was saved.
+        ledger = ws.read(self.root, ws.CACHE + "archive/D1.json")["ledger"]
+        ws.save(self.root, flow.BOOK, dict(ledger, history=[]))
+        self.cli("archive", "--task", "D1", "--unresolved", "--reason", "Lost the file", fail=True)
+        ws.save(self.root, flow.BOOK, ledger)
+        self.cli("archive", "--task", "D1", "--unresolved", "--reason", "Lost the file")
         self.cli("start", "--task", "D2")
 
     def test_an_update_keeps_a_local_task_and_its_reviews_expire(self):

@@ -14,6 +14,7 @@ import test_combine
 import lanes
 import turns
 import workarea
+import workspace as ws
 
 
 class Turns(test_combine.CompositionFixture):
@@ -293,8 +294,57 @@ class Turns(test_combine.CompositionFixture):
         tree = Path(self.cli("area", "tree", "--job", "demo", "--name", "qa")["created"])
         shutil.rmtree(tree)
         self.assertEqual(self.cli("area", "close", "--job", "demo")["retained"], ["qa"])
-        self.assertEqual(self.cli("area", "close", "--job", "demo", "--idle")["removed"], ["qa"])
-        self.assertNotIn(str(tree), self.git("worktree", "list", "--porcelain"))
+        result = self.cli("area", "close", "--job", "demo", "--idle")
+        self.assertEqual((result["removed"], result["missing"], result["retained"]), ([], ["qa"], []))
+
+    def test_a_moved_tree_keeps_its_own_commit(self):
+        self.cli("area", "open", "--job", "demo")
+        tree = Path(self.cli("area", "tree", "--job", "demo", "--name", "qa")["created"])
+        (tree / "base.txt").write_bytes(b"unique")
+        self.git("commit", "-qam", "Only here", root=tree)
+        head = self.git("rev-parse", "HEAD", root=tree)
+        tree.rename(self.base / "moved")
+        self.assertEqual(self.cli("area", "close", "--job", "demo", "--idle")["missing"], ["qa"])
+        self.assertEqual(self.git("rev-parse", "HEAD", root=self.base / "moved"), head)
+        self.git("worktree", "repair", str(self.base / "moved"))
+        self.assertIn(head, self.git("worktree", "list", "--porcelain"))
+
+    def test_an_area_of_an_earlier_version_stays_with_its_owner(self):
+        with patch.object(ws, "volume", side_effect=lambda path, info: info.st_dev):
+            self.cli("area", "open", "--job", "demo")
+            self.cli("area", "tree", "--job", "demo", "--name", "qa")
+        with patch.object(ws, "volume", return_value="volume"):
+            self.at(self.other, "area", "close", "--job", "demo", "--idle", fail=True)
+            self.assertEqual(self.cli("area", "close", "--job", "demo", "--idle")["removed"], ["qa"])
+
+    def test_an_older_git_without_the_newer_listing_still_works(self):
+        real = lanes.git
+
+        def older(root, *args, **more):
+            if args[:2] == ("worktree", "list") and "-z" in args:
+                raise ValueError("usage")
+            return real(root, *args, **more)
+
+        expected = lanes.checkouts(self.root)
+        self.assertEqual(len(expected[0]), 2)
+        with patch.object(lanes, "git", older):
+            self.assertEqual(lanes.checkouts(self.root), expected)
+            self.cli("turn", "status")
+        with patch.object(lanes, "git", side_effect=[ValueError(), "worktree /a\n/b\nHEAD 1"]), \
+                self.assertRaisesRegex(ValueError, "Unclear"):
+            lanes.listing(self.root)
+
+    @unittest.skipIf(os.name == "nt" or not hasattr(os, "geteuid") or os.geteuid() == 0, "POSIX permissions")
+    def test_a_closed_folder_of_another_worktree_stops_nothing(self):
+        closed = self.base / "closed"
+        closed.mkdir()
+        self.git("worktree", "add", "-q", "--detach", str(closed / "tree"))
+        closed.chmod(0)
+        try:
+            self.assertFalse(lanes.checkouts(self.root)[1])
+            self.cli("turn", "status")
+        finally:
+            closed.chmod(0o700)
 
     @unittest.skipIf(os.name == "nt", "POSIX groups")
     def test_a_private_group_opens_nothing(self):
@@ -320,6 +370,11 @@ class Turns(test_combine.CompositionFixture):
                                                (me.pw_name, ["guest"], 7, False), ("staff", [], 7, False),
                                                (me.pw_name, [], 8, False)):
             with self.subTest(name=name, members=members), \
-                    patch.object(pwd, "getpwuid", return_value=SimpleNamespace(pw_name=me.pw_name, pw_gid=primary)), \
+                    patch.object(pwd, "getpwuid", return_value=SimpleNamespace(
+                        pw_name=me.pw_name, pw_uid=me.pw_uid, pw_gid=primary)), \
+                    patch.object(pwd, "getpwall", return_value=[SimpleNamespace(pw_uid=os.getuid(), pw_gid=7)]), \
                     patch.object(grp, "getgrgid", return_value=SimpleNamespace(gr_name=name, gr_mem=members)):
                 self.assertEqual(lanes.alone(7), answer)
+                # Another account can have this group as its own without being listed as a member.
+                with patch.object(pwd, "getpwall", return_value=[SimpleNamespace(pw_uid=-5, pw_gid=7)]):
+                    self.assertFalse(lanes.alone(7))

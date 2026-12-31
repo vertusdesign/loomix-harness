@@ -23,7 +23,7 @@ import xml.etree.ElementTree as ET
 
 # The adapter stays silent on purpose. Its exit code names only a fixed category, never a test or its output.
 REASONS = {
-    1: "Some tests failed or the test program stopped",
+    1: "Some tests failed, a test file could not be loaded or the test program stopped",
     20: "Every test must pass. Some were skipped, expected to fail or did not finish",
     21: "This adapter runs methods of unittest classes, without replaced or shadowed tests. For pytest use the junit form",
     22: "No tests were found",
@@ -60,9 +60,9 @@ def direct(argv):
     python = "python" if os.name == "nt" else "python3"
     if args[:1] == ["unittest"]:
         flags = {"--start": "-s", "--pattern": "-p"}
-        return [python, "-m", "unittest", "discover", *(flags.get(a, a) for a in args[1:])]
+        return [python, "-B", "-m", "unittest", "discover", *(flags.get(a, a) for a in args[1:])]
     if args[:1] == ["cases"]:
-        return [python, "-m", "unittest", "discover", "-s", "tests"]
+        return [python, "-B", "-m", "unittest", "discover", "-s", "tests"]
     if args[:1] == ["swift"]:
         return ["swift", "test"]
     if "--" in args:
@@ -310,6 +310,8 @@ def _load(start, pattern, result):
 
     for test in _case_list(suite):
         cls = type(test)
+        if cls is unittest.loader._FailedTest:
+            raise _Refused(1)  # A test file could not be imported. The runner prints the reason.
         identity = (cls, test._testMethodName)
         case_id = test.id()
         if identity in identities or case_id in case_ids:
@@ -371,7 +373,9 @@ def selected_tests(packet):
         if result.errors or result.failures:
             failed = {test.id() for test, _ in result.errors + result.failures}
             return dict(failed_cases=sorted((failed | result.failed_parents) & wanted))
-        if (not result.wasSuccessful() or result.expectedFailures or result.skipped or result.shouldStop
+        if result.expectedFailures or result.skipped:
+            raise _Refused(20)
+        if (not result.wasSuccessful() or result.shouldStop
                 or result.passed != len(selected) or result.testsRun != result.passed
                 or {declarations[entry] for entry in result.covered} != wanted):
             raise ValueError("Incomplete selected tests")
@@ -394,7 +398,9 @@ def _discover(start, pattern, destination):
         return error.code
     except FileNotFoundError:
         return 22
-    except (ValueError, SyntaxError):
+    except SyntaxError:
+        return 1
+    except ValueError:
         return 21
     planned = suite.countTestCases()
     suite.run(result)

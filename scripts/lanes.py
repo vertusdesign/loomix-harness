@@ -1,6 +1,6 @@
 """Cooperative integration queue. Standalone so native runners can use the same protocol."""
 
-from contextlib import contextmanager, ExitStack
+from contextlib import contextmanager, ExitStack, suppress
 import errno
 from hashlib import sha256
 import json
@@ -75,7 +75,8 @@ def alone(gid):
         me, group = pwd.getpwuid(os.getuid()), grp.getgrgid(gid)
     except KeyError:
         return False
-    return gid == me.pw_gid and group.gr_name == me.pw_name and set(group.gr_mem) <= {me.pw_name}
+    return (gid == me.pw_gid and group.gr_name == me.pw_name and set(group.gr_mem) <= {me.pw_name}
+            and not any(other.pw_gid == gid and other.pw_uid != me.pw_uid for other in pwd.getpwall()))
 
 
 @contextmanager
@@ -198,9 +199,16 @@ def heavy(wait=30, *, folder=None, root=None):
             raise
         except ValueError as error:
             raise ValueError(str(error) + _holder(note)) from None
-        if root is not None:
-            Queue.save(note, dict(project=str(root)))
-        yield elapsed
+        # The note only helps others. It must never stop a check or outlive it.
+        try:
+            note.unlink(missing_ok=True) if root is None else Queue.save(note, dict(project=str(root)))
+        except (OSError, ValueError):
+            pass
+        try:
+            yield elapsed
+        finally:
+            with suppress(OSError):
+                note.unlink(missing_ok=True)
 
 
 def _holder(note):
@@ -245,27 +253,40 @@ def unclean(root, *more):
 def committed(root, message, *more):
     """Name what is still open. A plain refusal leaves the author guessing."""
     odd = unclean(root, *more)
-    require(not odd, message + ". Check " + ", ".join(ascii(name)[1:-1] for name in odd[:3])
+    require(not odd, message + ". Check " + ", ".join(odd[:3])
             + (" and %d more" % (len(odd) - 3) if len(odd) > 3 else ""))
+
+
+def listing(root):
+    """Git's records of the worktrees of this repository. The first line of each holds the path."""
+    words = {"worktree", "HEAD", "branch", "detached", "bare", "locked", "prunable"}
+    try:
+        rows, end = git(root, "worktree", "list", "--porcelain", "-z"), "\0"
+    except ValueError:
+        # Git before 2.36 has no -z here. A name with a line break would add an unknown line.
+        rows, end = git(root, "worktree", "list", "--porcelain"), "\n"
+    blocks = [block.split(end) for block in rows.split(end * 2) if block.strip(end)]
+    require(all(lines[0].startswith("worktree ") and (end == "\0" or {x.partition(" ")[0] for x in lines} <= words)
+                for lines in blocks), "Unclear list of Git worktrees")
+    return blocks
 
 
 def checkouts(root):
     """Existing checkouts of this repository as Git lists them. Is that list also complete?"""
     found, complete = [], True
-    for block in git(root, "worktree", "list", "--porcelain", "-z").split("\0\0"):
-        lines = block.split("\0")
-        if not lines[0].startswith("worktree "):
-            continue  # The listing ends with an empty record.
+    for lines in listing(root):
         path = Path(lines[0][len("worktree "):])
         if "bare" in lines[1:]:
             continue
-        if not path.is_dir():
-            # The lock is Git's own mark for a worktree on a disk that is not always connected.
-            complete &= not any(line.partition(" ")[0] == "locked" for line in lines[1:])
-        elif (path / ".git").exists():
-            found.append(path.resolve())
-        else:
-            complete = False  # A submodule or a separate Git folder is listed by another name.
+        try:
+            if (path / ".git").exists():
+                found.append(path.resolve())
+            else:
+                # A submodule or a separate Git folder is listed by another name. The lock is Git's own mark
+                # for a worktree on a disk that is not always connected.
+                complete &= not path.is_dir() and not any(line.partition(" ")[0] == "locked" for line in lines[1:])
+        except OSError:
+            complete = False  # Another account or a protected folder. It exists, but nothing more is known.
     return found, complete
 
 
@@ -275,18 +296,35 @@ def worktrees(root):
     return found if complete else None
 
 
+def _working(root, remote):
+    """Is this remote another working checkout? Its HEAD is then whatever branch somebody opened there."""
+    try:
+        url = git(root, "config", "--local", "--get", "remote.%s.url" % remote)
+        return (root / url.removeprefix("file://") / ".git").exists()
+    except (ValueError, OSError):
+        return True
+
+
 def mainline(root, cfg):
-    """Remote copies of the branch that this project integrates into, as last fetched."""
+    """Remote copies of the branch that this project integrates into, as last fetched. A commit must be in all."""
     branch = cfg.get("delivery") or cfg.get("execution", {}).get("branch")
-    refs = []
+    found = {}
     for row in git(root, "for-each-ref", "--format=%(refname) %(symref)", "refs/remotes").splitlines():
         name, _, target = row.partition(" ")
         remote, _, leaf = name[len("refs/remotes/"):].partition("/")
-        if type(branch) is str and leaf == branch:
-            refs.append(name)
-        elif not branch and leaf == "HEAD" and target.startswith("refs/remotes/" + remote + "/"):
-            refs.append(target)
-    return refs
+        found.setdefault(remote, {})[leaf] = target or name
+    refs = {}
+    for remote, leaves in found.items():
+        names = [branch] if type(branch) is str else ["main", "master"]
+        if not branch and "HEAD" in leaves and not _working(root, remote):
+            names.insert(0, leaves["HEAD"][len("refs/remotes/" + remote + "/"):])
+        refs[remote] = next((leaves[leaf] for leaf in names if leaf in leaves), None)
+    # In a fork the project itself is "upstream" by convention. Anybody can push own work to the fork.
+    return [refs["upstream"]] if refs.get("upstream") else sorted(ref for ref in refs.values() if ref)
+
+
+def contains(root, ref, commit):
+    return git(root, "rev-list", "--count", ref + ".." + commit) == "0"
 
 
 class Queue:

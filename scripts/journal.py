@@ -28,9 +28,12 @@ REJECT = re.compile(
 
 def _exposed(path, commands):
     """Name the folder and the way out. Copies and unpacked archives lose private permissions."""
-    from workspace import Named
+    try:
+        from workspace import Named
+    except ImportError:
+        Named = ValueError  # This module also runs without the rest of the kit.
     return Named("Other accounts may open %s. A copied or unpacked folder loses its private permissions. "
-                      "Check where it came from, then run\n  %s" % (path, "\n  ".join(commands)))
+                 "Check where it came from, then run\n  %s" % (path, "\n  ".join(commands)))
 
 
 def _windows_private(path, directory, create=False):

@@ -205,10 +205,19 @@ class Daily(unittest.TestCase):
         self.expect("full", "deleted test")
         self.back()
         for other in ("Tests/AppTests/conftest.py", "Tests/AppTests/SetupTests.swift", "Tests/AppTests/Data.swift",
-                      "Tests/Other/MoreTests.swift"):
+                      "Tests/Other/MoreTests.swift", "Tests/AppTests/test.mk", "Tests/AppTests/test-list.txt"):
             with self.case(other=other):
                 self.put(other, "x")
                 self.assertEqual(self.look()[0], "full")
+
+    def test_deleting_a_test_anywhere_needs_the_full_cycle(self):
+        names = ["AppTests/TitleTests.swift", UI + "BadgeTests.swift", "web/__tests__/title.test.js"]
+        self.start("AppTests/**", "web/**", **{name: "check(title)\n" for name in [*names, "web/title.js"]})
+        for name in names:
+            with self.subTest(name=name):
+                (self.t.root / name).unlink()
+                self.expect("full", "deleted test")
+                self.t.git("checkout", "-q", "--", ".")
 
     def test_a_wide_map_does_not_open_the_tests(self):
         self.start("Tests/**", "app/**")
@@ -295,8 +304,42 @@ class Daily(unittest.TestCase):
         for policy in ({"delivery": "release"}, {"execution": {"branch": "release"}}):
             self.assertFalse(lite._integrated(t.root, policy, new))
             self.assertTrue(lite._integrated(t.root, policy, head))
+        # Without HEAD the usual names still show the main branch.
         t.git("symbolic-ref", "-d", "refs/remotes/origin/HEAD")
+        self.assertTrue(lite._integrated(t.root, {}, new))
+        t.git("update-ref", "-d", "refs/remotes/origin/main")
         self.assertFalse(lite._integrated(t.root, {}, new))
+
+    def test_only_the_project_itself_shows_what_is_integrated(self):
+        t = self.t
+        old = t.git("rev-parse", "HEAD")
+        t.ui.write_bytes(b"next")
+        t.git("commit", "-qam", "Next")
+        new = t.git("rev-parse", "HEAD")
+
+        def shown(policy=None, **refs):
+            for ref in t.git("for-each-ref", "--format=%(refname)", "refs/remotes").split():
+                t.git("update-ref", "--no-deref", "-d", ref)
+            for name, target in refs.items():
+                ref = "refs/remotes/" + name.replace("__", "/")
+                t.git("symbolic-ref", ref, "refs/remotes/" + target) if "/" in target else t.git("update-ref", ref, target)
+            return [ref[len("refs/remotes/"):] for ref in lite._integrated(t.root, policy or {}, new)]
+
+        for name in ("origin", "upstream", "fork"):
+            t.git("config", "remote.%s.url" % name, "https://example.invalid/%s.git" % name)
+        self.assertEqual(shown(origin__main=new), ["origin/main"])
+        # The own fork is ahead, and the project is not.
+        for policy in ({}, {"delivery": "main"}):
+            self.assertEqual(shown(policy, origin__main=new, upstream__main=old), [])
+            self.assertEqual(shown(policy, origin__main=old, upstream__main=new), ["upstream/main"])
+            self.assertEqual(shown(policy, origin__main=old, fork__main=new), [])
+            self.assertEqual(shown(policy, origin__main=new, fork__main=new), ["fork/main", "origin/main"])
+        # An unusual default branch counts, but not the open branch of another working folder.
+        feature = dict(origin__feature=new, origin__main=old, origin__HEAD="origin/feature")
+        self.assertEqual(shown(**feature), ["origin/feature"])
+        t.git("config", "remote.origin.url", str(t.root))
+        self.assertEqual(shown(**feature), [])
+        self.assertEqual(shown(origin__feature=new, origin__HEAD="origin/feature"), [])
 
     def test_a_failed_check_says_how_to_see_the_reason(self):
         t = self.t

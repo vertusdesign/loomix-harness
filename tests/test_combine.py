@@ -127,6 +127,11 @@ class Everyday(CompositionFixture):
             with self.assertRaisesRegex(ValueError, "neighbour"):
                 with lanes.heavy(wait=0):
                     self.fail("Two long checks at once")
+        # Nobody is blamed for a check that already ended, and a failed note never stops one.
+        with patch.object(lanes.Queue, "save", side_effect=OSError), lanes.heavy(root=self.base / "second"):
+            with self.assertRaises(ValueError) as caught, lanes.heavy(wait=0):
+                self.fail("Two long checks at once")
+        self.assertNotIn("neighbour", str(caught.exception))
 
 
 class Compose(CompositionFixture):

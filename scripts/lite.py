@@ -137,10 +137,25 @@ HISTORY = 256
 PICTURES = {".png": b"\x89PNG\r\n\x1a\n", ".jpg": b"\xff\xd8\xff", ".jpeg": b"\xff\xd8\xff", ".gif": b"GIF8",
             ".webp": b"RIFF", ".ico": b"\0\0\1\0", ".icns": b"icns"}
 TEST_FOLDERS = {"tests", "test"}
-TEST_FILE = re.compile(r"(?:(?:\A|.*[_.-])(?:test|spec)s?[_.-].*|\w*(?:Tests?|Spec)\.\w+)\Z")
+TEST_FILE = re.compile(r"(?:(?:.*[_.-])?(?:test|spec)s?(?:[_.-].*)?|\w*(?:Tests?|Spec))\."
+                       r"(?:pyi?|swift|kts?|java|[cm]?[jt]sx?|vue|go|rs|rb|cs|fs|dart|mm?|cc?|cpp|cxx|php|scala|exs?|lua)\Z")
 TEST_SETUP = re.compile(r"config|setup|conftest|global", re.I)
 # Words that can switch a test off or end it early.
-SKIPPED = re.compile(r"skip|xfail|disable|ignore|expectedFailure|\b(?:if|return|exit|only|todo|abort)\b", re.I)
+SKIPPED = re.compile(r"skip|xfail|disable|ignore|expectedFailure|\b(?:if|return|exit|only|todo|abort)\b|"
+                     r"\b_?(?:exit|quit)\s*\(|SystemExit|KeyboardInterrupt|@[\w.]*fixture\b|\b[fx](?:it|describe|test|context)\s*\(", re.I)
+MARK = r"(?:@[\w.]+(?:\((?:[^()]|\([^()]*\))*\))?|#\[[^\]]+\]|\[\w+(?:\([^()]*\))?\])"
+MARKS = re.compile(r"\s*%s(?:\s+%s)*\s*\Z" % (MARK, MARK))
+# The first line of a test function, of a class with tests or of a test call.
+TEST_HEAD = re.compile(
+    r"\s*(?P<marks>(?:%s\s+)*)(?:(?:public|private|internal|fileprivate|open|final|static|async|suspend|export|pub)\s+)*"
+    r"(?:(?:def|func|fun|fn|void|function)\s+(?P<name>`[^`]+`|\w+)\s*[(<]|"
+    r"(?:class|struct)\s+(?P<group>\w*(?:Test|Spec)\w*)\b|(?:it|test|describe|context|specify)(?:\s*\(|\s+[\"']))" % MARK)
+TEST_MARK = re.compile(r"\b(?:\w*Test|Fact|Theory|test|rstest)\b")
+ASSERTION = re.compile(r"\s*(?:(?:try|await)\s+)*(?:(?:self|this)\.)?(?:assert\w*\b|XCTAssert\w*\s*\(|"
+                       r"#(?:expect|require)\s*\(|expect\s*\(|Assert\.\w+\s*\()")
+LOCAL = re.compile(r"\s+(?:let|const|val|var)\s+(\w+)\s*(?::[^=]*)?=(?!=)")
+QUOTED = re.compile(r'"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'|/\*[\s\S]*?\*/|"(?:[^"\\\n]|\\.)*"|'
+                    r"'(?:[^'\\\n]|\\.)*'|`[^`]*`|//[^\n]*|(?<!\S)#(?=\s)[^\n]*")
 REVIEW = re.compile(r"URLSession|https?://|NWConnection|OkHttp|\bactor\b|DispatchQueue|"
                     r"@unchecked\s+Sendable|Task\.detached|NSLock|\bsynchronized\b|"
                     r"\bsubprocess\b|(?<![\w.])(?:spawn|fetch)\(|\baxios\b|\brequests\s*\.\s*(?:post|put|patch|delete)|"
@@ -156,7 +171,8 @@ def register(sub):
     group.add_argument("--advance", action="store_true", help="Move the baseline after verifying the current seal")
     group.add_argument("--run", action="store_true")
     p.add_argument("--show-output", action="store_true",
-                   help="With --run print the end of a failed command. It can contain private data")
+                   help="With --run print the end of a failed lite.checks command. It can contain private data. "
+                        "Other failed checks name the command that shows their output")
     group.add_argument("--approve", metavar="RUN", help="Record a separate session's local STANDARD review")
     group.add_argument("--gate", action="store_true")
     p.add_argument("--trust", help="Reviewed local fingerprint from the preview")
@@ -233,14 +249,14 @@ def _tree(root, index=False, commit="HEAD"):
     return entries
 
 
-def _blob_ids(root, path, oid):
+def _blob_ids(root, path, oid, convert=True):
     """Compare actual bytes, including partial staging and line ending conversion."""
     file = ws.safe(root, path)
     if not file.is_file() or file.stat().st_size > 16 * 1024**2:
         return set()
     raw = file.read_bytes()
     result = set()
-    variants = (raw, raw.replace(b"\r\n", b"\n")) if b"\r\n" in raw else (raw,)
+    variants = (raw, raw.replace(b"\r\n", b"\n")) if convert and b"\r\n" in raw else (raw,)
     for data in variants:
         digest = hasher("sha1" if len(oid) == 40 else "sha256")
         digest.update(b"blob %d\0" % len(data))
@@ -271,8 +287,9 @@ def _identity(root):
 
 
 def _integrated(root, cfg, commit):
-    """Does the last fetched state of the project's remote main branch already contain this commit?"""
-    return any(git(root, "rev-list", "--count", ref + ".." + commit) == "0" for ref in lanes.mainline(root, cfg))
+    """Name the fetched main branches if all of them already contain this commit."""
+    refs = lanes.mainline(root, cfg)
+    return refs if all(lanes.contains(root, ref, commit) for ref in refs) else []
 
 
 def anchor(root, commit, *, sibling=None, advance=False):
@@ -289,7 +306,7 @@ def anchor(root, commit, *, sibling=None, advance=False):
     edited = git(root, "status", "--porcelain=v1", "--untracked-files=no", "-z", raw=True).decode("utf8").split("\0")
     need(edited == [""], message + ". Commit or restore " + ", ".join(row[3:] for row in edited if row[2:3] == " ")[:300])
     need(tree == _tree(root, True) and _identity(root) == commit, message)
-    existing = _load(root, BASE)
+    existing, shown = _load(root, BASE), []
     if sibling is not None:
         from relay import git_dirs
         need(not existing and sibling.is_absolute() and not str(sibling).startswith(("//", "\\\\")),
@@ -311,15 +328,20 @@ def anchor(root, commit, *, sibling=None, advance=False):
         need(_identity(root) == commit and ws.inventory(root) == files and _tree(root, True) == tree,
              "Checkout changed during verification")
     elif existing and existing.get("commit") != commit:
+        shown = _integrated(root, cfg, commit)
         need(existing.get("config") != ws.digest(cfg) or existing.get("engine") != ws.engine()
-             or existing.get("binding") != ws.digest(ws.read(root, ws.LOCK)) or _integrated(root, cfg, commit),
+             or existing.get("binding") != ws.digest(ws.read(root, ws.LOCK)) or shown,
              "Keep the existing baseline during edits. Use lite --advance after managed verification, or anchor "
-             "a commit that the remote main branch already contains. Run git fetch first")
+             "a commit that is already part of %s. Run git fetch first"
+             % (" and ".join(r[len("refs/remotes/"):] for r in lanes.mainline(root, cfg)) or "the remote main branch"))
     record = dict(checkout=ws.checkout(root), engine=ws.engine(), commit=commit, files=files, tree=tree,
                   epoch=secrets.token_hex(16), config=ws.digest(cfg), binding=ws.digest(ws.read(root, ws.LOCK)))
     _store(root, LAST, {})
     _store(root, BASE, record)
-    return dict(status="anchored", base=commit, level=plan["level"], release_evidence=False)
+    result = dict(status="anchored", base=commit, level=plan["level"], release_evidence=False)
+    if shown:
+        result["integrated"] = [ref[len("refs/remotes/"):] for ref in shown]
+    return result
 
 
 def _protected(path, tests=False):
@@ -350,10 +372,14 @@ def _matches(name, pattern):
 
 def _mapped_test(name, areas):
     """Is this a test file in a folder that the project mapped by its own name, not only through a wider path?"""
-    leaf = PurePosixPath(name).name
-    return bool(TEST_FILE.match(leaf) and not TEST_SETUP.search(leaf) and any(
+    return _test_file(name) and any(
         _matches(name, pattern) and set(pattern.lower().split("/")[:-1]) & TEST_FOLDERS
-        for area in areas for pattern in area["paths"]))
+        for area in areas for pattern in area["paths"])
+
+
+def _test_file(name):
+    leaf = PurePosixPath(name).name
+    return bool(TEST_FILE.match(leaf) and not TEST_SETUP.search(leaf))
 
 
 def _picture(suffix, data):
@@ -876,13 +902,95 @@ def _switched(prior, current, blocks):
     return False
 
 
+def _indent(line):
+    line = line.expandtabs(4)
+    return len(line) - len(line.lstrip())
+
+
+def _depth(lines):
+    """Brackets that stay open after these lines. Negative if they close one from outside."""
+    depth = 0
+    for char in re.findall(r"[()\[\]{}]", QUOTED.sub("", "\n".join(lines))):
+        depth += 1 if char in "([{" else -1
+        if depth < 0:
+            break
+    return depth
+
+
+def _whole_tests(lines, before, after, known):
+    """Are these added lines complete new tests that leave the code around them as it was?"""
+    level, inside, marks = None, False, ""
+    for line in lines:
+        head, indent = TEST_HEAD.match(line), _indent(line)
+        if inside and indent > level or inside and re.fullmatch(r"\s*(?:[)\]}]+[;,]?|\{)\s*", line) and indent == level:
+            continue
+        if not line.strip() or COMMENT.match(line):
+            continue
+        if level is not None and indent != level:
+            return False
+        level = indent
+        if MARKS.match(line):
+            inside, marks = False, marks + line
+            continue
+        if not head:
+            return False
+        name = head["name"] or head["group"] or ""
+        # A second definition with a used name replaces the first one.
+        if (name and re.search(r"(?<!\w)%s(?!\w)" % re.escape(name), known)
+                or head["name"] and not name.lower().startswith("test") and not TEST_MARK.search(marks + head["marks"])):
+            return False
+        inside, marks = True, ""
+    return level is not None and not marks and _depth(lines) == 0 and not MARKS.match(before) and _indent(after) <= level
+
+
+def _harmless(lines, before, after, known):
+    """Do these added lines only assert more, use new local values or bring whole new tests?"""
+    lines = list(lines)
+    while lines:
+        first = lines[0]
+        value = LOCAL.match(first)
+        if not first.strip() or COMMENT.match(first):
+            size = 1
+        elif ASSERTION.match(first) or value and not re.search(r"(?<!\w)%s(?!\w)" % value[1], known):
+            size = next((n for n in range(1, min(len(lines), 40) + 1) if _depth(lines[:n]) == 0), 0)
+            if not size or MORE.search(QUOTED.sub("", lines[size - 1])):
+                return False
+        else:
+            return _whole_tests(lines, before, after, known)
+        before, lines = first if first.strip() else before, lines[size:]
+    return True
+
+
 def _weaker(prior, current):
-    """Could an edit of a test file remove an existing test or switch it off?"""
-    rest = iter(current)
-    if len(prior) + len(current) > 6000 or not all(line in rest for line in prior):
+    """Could an edit of a test file remove an existing test, change it or switch it off?"""
+    if len(prior) + len(current) > 6000:
         return True
-    return (any(SKIPPED.search(line) for line in Counter(current) - Counter(prior))
-            or _switched(prior, current, SequenceMatcher(None, prior, current).get_matching_blocks()))
+    kept, added = 0, []
+    for line in current:
+        added.append(kept == len(prior) or line != prior[kept])
+        kept += not added[-1]
+    if (kept < len(prior) or any(SKIPPED.search(line) for line in Counter(current) - Counter(prior))
+            or _switched(prior, current, SequenceMatcher(None, prior, current).get_matching_blocks())):
+        return True
+    known, start = "\n".join(prior), 0
+
+    def near(lines):
+        return next((line for line in lines if line.strip()), "")
+
+    while True in added[start:]:
+        start = added.index(True, start)
+        stop = added.index(False, start) if False in added[start:] else len(added)
+        # Equal lines at both ends allow several readings of one insertion, for example "}" or a decorator.
+        for shift in range(min(start + 1, 50)):
+            if shift and (added[start - shift] or current[start - shift] != current[stop - shift]):
+                return True
+            i, j = start - shift, stop - shift
+            if _harmless(current[i:j], near(reversed(current[:i])), near(current[j:]), known):
+                break
+        else:
+            return True
+        start = stop
+    return False
 
 
 def _sensitive_change(prior, current, resource):
@@ -942,7 +1050,7 @@ def _classify(root, cfg, base, files, changes, pending):
     for name in changes:
         gone, test = name not in files, _mapped_test(name, spec["areas"])
         if (_protected(name, test) or before.get(name, [None, 0])[1] != (0 if gone else files[name][1])
-                or gone and test):
+                or gone and _test_file(name)):
             return "full", ["protected, deleted test or mode changed: " + name], []
         matches = [a for a in spec["areas"] if any(_matches(name, pat) for pat in a["paths"])]
         if not matches:
@@ -991,7 +1099,8 @@ def _classify(root, cfg, base, files, changes, pending):
             raise_to("standard", "test: " + name)
             # The checks run the current files, so only the baseline and the current text matter here.
             if name in before and _weaker(prior, text.splitlines()):
-                return "full", ["removed or conditional test code: " + name], []
+                return "full", ["changed existing test code: " + name + ". Whole new tests and more assertions "
+                                "need only a reviewer"], []
         sensitive = signal.search(versions[0])
         review = not resource and (suffix in {".xml", ".json"} or REVIEW.search(versions[0]))
         for version in versions[1:] + [text]:
@@ -1255,7 +1364,8 @@ def preview(root, cfg, risks=(), level=None, files=None, exclusions=None, *, cur
     if pending is None:
         if len(git(root, "rev-list", "--max-count=%d" % (HISTORY + 1), base["commit"] + ".." + head).split()) > HISTORY:
             return full("more than %d commits since the baseline. Set a new one as references/lite.md describes" % HISTORY)
-        return full("hidden committed input, mode change or complex history")
+        return full("more than 512 committed file changes, hidden committed input, mode change or complex history. A new "
+                    "baseline helps against a long history, see references/lite.md")
     for name in index:
         if ((name in prior and index[name][0] != base["tree"][name][0])
                 or (name not in prior and index[name][0] != "100644")):

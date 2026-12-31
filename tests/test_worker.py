@@ -202,6 +202,48 @@ with worker.reserve(Path(sys.argv[2]), Path.cwd()):
         time.sleep(.3)
         self.assertFalse((self.root / "late").exists())
 
+    @unittest.skipIf(os.name == "nt", "A Windows job keeps its descendants")
+    def test_a_job_seen_running_is_not_cleared_by_process_facts(self):
+        # The helper leaves the process group and keeps the output open. Its group is gone, but it still writes.
+        (self.root / "leave.py").write_text("""
+import subprocess, sys, time
+from pathlib import Path
+child = subprocess.Popen([sys.executable, "-I", "-B", "writer.py", "60"], stdin=subprocess.DEVNULL, start_new_session=True)
+Path("child").write_text(str(child.pid))
+while not Path("ready").is_file():
+    time.sleep(.01)
+""", encoding="utf8")
+        code = """
+import subprocess, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import worker
+with worker.reserve(Path(sys.argv[2]), Path.cwd()):
+    try:
+        worker.run([sys.executable, "-I", "-B", sys.argv[3]], cwd=Path.cwd(), timeout=20, stdout=subprocess.PIPE)
+    except worker.Pending:
+        sys.exit(23)
+"""
+        shared = self.base / "pool"
+        shared.mkdir()
+        run = [*PYTHON, "-c", code, str(SCRIPTS), str(shared)]
+        self.assertEqual(subprocess.run([*run, "leave.py"], cwd=self.root, timeout=30).returncode, 23)
+        child = int((self.root / "child").read_text())
+        self.addCleanup(lambda: worker._gone(child) or os.kill(child, signal.SIGKILL))
+        marker = next(self.root.glob(".worker-*.pending"))
+        facts = worker._facts(marker)
+        self.assertTrue(worker._gone(facts["coordinator"]) and worker._gone(facts["leader"], group=True))
+        self.assertFalse(worker._gone(child))
+        for action in (lambda: worker.ensure_clear(self.root), lambda: worker.ensure_pool(shared)):
+            with self.assertRaises(worker.Pending):
+                action()
+        self.assertEqual(subprocess.run([*run, "writer.py"], cwd=self.root, timeout=30).returncode, 23)
+        # A restart ends every process.
+        with patch.object(worker, "_place", return_value=dict(worker._place(), boot="later")):
+            worker.ensure_clear(self.root)
+            worker.ensure_pool(shared)
+        self.assertFalse(marker.exists())
+
     def test_only_proof_ends_a_lost_job(self):
         ended = subprocess.Popen([*PYTHON, "-c", ""])
         ended.wait()
@@ -212,7 +254,7 @@ with worker.reserve(Path(sys.argv[2]), Path.cwd()):
             self.assertTrue(worker._over(dict(lost, boot="earlier", leader=None, coordinator=os.getpid())))
             for change in (dict(host="other"), dict(host=None), dict(space="container"), dict(boot=None),
                            dict(coordinator=os.getpid()), dict(leader=None), dict(leader="1"), dict(leader=0),
-                           dict(leader=1), dict(leader=True), dict(coordinator=-1)):
+                           dict(leader=1), dict(leader=True), dict(coordinator=-1), dict(open=True)):
                 with self.subTest(change=change):
                     self.assertFalse(worker._over(dict(lost, **change)))
             for facts in ({}, None, [], "text"):
@@ -452,8 +494,9 @@ with worker.reserve(Path(sys.argv[2]), Path.cwd()), worker._record(Path.cwd()):
                 with patch.object(subprocess.Popen, "wait", cannot_confirm):
                     preflight.isolated_check(self.root, check, ["sample.py"], files, {})
             path, = (self.root / ".loom/local/workers").glob("*.pending")
-            details, leader = map(json.loads, path.read_bytes().splitlines())
+            details, leader, end = map(json.loads, path.read_bytes().splitlines())
             self.assertGreater(leader["leader"], 0)
+            self.assertEqual(end, {"open": True})
             self.assertEqual(len(details["scratch"]), 2)
             self.assertTrue(all((self.base / n).is_dir() for n in details["scratch"]))
             self.assertTrue(details["pooled"])

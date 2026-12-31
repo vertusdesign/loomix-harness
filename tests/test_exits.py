@@ -449,6 +449,16 @@ class Exits(test_flow.Work):
         self.assertIn("a.txt, b.txt, package.json", self.cli("plan", fail=True))
         with patch.object(ws, "engine", return_value="0" * 64):
             self.assertIn("Tool drift", self.cli("plan", fail=True))
+        lock = ws.read(self.root, ws.LOCK)
+        for broken in ({}, dict(lock, discovery={}), {k: v for k, v in lock.items() if k != "engine"}):
+            ws.save(self.root, ws.LOCK, broken)
+            self.assertIn("Inspect", self.cli("plan", fail=True))
+
+    def test_a_message_cannot_control_the_terminal(self):
+        name = "папка/a\x1b[2Jb\u202e.txt"
+        with patch.object(loom, "execute", side_effect=ws.Named("Loomix does not follow links: " + name)):
+            text = self.cli("plan", fail=True)
+        self.assertIn("папка/a?[2Jb?.txt", text)
 
     def test_interrupt_ends_with_one_line(self):
         with patch.object(loom, "execute", side_effect=KeyboardInterrupt):

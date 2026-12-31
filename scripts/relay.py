@@ -8,7 +8,7 @@ from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 
 import flow
-from workspace import CACHE, checkout, digest, file_lock, inventory, link, need, read, safe, save, volume
+from workspace import CACHE, checkout, digest, file_lock, inventory, link, need, read, safe, same, save, volume
 
 REF = CACHE + "relay.json"
 ROLES = ("worker", "planner", "advisor", "product", "technical")
@@ -143,6 +143,9 @@ def validate_packet(packet, task):
 def write(root, state, event, reason=None, member=None):
     from coordination import invalidate_stale
     invalidate_stale(state["task"], state["book"])
+    if same(state["tree"], root):
+        # A journal from before the volume ID takes over the current identity of its folder.
+        state["tree"] = state["book"]["tree"] = checkout(root)
     state["revision"] += 1
     state["events"].append(
         dict(
@@ -158,7 +161,7 @@ def write(root, state, event, reason=None, member=None):
 
 def local(root, t, active=True):
     s = load(root, t["id"])
-    if s["task"]["relay"] != t["relay"] or s["tree"] != checkout(root):
+    if s["task"]["relay"] != t["relay"] or not same(s["tree"], root):
         from workspace import Named
         raise Named(
             "This tree is not the writer of %s. Use relay show or take. If the work went on in another worktree, free this "
@@ -302,19 +305,18 @@ def cost_project(root, state):
 
 
 def cost_store(root):
-    """Recognize the shared Git directory after its project was renamed."""
+    """Recognize the shared Git directory after its project was renamed. Earlier versions kept the device number."""
     folder = git_dirs(root)[0]
     meta = folder.stat()
-    return digest([volume(folder, meta), meta.st_ino]) if meta.st_ino else ""
+    return [digest([disk, meta.st_ino]) for disk in (volume(folder, meta), meta.st_dev)] if meta.st_ino else [""]
 
 
 def settlement(root, state):
     """Name the ledger for recording a final cost. A copy may do so only once the original is gone."""
     import harness
     project = cost_project(root, state)
-    if project != harness.project_id(root):
-        here = cost_store(root)
-        need(here and state.get("cost_store") == here or not _original(root, state),
+    if project not in harness.accounts(root):
+        need(state.get("cost_store") in filter(None, cost_store(root)) or not _original(root, state),
              "Settle these costs in the repository that opened the task. It still exists or cannot be checked")
     return project
 
@@ -349,12 +351,11 @@ def finished(root, t, s):
 
 def _present(root, tree):
     """Find the recorded checkout among this repository's worktrees that still exist."""
-    from lanes import git
-    for row in git(root, "worktree", "list", "--porcelain", "-z").split("\0"):
-        if row.startswith("worktree "):
-            path = Path(row[9:])
-            if path.is_dir() and checkout(path) == tree:
-                return path
+    from lanes import listing
+    for lines in listing(root):
+        path = Path(lines[0][9:])
+        if path.is_dir() and same(tree, path):
+            return path
 
 
 def abandoned(root, key):
@@ -453,7 +454,7 @@ def fingerprint(root):
 
 def describe(root, s):
     b = s["book"]
-    here = s["tree"] == checkout(root)
+    here = same(s["tree"], root)
     issues, view = b["issues"], "snapshot"
     if here and s["phase"] == "active":
         try:
@@ -464,7 +465,7 @@ def describe(root, s):
         task=s["task"]["id"],
         phase=s["phase"],
         revision=s["revision"],
-        here=s["tree"] == checkout(root),
+        here=here,
         owner=s["owner"],
         members=s["members"],
         diverse=s["diverse"],
@@ -619,7 +620,7 @@ def command(root, a):
         s = dict(
             schema=1,
             cost_project=harness.project_id(root),
-            cost_store=cost_store(root),
+            cost_store=cost_store(root)[0],
             cost_place=str(git_dirs(root)[0].parent),
             phase="active",
             book=b,
@@ -639,6 +640,8 @@ def command(root, a):
         return receipt(root, s, a)
     s = load(root, key)
     t, b = s["task"], s["book"]
+    if same(s["tree"], root):
+        tree = s["tree"]
     if action == "show":
         return describe(root, s)
     if action == "repair" and s["phase"] != "closed":

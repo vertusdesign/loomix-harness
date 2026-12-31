@@ -3,7 +3,7 @@
 Start from a reviewed Git checkout with an approved [path map](routing.md#local-iteration). A clean PREVIEW is provisional. Recheck after editing. Never choose a new anchor to clear pending work. Use the installed CLI in an isolated checkout without secrets or live access.
 
 1. Run `loomix route change --with-plan --read`. Check the base, affected paths, explanations, mapped commands and their dependencies. Review ignored build inputs separately. With a managed task, explicit risk, shared effects, unknown scope or a release use FULL. Keep specialist decisions and platform requirements.
-2. For LITE or STANDARD run `loomix --session WRITER lite --run --trust DIFF` with the exact fingerprint from the preview. Fix the first failed check. Its output stays hidden because it can hold private data. Add `--show-output` to read it on this screen. Loomix does not store it. Keep long builds under observation in the background. Recompute the preview after any change.
+2. For LITE or STANDARD run `loomix --session WRITER lite --run --trust DIFF` with the exact fingerprint from the preview. Fix the first failed check. Its output stays hidden because it can hold private data. Add `--show-output` to read it on this screen. Loomix does not store it. A check from the managed `checks` list names the command that shows its output instead. Keep long builds under observation in the background. Recompute the preview after any change.
 3. STANDARD needs a different reviewer. In their session inspect the exact changes and result, test a counterexample and record `loomix --session REVIEWER lite --approve RUN --trust DIFF --finding "Evidence and counterexample"`. A local name does not prove identity.
 4. Confirm `loomix lite --gate`. Report the local result and any open native or visual checks. Continue through the project's required admission, integration and publication steps when requested. Local evidence cannot seal, release, approve a push or authorize external access.
 
@@ -32,9 +32,9 @@ An accessibility, visual or proofreading guide can accompany a mapped UI edit. S
 
 These edits need a separate reviewer instead of FULL. The reviewer opens the listed files and tries a counterexample.
 
-- **Deleting or renaming a mapped file.** Its earlier versions are still inspected. Links, executable files, test files and protected paths require FULL.
+- **Deleting or renaming a mapped file.** Its earlier versions are still inspected. Links, executable files, test files, protected paths and a rename that only changes the letter case require FULL.
 - **Another picture under a mapped path.** PNG, JPEG, GIF and WebP count only if the content matches the suffix. Somebody has to look at the result.
-- **A new or longer test.** Name the tests folder in an area, for example `Tests/ScreenTests/**`. A wide pattern such as `**` does not open it. A removed assertion, a skip or a new condition requires FULL.
+- **A new or longer test in a `tests` or `test` folder.** Name the folder in an area, for example `Tests/ScreenTests/**`. A wide pattern such as `**` does not open it. An existing test file may gain whole new tests, assertions and local values under new names. Any other edit of it requires FULL, for example a changed assertion, a skip or a line that could switch a test off. Edits in other folders, such as `AppTests` or `__tests__`, follow the tier of their area. Choose `standard` there if a second person should read them.
 - **An ordinary screen with a sensitive name,** such as `LoginView.swift`. List its exact path in `lite.areas` after checking that the file holds no such logic. A pattern is not enough. A sensitive operation in the edited lines still requires FULL.
 
 ## Repeated edits and worktrees
@@ -45,6 +45,15 @@ Use `loomix route debug --with-plan --read` for a bug fix. Committing the checke
 
 In a fresh linked worktree at the exact same reviewed commit, run `loomix lite --anchor-from ABSOLUTE_SIBLING_PATH`. The sibling must be clean, have the same engine and map, and already be anchored there. Both must share Git metadata. The new checkout gets a fresh private record with no check or reviewer decision. A baseline belongs to one folder. On macOS Loomix recognizes the disk by its volume ID, so a restart or a reconnected disk keeps the baseline. A copied or renamed folder needs its own.
 
-When a change was accepted elsewhere, for example in a merged pull request, start from the integrated version. Run `git fetch`, switch to the updated main branch in a clean checkout and run `loomix lite --anchor COMMIT` with its full HEAD ID. Loomix accepts it only if the fetched remote main branch already contains this commit. A configured `delivery` or `execution` branch takes the place of main. An unpublished commit or one on another branch is still pending work.
+When a change was accepted elsewhere, for example in a merged pull request, start from the integrated version. Run `git fetch`, switch to the updated main branch in a clean checkout and run `loomix lite --anchor COMMIT` with its full HEAD ID. Loomix accepts it only if the fetched remote main branch already contains this commit. The answer names that branch as `integrated`. An unpublished commit or one on another branch is still pending work.
+
+### Which main branch counts
+
+- A configured `delivery` or `execution` branch takes the place of main.
+- Otherwise it is the default branch of the remote, or `main` or `master`. If the remote is another working folder on this computer, only `main` or `master` counts.
+- If one remote is named `upstream`, only that one counts. In a fork your own copy proves nothing.
+- With other remotes the main branch of each one must contain the commit. Update or remove a copy that stays behind.
+
+### After managed verification
 
 For an existing baseline and the same binding, use `loomix lite --advance` after managed verification in a clean checkout with no active task. This rechecks the seal for the actual plan before advancing. After a sealed task is archived, the archive record for the same checkout, files, engine, configuration and measured check inputs can stand in for that seal. Keep the same branch. The original sealed run, checkout policy, native reports and delivery ticket are checked again. Native reports and delivery queues retain their exact revision binding. A later review, rerun or reopening invalidates the archive shortcut. Where native acceptance or upgrades use different evidence, retain the old comparison until a clean checkout of the reviewed version is available. Setup and a changed binding still require a trusted human or project process to identify the initial reviewed commit. A local checksum cannot certify that choice.

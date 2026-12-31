@@ -86,7 +86,7 @@ check_receipt() {
   return 1
 }
 mkdir project/tests
-echo 'def test_local(): pass' > project/tests/test_demo.py
+printf 'import unittest\nclass Demo(unittest.TestCase):\n    def test_local(self): pass\n' > project/tests/test_demo.py
 echo 'Use only the offline fixture' > project/spec.txt
 loom init --goal "Offline provider adapters" >/dev/null
 loom start --task DEMO --mode FULL >/dev/null

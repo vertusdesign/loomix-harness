@@ -204,7 +204,7 @@ def qualify(root, cfg):
     message = "Use a clean isolated checkout of the committed candidate"
     odd = [item[3:].decode("utf8", "replace") for item in status if item and item not in metadata
            and not (item[:2] in (b"??", b"!!") and finder(root / os.fsdecode(item[3:])))]
-    need(not odd, message + ". Check " + ", ".join(ascii(name)[1:-1] for name in odd[:3]))
+    need(not odd, message + ". Check " + ", ".join(odd[:3]))
     need(not git(root, "rev-parse", "--show-prefix")
          and committed(root, git(root, "rev-parse", "HEAD"))
          and not git(root, "ls-files", "--", ".loom/local"), message)

@@ -103,8 +103,6 @@ class Selection(Fixture):
             self.doc.write_bytes(b"New contract")
             self.assertEqual(self.cli("preflight")["selection"], "unmapped-input")
             (self.root / "new.py").touch()
-            self.cli("preflight", fail=True)
-            self.cli("adapt", "--apply")
             self.assertEqual(self.cli("preflight")["selection"], "inventory-change")
             self.assertEqual(self.cli("preflight")["selected"], all_ids)
 

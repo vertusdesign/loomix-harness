@@ -327,7 +327,8 @@ class Example(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(code(*unit), 22)
         for text, expected in (("    def test_x(self): self.fail()", 1),
                                ("    @unittest.skip('later')\n    def test_x(self): pass", 20),
-                               ("    def test_x(self): sys.exit(21)", 1)):
+                               ("    def test_x(self): sys.exit(21)", 1),
+                               ("    def test_x(self): pass\nimport missing_module", 1), ("    def test_x(self) pass", 1)):
             with self.subTest(text=text):
                 self.write(text)
                 self.assertEqual(code(*unit), expected)

@@ -8,13 +8,13 @@ The adapter keeps the output of the tests private. Its exit code names the kind 
 
 | Exit code | Reason |
 |---|---|
-| 1 | Some tests failed or the test program stopped |
+| 1 | Some tests failed, a test file could not be loaded or the test program stopped |
 | 20 | A test was skipped, expected to fail or did not finish |
 | 21 | Tests that this adapter does not run, such as pytest functions or replaced methods |
 | 22 | No tests were found |
 | 23 | The test program was not found or could not start |
 | 24 | The report is missing, incomplete or lists skipped tests |
-| 25 | Wrong adapter arguments |
+| 25 | Wrong adapter arguments. No tests ran |
 
 ## Python unittest
 

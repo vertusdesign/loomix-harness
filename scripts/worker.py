@@ -48,7 +48,8 @@ def _place():
                 host = raw.raw.hex()
         elif sys.platform.startswith("linux"):
             boot = Path("/proc/sys/kernel/random/boot_id").read_text("ascii").strip()
-            host = Path("/etc/machine-id").read_text("ascii").strip()
+            # Cloned virtual machines can share the ID. Another name keeps the marker.
+            host = Path("/etc/machine-id").read_text("ascii").strip() + " " + os.uname().nodename
             space = os.readlink("/proc/self/ns/pid")
         elif os.name == "nt":
             import winreg
@@ -84,6 +85,8 @@ def _over(facts):
         return False  # Another computer, a container or a virtual machine shares this folder.
     if facts.get("boot") != here["boot"]:
         return bool(facts.get("boot") and here["boot"])
+    if facts.get("open"):
+        return False  # Loomix itself saw that something was still running. The process group cannot show it.
     return _gone(facts.get("coordinator")) and _gone(facts.get("leader"), group=True)
 
 
@@ -144,6 +147,7 @@ def _record(root):
     except Pending:
         clear = not reserved
         if reserved:
+            _uncertain(path, shared)
             raise Pending(_HOLD + " (" + path.name + ")") from None
         raise
     finally:
@@ -191,12 +195,29 @@ def _owner_of(folder, name):
         return ""
 
 
-def _lead(folder, name, pid):
-    """Add the process group to the shared note, so another project can see later that the job ended."""
+def _add(folder, name, **facts):
+    """Add to the shared note what became known, so another project can judge a lost job later."""
     try:
-        ws.save(folder, _note(name), dict(ws.read(folder, _note(name)), leader=pid))
+        ws.save(folder, _note(name), dict(ws.read(folder, _note(name)), **facts))
+        return True
     except (OSError, ValueError, TypeError):
-        pass  # Without it a lost job only waits for a person.
+        return False  # Without the leader a lost job only waits for a person.
+
+
+def _uncertain(path, shared):
+    """Record that the end is uncertain. Only a restart of this computer settles it without a person."""
+    try:
+        with ws.safe(path.parent, path.name).open("ab") as marker:
+            marker.write(ws.raw({"open": True}) + b"\n")
+            marker.flush()
+            os.fsync(marker.fileno())
+    except (OSError, ValueError):
+        pass
+    if shared and not _add(shared, path.name, open=True):
+        try:
+            ws.safe(shared, _note(path.name)).unlink(missing_ok=True)  # No facts prove nothing.
+        except (OSError, ValueError):
+            pass
 
 
 @contextmanager
@@ -611,7 +632,7 @@ def _execute(job, process, data, timeout, record, shared=None):
             marker.flush()
             os.fsync(marker.fileno())
         if shared:
-            _lead(shared, record.name, process.pid)
+            _add(shared, record.name, leader=process.pid)
         for name in ("stdout", "stderr", "stdin"):
             stream = getattr(process, name)
             if stream is not None:

@@ -23,6 +23,7 @@ import model_policy as mp
 import workspace as ws
 import orca
 import relay
+import spend
 
 
 def sample():
@@ -625,6 +626,34 @@ class RoutingCLI(unittest.TestCase):
         self.do(*settle)
         self.assertEqual(harness.records(home, elsewhere)[operation]["outcome"], "stopped")
         self.assertEqual(self.close_moved()["closed"], "T1")
+
+    def test_a_shared_task_of_an_earlier_version_continues(self):
+        with patch.object(ws, "volume", side_effect=lambda path, info: info.st_dev):
+            before = harness.project_id(self.root)
+            state = relay.load(self.root, "T1")
+            state.update(tree=ws.checkout(self.root), cost_project=before)
+            state["book"]["tree"] = state["tree"]
+            folder, name = relay.store(self.root, "T1")
+            ws.save(folder, name, dict(state=state, digest=ws.digest(state)))
+            self.install()
+            operation = self.do(*self.args)["operation"]
+        with patch.object(ws, "volume", return_value="volume"):
+            self.assertNotEqual(harness.project_id(self.root), before)
+            self.assertEqual(harness.accounts(self.root), (harness.project_id(self.root), before))
+            self.do("status")
+            self.assertIn("still exists", self.close_moved(fail=True))
+            self.do("models", "finish", "--operation", operation, "--actual-cents", "7", "--outcome", "stopped", "--confirmed")
+            home = harness.base(self.root)
+            self.assertEqual(harness.records(home, before)[operation]["outcome"], "stopped")
+            self.assertEqual(self.do(*self.args)["reason"], "current-session-only")
+            self.install()
+            self.assertIn("earlier version", self.do(*self.args, fail=True))
+            task = relay.load(self.root, "T1")["task"]["relay"]
+            self.assertEqual(spend.summary(home, harness.accounts(self.root), task)["project_daily_cents"], 7)
+            # The journal takes over the new identity, and every step of the shared cycle keeps working.
+            self.do("e1")
+            self.assertEqual(relay.load(self.root, "T1")["tree"], ws.checkout(self.root))
+            self.do("relay", "offer", "--reason", "quota")
 
     def test_costs_of_a_deleted_worktree_can_be_settled(self):
         self.install()

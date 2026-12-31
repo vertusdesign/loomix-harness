@@ -15,7 +15,8 @@ DEFAULTS = ("SDKROOT DEVELOPER_DIR TOOLCHAINS MACOSX_DEPLOYMENT_TARGET IPHONEOS_
             "JAVA_HOME JDK_HOME GRADLE_USER_HOME VIRTUAL_ENV PYTHONHOME PYTHONPATH NODE_PATH "
             "WindowsSdkDir WindowsSDKVersion VCToolsInstallDir TARGET PLATFORM_NAME ARCHS "
             "LANG LC_ALL LC_CTYPE TZ").split()
-RECORD = ws.CACHE + "inputs.json"
+# LITE and the managed cycle run different checks, so each remembers its own environment.
+RECORD, LITE_RECORD = ws.CACHE + "inputs.json", ws.CACHE + "lite-inputs.json"
 PRIVATE = re.compile("SECRET|TOKEN|PASS|CREDENTIAL|COOKIE|AUTH|BEARER|PRIVATE|KEY|PROXY|DSN|URL", re.I)
 ERROR = "Check project check_inputs names, non-secret variables, tool names and relative input paths"
 
@@ -173,28 +174,29 @@ def measure(root, cfg, checks=None, *, local=False, parts=None):
         value = extra[name][0] if local and name in extra else adapters[name]
         runner = identity(_program(root, value))
         if parts is not None:
-            parts.update({**env, **tools, **files, "the program of " + name: runner})
+            # An edited file is no difference between two terminals.
+            parts.update({**env, **tools, "the program of " + name: runner})
         result[name] = ws.digest([common, runner, env, tools, files])
     return result
 
 
 def remember(root, cfg, checks=None, *, local=False):
     """Keep salted digests of the inputs, only to name what differs later. No gate reads them."""
-    parts, salt = {}, secrets.token_hex(16)
+    parts, salt, record = {}, secrets.token_hex(16), LITE_RECORD if local else RECORD
     try:
         measure(root, cfg, checks, local=local, parts=parts)
-        ws.save(root, RECORD, dict(salt=salt, parts={k: ws.digest([salt, k, v]) for k, v in parts.items()}))
+        ws.save(root, record, dict(salt=salt, parts={k: ws.digest([salt, k, v]) for k, v in parts.items()}))
     except (ValueError, OSError):
-        ws.safe(root, RECORD).unlink(missing_ok=True)
+        ws.safe(root, record).unlink(missing_ok=True)
 
 
 def drift(root, cfg, checks=None, *, local=False):
-    """Names of the variables, tools and files that differ from the last recorded check."""
-    parts = {}
+    """Names of the variables and tools that differ from the last recorded check of the same kind."""
+    parts, record = {}, LITE_RECORD if local else RECORD
     try:
-        if not ws.safe(root, RECORD).is_file():
+        if not ws.safe(root, record).is_file():
             return []
-        old = ws.read(root, RECORD)
+        old = ws.read(root, record)
         measure(root, cfg, checks, local=local, parts=parts)
         return sorted(k for k in parts.keys() & old["parts"].keys()
                       if ws.digest([old["salt"], k, parts[k]]) != old["parts"][k])

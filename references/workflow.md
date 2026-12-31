@@ -42,7 +42,7 @@ Give both planners the same E1 inputs without each other's answers. Prefer diffe
 
 ### Other people's merged work
 
-When main moves on during a task, merge or rebase onto it and run `loomix w1 --base main` (or `origin/main`). Loomix takes over the files outside your packages that hold exactly the content of that branch. Your own packages and any extra edit stay in the review. Only the project's integration branch counts. That is a configured `delivery` or `execution` branch, otherwise the default branch of the remote. Without a remote it is `main` or `master`.
+When main moves on during a task, merge or rebase onto it and run `loomix w1 --base main` (or `origin/main`). Loomix takes over the files outside your packages that hold exactly the content of that branch. Your own packages and any extra edit stay in the review. Only the project's integration branch counts. That is a configured `delivery` or `execution` branch, otherwise the default branch of the remote. Without a remote it is `main` or `master`. With a remote, its fetched branch must already contain the merged commit, so a local main that somebody moved onto the own work shows nothing. In a queue the local `delivery` branch is enough. With several remotes the rules of [a new baseline](lite.md#which-main-branch-counts) apply.
 
 A package path can name a file or folder that starts with a dot, such as `.github/workflows/test.yml`. The private `.loom` and `.git` folders stay out of reach.
 

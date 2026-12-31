@@ -155,13 +155,11 @@ def cancelled(q):
 
 
 def recipient(q, owner):
-    listings = lanes.git(q.root, "worktree", "list", "--porcelain", "-z")
-    for line in listings.split("\0"):
-        if line.startswith("worktree "):
-            target = Path(line[9:])
-            if lanes.digest(target) == owner and target.is_dir():
-                other = lanes.Queue(target, q.ref[len("refs/heads/"):])
-                return other.folder == q.folder and other.owner == owner
+    for lines in lanes.listing(q.root):
+        target = Path(lines[0][9:])
+        if lanes.digest(target) == owner and target.is_dir():
+            other = lanes.Queue(target, q.ref[len("refs/heads/"):])
+            return other.folder == q.folder and other.owner == owner
     return False
 
 
