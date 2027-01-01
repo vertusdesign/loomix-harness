@@ -322,8 +322,8 @@ def integrates(cfg):
     return branch if type(branch) is str else None
 
 
-def mainline(root, cfg):
-    """Remote copies of the branch that this project integrates into, as last fetched. A commit must be in all."""
+def _mains(root, cfg):
+    """The fetched main branch of every remote that counts, or None where nothing shows it."""
     branch, refs, found = integrates(cfg), {}, tracked(root)
     for remote, leaves in found.items():
         names = [branch] if branch else ["main", "master"]
@@ -331,17 +331,26 @@ def mainline(root, cfg):
             names.insert(0, leaves["HEAD"][len("refs/remotes/" + remote + "/"):])
         refs[remote] = next((leaves[leaf] for leaf in names if leaf in leaves), None)
     # In a fork the project itself is "upstream" by convention. Anybody can push own work to the fork.
-    if "upstream" in refs:
-        refs = {"upstream": refs["upstream"]}
+    return {"upstream": refs["upstream"]} if "upstream" in refs else refs
+
+
+def mainline(root, cfg):
+    """Remote copies of the branch that this project integrates into, as last fetched. A commit must be in all."""
+    refs = _mains(root, cfg).values()
     # A fork cannot establish integration while another required remote has no known main.
-    return sorted(refs.values()) if all(refs.values()) else []
+    return sorted(refs) if all(refs) else []
 
 
 def unknown_main(root, cfg):
     """Say how to name the main branch if no fetched one was found."""
-    found = tracked(root)
-    names = ["upstream"] if "upstream" in found else sorted(found, key=lambda name: (name != "origin", name))
+    found = _mains(root, cfg)
+    missing = [name for name, ref in found.items() if not ref]
+    names = sorted(missing or found, key=lambda name: (name != "origin", name))
     branch = integrates(cfg)
+    if 0 < len(missing) < len(found):  # The project itself can be any of them, so none may stay unknown.
+        return ("The remote %s has no fetched branch %s. Run git fetch %s. If it only receives releases, give the "
+                "project's own remote the name upstream, so that only this one counts" % (
+                    " and ".join(names), branch or "main or master", names[0]))
     if branch:
         return "No fetched branch %s of %s is known here. Run git fetch %s, or push the branch first" % (
             branch, " or ".join(names), names[0])

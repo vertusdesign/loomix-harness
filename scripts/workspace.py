@@ -71,7 +71,7 @@ def has_notice(data):
 
 
 class Stated(ValueError):
-    """A fixed sentence without paths or input values, so a local command can show it."""
+    """A prepared sentence. It repeats no free text or file content of an input, so a local command can show it."""
 
 
 class Busy(ValueError):
@@ -89,7 +89,7 @@ def told(error):
 
 def need(condition, reason):
     if not condition:
-        raise ValueError(reason)
+        raise Stated(reason)
 
 
 def raw(value):

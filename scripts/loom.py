@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 from importlib import import_module
@@ -264,7 +265,10 @@ class Parser(argparse.ArgumentParser):
         if message.startswith("unrecognized arguments") and late:
             message = "Put " + " and ".join(late) + " before the command"
         elif any(arg in LOCAL for arg in sys.argv[1:]):
-            message = "Check local command arguments with --help."
+            # Values can be private. Name only options that this program defines itself.
+            named = re.match(r"argument ([-\w/, ]+):", message)
+            message = (message if message.startswith("the following arguments are required: ") else
+                       "Check %s with --help" % named[1] if named else "Check local command arguments with --help.")
         super().error(message)
 
 
@@ -426,6 +430,22 @@ def watch(root, a):
     return dict(result, busy=True, **({"next": "wait for the running command"} if "next" in result else {}))
 
 
+def reason(err):
+    """The first cause of a refused local input, in words that never quote a name or content of it."""
+    if isinstance(err, Stated):
+        return str(err)
+    found = None
+    while err is not None:
+        # Only the tools replace an error with an own sentence "from None". Python's errors can quote the input.
+        found = (str(err) if isinstance(err, Stated) or type(err) is ValueError and err.__suppress_context__
+                 else "An input file was not found. Give its path from the project root" if isinstance(err, FileNotFoundError)
+                 else "An input file is not valid JSON at line %d, column %d" % (err.lineno, err.colno)
+                 if isinstance(err, json.JSONDecodeError)
+                 else "An input file is not UTF-8 text" if isinstance(err, UnicodeDecodeError) else found)
+        err = err.__context__
+    return found
+
+
 def main():
     a = _parser(_selection(sys.argv[1:])).parse_args()
     try:
@@ -497,7 +517,7 @@ def main():
         known = told(err) or isinstance(err, (worker.Pending, lanes.Denied))
         text = str(err) if known else "Check root, files, schema and evidence"
         if a.command in LOCAL and a.command != "system" and not isinstance(err, (Stated, Named)):
-            text = "Check local files, format, size and required parameters."
+            text = reason(err) or "Check local files, format, size and required parameters."
         if a.command == "route" and not isinstance(err, (Busy, Named)):
             text = (
                 "Stop. Check the root, binding via plan, version and active task. "

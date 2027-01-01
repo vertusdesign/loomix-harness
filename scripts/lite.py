@@ -167,20 +167,27 @@ def register(sub):
 
 def validate(cfg):
     spec = cfg["lite"]
-    error = "Check lite.areas and lite.checks in .loom/project.json against references/lite.md"
-    need(type(spec) is dict and {"areas"} <= spec.keys() <= {"areas", "checks", "timeout_seconds", "ignored"}
-         and type(spec["areas"]) is list and 0 < len(spec["areas"]) <= 128, error)
+
+    def check(ok, text):
+        need(ok, "Check .loom/project.json. lite" + text + ". See references/lite.md")
+
+    check(type(spec) is dict and {"areas"} <= spec.keys() <= {"areas", "checks", "timeout_seconds", "ignored"},
+          " needs areas. Optional are checks, timeout_seconds and ignored")
+    check(type(spec["areas"]) is list and 0 < len(spec["areas"]) <= 128, ".areas is a list of 1 to 128 entries")
     names = {c["id"] for c in cfg["checks"]}
     extra = spec.get("checks", {})
-    need(type(extra) is dict and not names.intersection(extra), error)
+    check(type(extra) is dict, '.checks is an object such as {"unit": ["swift", "test"]}')
+    both = sorted(names.intersection(extra))
+    check(not both, ".checks repeats names of the project's own checks: " + ", ".join(both[:3]))
     for key, args in extra.items():
-        need(re.fullmatch("[a-z0-9_-]{1,64}", key) and type(args) is list and args
-             and all(type(s) is str and s.strip() and "\0" not in s for s in args)
-             and not args[0].lower().endswith((".cmd", ".bat")), error)
+        check(re.fullmatch("[a-z0-9_-]{1,64}", key), ".checks allows names with lower-case letters, digits, _ and -, unlike " + key[:64])
+        check(type(args) is list and args and all(type(s) is str and s.strip() and "\0" not in s for s in args),
+              ".checks.%s is a list of nonempty texts, one for each argument" % key)
+        check(not args[0].lower().endswith((".cmd", ".bat")), ".checks.%s cannot start a .cmd or .bat file directly" % key)
     ignored = spec.get("ignored", [])
-    need(type(ignored) is list and len(ignored) <= 64, error)
+    check(type(ignored) is list and len(ignored) <= 64 and all(type(pattern) is str for pattern in ignored),
+          ".ignored is a list of at most 64 patterns")
     for pattern in ignored:
-        need(type(pattern) is str, error)
         if pattern in EDITOR_FOLDERS:
             continue
         path = pattern.removesuffix("/**")
@@ -188,25 +195,30 @@ def validate(cfg):
         # Bytecode lies next to its sources. _ignored accepts nothing else in such a folder.
         compiled = pattern != path and leaf == "__pycache__"
         private = {".git", ".loom", ".claude", "secrets"}
-        need(all(re.fullmatch(r"[\w.-]+(?: [\w.-]+)*", part) and not part.endswith(".")
-                 for part in path.split("/")) and not set(path.lower().split("/")) & (private if compiled else private | {
-                     "tools", "scripts", "test", "tests", "ci", "gradle",
-                     "src", "sources", "resources", "buildsrc"}), error)
         # A subtree exemption is for a named disposable or personal directory only.
-        if pattern != path:
-            need(compiled or leaf in LOCAL_FOLDERS, error)
-        else:
-            need(leaf == "local.properties" or re.fullmatch(r"[\w.-]*build[-_.]?number", leaf, re.I), error)
-    need(len(set(ignored)) == len(ignored), error)
+        check(all(re.fullmatch(r"[\w.-]+(?: [\w.-]+)*", part) and not part.endswith(".")
+                  for part in path.split("/")) and not set(path.lower().split("/")) & (private if compiled else private | {
+                      "tools", "scripts", "test", "tests", "ci", "gradle",
+                      "src", "sources", "resources", "buildsrc"})
+              and (compiled or leaf in LOCAL_FOLDERS if pattern != path else
+                   leaf == "local.properties" or re.fullmatch(r"[\w.-]*build[-_.]?number", leaf, re.I)),
+              ".ignored cannot leave out " + pattern[:100])
+    check(len(set(ignored)) == len(ignored), ".ignored lists a pattern twice")
     limit = spec.get("timeout_seconds", 300)
-    need(type(limit) is int and 1 <= limit <= 3600, error)
-    for area in spec["areas"]:
-        need(type(area) is dict and set(area) == {"paths", "tier", "checks"}
-             and area["tier"] in TIERS and type(area["paths"]) is list and area["paths"]
-             and all(type(v) is str and v.strip() and not v.startswith("/") and "\\" not in v
-                     and ".." not in v.split("/") for v in area["paths"])
-             and type(area["checks"]) is list and (area["checks"] or area["tier"] == "full")
-             and all(isinstance(k, str) and k in names | extra.keys() for k in area["checks"]), error)
+    check(type(limit) is int and 1 <= limit <= 3600, ".timeout_seconds is a whole number from 1 to 3600")
+    for number, area in enumerate(spec["areas"], 1):
+        place = ".areas entry %d " % number
+        check(type(area) is dict and set(area) == {"paths", "tier", "checks"},
+              place + "needs exactly paths, tier and checks")
+        check(area["tier"] in TIERS, place + "has an unknown tier. Use " + ", ".join(TIERS))
+        check(type(area["paths"]) is list and area["paths"]
+              and all(type(v) is str and v.strip() and not v.startswith("/") and "\\" not in v
+                      and ".." not in v.split("/") for v in area["paths"]),
+              place + "needs paths from the project root with / as separator")
+        check(type(area["checks"]) is list and all(type(k) is str for k in area["checks"])
+              and (area["checks"] or area["tier"] == "full"), place + "needs the names of its checks. Only full works without")
+        unknown = [k for k in area["checks"] if k not in names | extra.keys()]
+        check(not unknown, place + "names a check that does not exist: " + ", ".join(unknown[:3]))
 
 
 def _tree(root, index=False, commit="HEAD"):

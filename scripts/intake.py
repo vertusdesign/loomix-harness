@@ -12,7 +12,7 @@ import zipfile
 import zlib
 
 from workspace import digest as fingerprint
-from workspace import need, safe
+from workspace import Stated, need, safe
 
 MEMBERS = 4096
 FILE = 2 * 1024**2
@@ -42,10 +42,16 @@ def _parts(name):
 
 def read_local(root, name, limit):
     """Read an explicitly named, single regular file in a stationary local tree."""
-    _parts(name)
-    p = safe(root, name)
+    name = re.sub(r"^(?:\./+)+", "", name.replace("\\", "/") if os.name == "nt" else name)
+    try:
+        _parts(name)
+        p = safe(root, name)
+    except ValueError:
+        raise Stated("Name input files by their path from the project root, for example data/report.json. "
+                     "Absolute paths, .. and links are not read") from None
     info = p.lstat()
-    need(stat.S_ISREG(info.st_mode) and info.st_size <= limit, BAD)
+    need(stat.S_ISREG(info.st_mode), "An input is a folder or a special file. Name one regular file")
+    need(info.st_size <= limit, "An input file is larger than %d KiB" % (limit // 1024))
     with p.open("rb") as stream:
         need(os.path.samestat(info, os.fstat(stream.fileno())), BAD)
         data = stream.read(limit + 1)
@@ -131,7 +137,7 @@ def _zip(blob):
         OverflowError,
         UnicodeError,
     ) as exc:
-        raise ValueError(BAD) from exc
+        raise Stated(BAD) from exc
 
 
 # Indicators only. Documentation, negative examples and tests can also match.

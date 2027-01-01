@@ -80,13 +80,53 @@ class Iteration(Fixture):
             self.assertIn("counterexamples", feedback["before_repeat"])
             self.assertTrue(feedback["focused"])
 
+    def test_the_map_also_judges_new_and_removed_files(self):
+        folder = self.root / "reader"
+        folder.mkdir()
+        (folder / "old.py").write_bytes(b"1")
+        self.source.write_bytes(b"state=1")
+        self.snapshot()
+        (folder / "new.py").write_bytes(b"1")
+        result = self.cli("preflight")
+        self.assertEqual(result["relevance"]["additions"], ["reader/new.py"])
+        self.assertEqual(result["selected"], ["dep", "lint", "peer", "save"])
+        self.assertTrue(result["feedback"]["focused"])
+        (folder / "old.py").unlink()
+        result = self.cli("preflight")
+        self.assertEqual(result["relevance"]["removals"], ["reader/old.py"])
+        self.assertEqual(self.focused(result["candidate"])["status"], "preflight-passed")
+        # A file that no area names still selects everything, and the advice names it.
+        for name in ("loose.py", ".hidden"):
+            path = self.root / name
+            path.write_bytes(b"1")
+            result = self.cli("preflight")
+            self.assertEqual(len(result["selected"]), 5, name)
+            self.assertEqual(result["feedback"]["reason"], "inventory-change", name)
+            self.assertIn("No area in preflight.areas covers " + name, result["feedback"]["advice"])
+            path.unlink()
+
+    def test_a_wrong_setting_is_named(self):
+        good = self.cfg["preflight"]
+        area = good["areas"][0]
+        for change, said in (
+                (dict(always=[]), "always names at least one check"),
+                (dict(required=["gone.txt"]), "outside this candidate: gone.txt"),
+                (dict(adapters=[dict(id="Lint", argv=["x"])]), "Each of preflight.adapters"),
+                (dict(areas=[dict(area, tests=[])]), "Only depends can be empty"),
+                (dict(areas=[dict(area, tests=["nope"])]), "does not exist: nope"),
+                (dict(areas=[dict(area, depends=["nowhere"])]), "does not exist: nowhere"),
+                (dict(always=["save"]), "these early adapters: lint")):
+            self.cfg["preflight"] = dict(good, **change)
+            self.store()
+            self.assertIn(said, self.cli("plan", fail=True))
+
     def test_failure_needs_diagnosis_and_drift_still_needs_trust(self):
         self.snapshot()
         self.source.write_bytes(b"state=-1")
         old = self.key()
         self.assertIn("Incomplete", self.focused(old, fail=True))
         with patch.object(gate, "invoke") as calls:
-            self.assertIn("failed-attempt", self.focused(old, fail=True))
+            self.assertIn("--reason environment", self.focused(old, fail=True))
             self.source.write_bytes(b"state=1")
             self.assertIn("--trust", self.focused(old, fail=True))
             calls.assert_not_called()

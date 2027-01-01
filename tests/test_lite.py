@@ -586,7 +586,33 @@ if Path('.loom/local/fail').exists() or any(not p.read_bytes() for p in Path('Re
         for bad in ("**", "*/**", "/etc", "../x", "", 7):
             cfg["lite"]["ignored"] = [bad]
             ws.save(self.root, ws.CONFIG, cfg)
-            self.assertIn("lite.areas", self.cli("lite", code=2))
+            self.assertIn("lite.ignored", self.cli("lite", code=2))
+
+    def test_a_wrong_setting_is_named(self):
+        area = dict(paths=["Sources/**"], tier="lite", checks=["build"])
+        good = dict(areas=[area], checks={"build": ["true"]})
+        lite.validate(dict(checks=[], lite=good))
+        for change, *said in (
+                (dict(areas=[dict(area, id="ui")]), "lite.areas entry 1 needs exactly paths, tier and checks"),
+                (dict(areas=[area, dict(area, tier="fast")]), "lite.areas entry 2", "lite, standard, full"),
+                (dict(areas=[dict(area, paths=["/Sources/**"])]), "lite.areas entry 1 needs paths from the project root"),
+                (dict(areas=[dict(area, checks=[])]), "lite.areas entry 1 needs the names of its checks"),
+                (dict(areas=[dict(area, checks=["unit"])]), "lite.areas entry 1", "does not exist: unit"),
+                (dict(areas=[]), "lite.areas is a list"),
+                (dict(checks=[dict(id="build", argv=["true"])]), 'lite.checks is an object such as {"unit"'),
+                (dict(checks={"build": "swift build"}), "lite.checks.build is a list"),
+                (dict(checks={"build": ["build.cmd"]}), "lite.checks.build cannot start"),
+                (dict(checks={"Build": ["true"]}), "lite.checks allows names", "unlike Build"),
+                (dict(timeout_seconds=0), "lite.timeout_seconds"),
+                (dict(ignored=["src/**"]), "lite.ignored cannot leave out src/**"),
+                (dict(ignored=[".idea/**", ".idea/**"]), "lite.ignored lists a pattern twice"),
+                (dict(check={}), "lite needs areas. Optional are checks")):
+            with self.subTest(change), self.assertRaises(ValueError) as error:
+                lite.validate(dict(checks=[], lite=dict(good, **change)))
+            for part in (*said, "references/lite.md"):
+                self.assertIn(part, str(error.exception))
+        with self.assertRaisesRegex(ValueError, "lite.checks repeats names .*: build"):
+            lite.validate(dict(checks=[dict(id="build")], lite=good))
 
     def test_invisible_history_including_a_restored_deletion(self):
         for data in (b"removeItem()", b"\xff", b"X\0Y", None):

@@ -57,7 +57,7 @@ When a change was accepted elsewhere, for example in a merged pull request, star
 - Otherwise it is the default branch of the remote, or `main` or `master`. If the remote is another working folder on this computer, only `main` or `master` counts.
 - If one remote is named `upstream`, only that one counts. In a fork your own copy proves nothing. Fetch `upstream` first.
 - If the default branch has another name and is not known here, run `git remote set-head origin --auto` or set `delivery`.
-- With other remotes the main branch of each one must contain the commit. Update or remove a copy that stays behind.
+- With other remotes the main branch of each one must contain the commit. Update or remove a copy that stays behind. A remote that only receives releases may never have a main branch. Rename the project's own remote then, for example with `git remote rename origin upstream`, so that only this one counts.
 
 ### After managed verification
 

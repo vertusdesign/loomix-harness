@@ -200,11 +200,14 @@ class Deliverables(unittest.TestCase):
                 self.assertIn("cannot be read", self.refusal("--file", name))
         with video.open("r+b") as stream:
             stream.truncate(1)
-        # The report is a separate input. Its problems keep the general message.
-        self.report.write_text("{}")
-        self.assertIn("Check local files, format", self.refusal(*args))
+        # The report is a separate input with its own reasons.
+        for text, reason in (("{}", "Check "), ('{"private-case": 1,}', "not valid JSON at line 1, column 20")):
+            self.report.write_text(text)
+            self.assertIn(reason, self.refusal(*args))
+        self.report.write_bytes(b"\xff\xfe")
+        self.assertIn("not UTF-8 text", self.refusal(*args))
         self.report.unlink()
-        self.assertIn("Check local files, format", self.refusal(*args))
+        self.assertIn("input file was not found", self.refusal(*args))
 
     def test_the_largest_accepted_export_is_read_in_full(self):
         clip = self.home / "clip.mp4"
