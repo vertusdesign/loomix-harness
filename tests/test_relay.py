@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from freeze_fixture import freeze_relay
 import flow
+import journal
 import lanes
 import loom
 import orca
@@ -785,7 +786,7 @@ class Linked(unittest.TestCase):
         shared.write_bytes(b"")
         self.cli(*detach, root=other, fail=True)
         shared.unlink()
-        shared.mkdir(mode=0o700)
+        journal.check_private(shared, True, create=True)
         name = relay.digest("t1") + ".json"
         (shared / name).write_bytes(b"{")
         self.cli(*detach, root=other, fail=True)

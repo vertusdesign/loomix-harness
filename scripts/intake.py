@@ -169,7 +169,9 @@ def _zip(blob):
         with zipfile.ZipFile(io.BytesIO(blob)) as archive:
             end = 0
             for z in sorted(archive.infolist(), key=lambda z: z.header_offset):
-                need(z.orig_filename == z.filename and not z.flag_bits & 1, BAD)
+                # Newer versions of Python take the name from the Unicode field. _end compares that field with the header.
+                z.filename = z.orig_filename
+                need("\0" not in z.filename and (os.sep == "/" or os.sep not in z.filename) and not z.flag_bits & 1, BAD)
                 need(z.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED), BAD)
                 folder = z.is_dir()
                 name = z.filename[:-1] if folder else z.filename

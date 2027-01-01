@@ -201,7 +201,7 @@ class Deliverables(unittest.TestCase):
         with video.open("r+b") as stream:
             stream.truncate(1)
         # The report is a separate input with its own reasons.
-        for text, reason in (("{}", "Check "), ('{"private-case": 1,}', "not valid JSON at line 1, column 20")):
+        for text, reason in (("{}", "Check "), ('{"private-case": x}', "not valid JSON at line 1, column 18")):
             self.report.write_text(text)
             self.assertIn(reason, self.refusal(*args))
         self.report.write_bytes(b"\xff\xfe")

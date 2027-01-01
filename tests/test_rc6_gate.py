@@ -66,7 +66,7 @@ class Gate(unittest.TestCase):
         self.assertEqual(gate.invoke(dict(id="suite", argv=[*ours, "{python}", "runner.py", "{xml}"]), self.root,
                                      {"id": "suite"}), dict(passed=1, failed=0, skipped=0))
         # No other place is replaced, and a wrapper cannot hide behind the word.
-        for program in (["{python}x", "runner.py"], ["env", "{python}", "runner.py"]):
+        for program in (["{python}x", "runner.py"], [sys.executable, "{python}", "runner.py"]):
             with self.subTest(program=program), self.assertRaises(ValueError):
                 gate.invoke(dict(id="suite", argv=[*ours, *program, "{xml}"]), self.root, {"id": "suite"})
 

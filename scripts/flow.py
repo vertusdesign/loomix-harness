@@ -496,7 +496,7 @@ def git_names(root, *args, place="", personal=False):
     env.update(GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1")
     pins = ["core.fsmonitor=false", "core.hooksPath=" + os.devnull]
     if not personal:  # The inventory also reads files that only this person lets Git ignore.
-        pins.append("core.excludesFile=" + os.devnull)
+        pins.append("core.excludesFile=")  # Inside a submodule Git for Windows refuses the name nul.
     try:
         rows = subprocess.check_output(
             ["git", *(part for pin in pins for part in ("-c", pin)), *args], cwd=root / place, env=env,
