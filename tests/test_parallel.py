@@ -225,6 +225,11 @@ class Coordination(unittest.TestCase):
         key = initial["candidate"]
         self.cli("qualify", "--trust", key)
         sealed = self.cli("seal")["seal"]
+        # Our own qualification updates feedback. Only a peer will run after this point.
+        before_peer = self.cli("plan")
+        self.assertEqual(before_peer["feedback"]["qualifications"], 1)
+        self.assertEqual(before_peer["feedback"]["reason"], "existing-evidence")
+        self.assertEqual(before_peer, dict(initial, feedback=before_peer["feedback"]))
         local = self.peer / ".loom/local"
         local.mkdir(exist_ok=True)
         (local / "block").touch()
@@ -251,5 +256,5 @@ class Coordination(unittest.TestCase):
             (local / "release").touch()
             child.wait(timeout=16)
         self.assertEqual(child.returncode, 0)
-        self.assertEqual(self.cli("plan"), initial)
+        self.assertEqual(self.cli("plan"), before_peer)
         self.assertEqual(self.cli("verify")["seal"], sealed)

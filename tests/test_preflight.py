@@ -58,7 +58,10 @@ class Fixture(unittest.TestCase):
     def age(self):
         """Give the fixture an older date, so only later writes look new."""
         for path in self.root.rglob("*"):
-            if path.is_file():
+            if path.is_symlink():
+                # The diagnostic uses lstat, so backdate the alias itself too.
+                os.utime(path, (10**9, 10**9), follow_symlinks=False)
+            elif path.is_file():
                 os.utime(path, (10**9, 10**9))
 
 
@@ -198,6 +201,8 @@ class Selection(Fixture):
             self.cli("adapt", "--apply")
         key = self.key()
         self.age()
+        if os.name != "nt":
+            self.assertEqual((self.root / "CLAUDE.md").lstat().st_mtime, 10**9)
         os.utime(self.root / "request.txt", (time.time() + 9000,) * 2)
         with patch.object(gate, "invoke", side_effect=change):
             self.assertIn("changed while testing. Written meanwhile: app.py",
