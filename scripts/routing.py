@@ -140,6 +140,8 @@ def brief_plan(p):
     result = {k: p[k] for k in ("candidate", "level", "profiles", "missing", "review")}
     if "feedback" in p:
         result["feedback"] = p["feedback"]
+    if "final_scope" in p:
+        result["final_scope"] = {k: p["final_scope"][k] for k in ("mode", "reason", "tier")}
     if "targets" in p:
         result["targets"] = p["targets"]
     if "execution" in p:

@@ -312,7 +312,7 @@ def feedback(root, p, cfg, files, summary=None):
         return dict(focused=False, reason="unavailable", advice="Inspect preflight, timings and admit status")
 
     selected = set(summary["selected"])
-    checks = set(p["checks"])
+    checks = set(p["checks"]) | set(p.get("final_scope", {}).get("excluded", []))
     eligible = checks - final_only(cfg)
     result = dict(selected=len(selected), project_checks=len(selected & checks), eligible_checks=len(eligible))
     policy = timing.policy_key(cfg, p["level"])

@@ -1,12 +1,15 @@
 """Restrict the public repository's short CI path to plain prose in known guides."""
 import difflib
 import os
+import sys
 from pathlib import Path
+import posixpath
 import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 PROSE = {"README.md", "CHANGELOG.md", "ATTRIBUTION.md", "SOURCES.md"}
+GUIDES = {"references/" + n + ".md" for n in ("admission", "plan", "workflow", "preflight", "delivery")}
 OID = re.compile(r"[0-9a-f]{40}")
 
 
@@ -35,6 +38,8 @@ def prose_only(before, after):
             if fenced or not re.fullmatch(r"""[A-Za-z][\w .,!?'"’()-]{0,499}""", line):
                 return False
             if re.search(r"(?i)\b(git|python[0-9.]*|loomix|gh|node|bash|pip|pwsh|npm|pnpm|npx|yarn|"
+                         r"skip|omit|ignore|bypass|exclude|drop|disable|remove|allow|require|mandatory|review|"
+                         r"test[s]?|mutation[s]?|detectors?|gate[s]?|checks?|qualify|evidence|admission|"
                          r"deploy|publish|install|push|approve|run|permissions?|authorization|must|never)\b", line):
                 return False
     return True
@@ -58,7 +63,7 @@ def short(base):
         if not header.startswith(b":100644 100644 ") or not header.endswith(b" M"):
             return False
         path = name.decode("ascii")
-        if path not in PROSE:
+        if path not in PROSE | GUIDES:
             return False
         before = git("show", base + ":" + path)
         after = git("show", "HEAD:" + path)
@@ -69,13 +74,14 @@ def short(base):
 
 def check_guides():
     tracked = set(git("ls-files", "-z").decode().split("\0"))
-    for path in sorted(PROSE):
+    for path in sorted(PROSE | GUIDES):
         text = (ROOT / path).read_text(encoding="utf8")
         if not text.strip() or path not in tracked:
             raise ValueError("Missing distributed guide " + path)
         for target in re.findall(r"\]\(([^)\s]+)\)", text):
             name = target.split("#")[0]
-            if name and ":" not in name and name.removeprefix("./") not in tracked:
+            relative = posixpath.normpath(posixpath.join(posixpath.dirname(path), name))
+            if name and ":" not in name and relative not in tracked:
                 raise ValueError("Check a relative link in " + path)
 
 
@@ -85,4 +91,8 @@ if __name__ == "__main__":
         editorial = short(os.environ.get("BASE_SHA", ""))
     except (OSError, UnicodeError, subprocess.SubprocessError):
         editorial = False
+    if editorial:
+        for suite in ("test_sources.py", "test_guide.py"):
+            subprocess.run([sys.executable, "-I", "-B", "-m", "unittest", "discover", "-s", "tests", "-p", suite],
+                           cwd=ROOT, check=True, stdout=sys.stderr)
     print("full=" + ("false" if editorial else "true"))

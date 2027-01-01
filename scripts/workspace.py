@@ -538,7 +538,7 @@ def config(root):
     cfg = read(root, CONFIG)
     need(
         type(cfg) is dict
-        and set(DEFAULT) <= set(cfg) <= set(DEFAULT) | {"preflight", "targets", "reports", "engineering", "delivery", "admission", "resources", "completion", "execution", "lite", "check_inputs"}
+        and set(DEFAULT) <= set(cfg) <= set(DEFAULT) | {"preflight", "targets", "reports", "engineering", "delivery", "admission", "resources", "completion", "execution", "lite", "check_inputs", "final_scope"}
         and type(cfg["goal"]) is str
         and cfg["floor"] in LEVELS
         and all(type(cfg[k]) is list for k in ("profiles", "checks", "models", "artifacts"))
@@ -684,6 +684,9 @@ def composition(root, files, cfg, current=None):
     if "admission" in cfg:
         import partitions
         partitions.validate(cfg, files)
+    if "final_scope" in cfg:
+        import final_scope
+        final_scope.validate(cfg)
     if "targets" in cfg:
         import targets
         targets.validate(cfg)
@@ -751,6 +754,9 @@ def _plan(root, requested, files, cfg, *, current=None, exclusions=()):
         from assurance import gates
         gates(root, files, cfg["engineering"], result)
     attach(root, result, files, cfg)
+    if "final_scope" in cfg:
+        import final_scope
+        final_scope.attach(root, result, files, cfg)
     if cfg.get("completion", {}).get("documents") and "task" not in result:
         result["missing"].append("managed task for documentation review")
     return result, cfg

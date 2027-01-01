@@ -124,7 +124,7 @@ def settle(root, t, b, files, cfg, a):
     need(not left or a.unresolved, "Open findings " + ", ".join(left[:8]) + ". Resolve or withdraw them. "
          "To close the task without acceptance add --unresolved")
     safe(root, ACCEPTED).unlink(missing_ok=True)
-    if left or "lite" not in cfg or "relay" not in t and not same(b.get("tree", checkout(root)), root):
+    if left or not {"lite", "final_scope"} & cfg.keys() or "relay" not in t and not same(b.get("tree", checkout(root)), root):
         return left
     # A later lite --advance has no task to check. Keep which files this seal accepted.
     from admission import revisions
@@ -142,6 +142,8 @@ def settle(root, t, b, files, cfg, a):
         record = dict(task=t["id"], candidate=p["candidate"], seal=proof["seal"], level=p["level"],
                       checkout=checkout(root), source=source(snapshot), engine=engine(), config=digest(current),
                       inputs=digest(p["inputs"]), revision=revision)
+        if "final_scope" in cfg:
+            record["context"] = p["final_scope"]["context"]
         save(root, ACCEPTED, dict(record=record, checksum=digest(record)))
         break
     return left
@@ -151,7 +153,7 @@ def source(files):
     return digest({k: v for k, v in files.items() if k != TASK})
 
 
-def accepted(root, files, cfg, plan):
+def accepted(root, files, cfg, plan, *, local_scope=False):
     """Does the last archived task hold a verified seal for exactly these files and rules?"""
     if not safe(root, ACCEPTED).is_file():
         return False
@@ -165,7 +167,8 @@ def accepted(root, files, cfg, plan):
     if (data["checksum"] != digest(record) or record["checkout"] != checkout(root)
             or record.get("inputs") != digest(plan["inputs"])
             or (record["source"], record["engine"], record["config"]) != (source(files), engine(), digest(cfg))
-            or not isinstance(before, list) or len(before) != 2 or covered_revision(root, cfg, before) != before):
+            or not isinstance(before, list) or not (len(before) == 2 or local_scope and not before)
+            or covered_revision(root, cfg, before) != before):
         return False
     # The task is gone, but the original run, native receipts and delivery ticket still have to hold.
     worker.ensure_clear(root)
@@ -822,6 +825,9 @@ def command(root, a):
             b.update(E1=e, mode=t["mode"])
             if "baseline" not in b:
                 b["start_commit"] = start_commit(root)
+                if "final_scope" in cfg:
+                    import final_scope
+                    b["scope_anchor"] = final_scope.anchor(root, files, cfg)
                 if "targets" in cfg:
                     b["target_policy"] = digest(cfg)
             b.setdefault("baseline", scope(files))

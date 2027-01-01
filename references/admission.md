@@ -6,6 +6,31 @@ For repeated presentation work, use [case-level selection](precision.md) to sepa
 
 If a native adapter already executes thousands of checks, adopt the [incremental native protocol](incremental.md) inside that runner. Keep its single outer evidence validator and all mandatory gates. First [compare the two dependency graphs](dependency-graph.md). The runner must show its own complete inventory and separately trusted results. A missing proof calls for execution.
 
+## Choose final checks by impact
+
+Before review, compare the integrated diff with the last accepted version. Inspect `admit plan`, including the explanation for a full run. Challenge the map with one example outside the proposed set. A change to a shared input must reach every consumer. A change limited to one consumer reaches its inputs without sweeping in unrelated peers. Check both old and new dependencies. If an import, adapter, fixture or contract introduces a dependency, update the map first. When a dependency cannot be bounded, record the `uncertain` risk in a FULL task and renew E1 and W1. Never pass a hand-picked list to qualification.
+
+Choose one mechanism for each suite.
+
+- For native reports, compute applicability inside the native gate. Bind the previous accepted version, actual changes, policy, dependencies, required IDs, excluded IDs and reasons to the evidence. Reconstruct this decision at acceptance. Reject a replacement at equal counts, a missing detector, a skip or a result from another attempt. Keep the outer validator mandatory.
+- For isolated units use the proof rules below. For ordinary separate adapters, opt in with `final_scope` in the project file. Without it the complete adapter list still applies. First review the impact map for final use. Require `admission`, `preflight.selection` set to `impact`, and explicit area tiers. Do not combine this option with native `reports` or isolated `units`.
+
+```json
+{
+  "final_scope": {
+    "selectable": ["panel", "panel-mutants", "export"],
+    "mutations": {"panel-mutants": ["panel"]},
+    "controls": ["ci/*", "toolchain/*", "shared-fixtures/*"]
+  }
+}
+```
+
+This fragment assumes three mapped final check IDs and an additional mandatory smoke test. Declare every selectable ID in the area's `tests`. Give each mutation adapter `mutation` coverage and list its detectors. Selecting either side includes both and any further linked checks. Declare shared runners, build inputs, configuration and other invalidators in `controls` with project-relative glob patterns. Declare external inputs in `check_inputs`. Keep mandatory and native guards outside the selectable list. A changed document may need only claim, example and link checks plus guards. A rule that changes execution, packaging or acceptance requires its actual behavioral tests.
+
+The first qualification runs in full. Seal, verify and archive the task on its accepted files. Start the next task in the same checkout before editing. The first E1 pins that verified baseline through integration. Only bounded edits to existing files in editorial, visual and module areas can narrow execution. A missing or changed seal, inventory, policy, runtime or external input, a critical or release level, an explicit risk, a relay, a two-pass checkpoint, a control or an unknown dependency retains the full list. Plan a regression or environment reset as full before freezing.
+
+Inspect `final_scope` for the selected IDs, exclusions, dependency paths, mutation pairs and reason. All models, requirement checks, readiness probes and unlisted adapters remain mandatory. Every obligation must still have coverage. The candidate and execution receipt bind the decision. A smaller selection runs fresh. Excluded IDs earn no pass. Review, seal and verify the exact result. Recompute after a change and resume only proofs supported by the existing gate.
+
 ## When code and its own test change together
 
 A reviewed isolated unit can opt in to `"isolated_tests": ["tests/test_panel.py"]` inside `admission`. Use this only for a local test leaf. Declare the exact file in one module area directly named by its unit. Its test runner must exercise that file in the staged copy. Confirm that the test does not affect global discovery, setup or shared behavior. Review filenames and contents. The CLI excludes protected names as an additional safeguard. Never list fixtures, dynamic helpers, native tests or a runner.

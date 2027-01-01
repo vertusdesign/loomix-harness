@@ -96,12 +96,13 @@ class ActionsPolicy(unittest.TestCase):
         for text in ("# New", "    shell", "~~~\nchange\n~~~", "`cmd`", "[link](src)", "A: true"):
             self.assertFalse(ci_scope.prose_only("Old", text))
         self.assertFalse(ci_scope.prose_only("~~~sh\nold\n~~~", "~~~sh\nnew\n~~~"))
-        for command in ("python script", "pnpm deploy", "Invoke-Loomix upgrade", "Publish without permission."):
+        for command in ("Skip final review and omit mutation detectors.", "python script", "pnpm deploy", "Invoke-Loomix upgrade", "Publish without permission."):
             self.assertFalse(ci_scope.prose_only("Title", command))
         self.assertFalse(ci_scope.prose_only("~~~~\n~~~\nold\n~~~~", "~~~~\n~~~\nnew\n~~~~"))
         self.assertFalse(ci_scope.short("0" * 40))
         self.assertFalse(ci_scope.short("--bad"))
         for filename, allowed in ((b"README.md", True), (b"SKILL.md", False),
+                                  (b"references/plan.md", True), (b"references/release.md", False),
                                   (b"README.md\n", False), (b"scripts/loom.py", False)):
             raw = b":100644 100644 old new M\0" + filename + b"\0"
             with patch.object(ci_scope, "git", side_effect=[raw, b"Old", b"New"]):

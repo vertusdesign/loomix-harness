@@ -221,6 +221,8 @@ class Plan:
         self.sources = {}
         self.tier, self.reason = "critical", "no-units"
         self.test_edits = set()
+        if "final_scope" in p:
+            self.tier, self.reason = p["final_scope"]["tier"], p["final_scope"]["reason"]
         if not self.units:
             return
         old = baseline(root, cfg)
@@ -381,6 +383,8 @@ class Plan:
         final = set(self.p["checks"]) | set(self.p["models"])
         probes = set(self.cfg.get("admission", {}).get("probes", []))
         extra = {}
+        if "final_scope" in self.p:
+            extra["final_scope"] = self.p["final_scope"]
         if self.test_edits:
             extra["changed_test_consumers"] = sorted(n for n, files in self.inputs.items()
                                                       if self.test_edits.intersection(files))
