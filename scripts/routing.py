@@ -74,10 +74,10 @@ METHODS = {
     "data-architecture": ("data-architecture", "architecture", "capacity"),
     "model-trials": ("model-trials",),
     "audit": ("engineering",),
-    "debug": ("engineering",),
-    "change": ("engineering",),
+    "debug": ("plan", "engineering"),
+    "change": ("plan", "engineering"),
     "feature": ("plan", "engineering"),
-    "ui": ("design", "product-design"),
+    "ui": ("plan", "design", "product-design"),
     "visual": ("visual",),
     "research": ("research",),
     "recent-research": ("recent-research",),
@@ -138,6 +138,8 @@ def register(sub):
 def brief_plan(p):
     """Only trim display, never the underlying plan, its gaps, or its binding."""
     result = {k: p[k] for k in ("candidate", "level", "profiles", "missing", "review")}
+    if "feedback" in p:
+        result["feedback"] = p["feedback"]
     if "targets" in p:
         result["targets"] = p["targets"]
     if "execution" in p:
@@ -335,6 +337,7 @@ def _select(a, d, cfg, active, bound, local=None):
                          if key in reasons)
         if active.get("state") in {"PRE_REVIEW", "CHANGES_REQUESTED", "REOPEN", "IMPLEMENTING"}:
             add("admission", "active-gate")
+            add("plan", "check-before-repeating")
         if active.get("design"):
             add("design", "active-design")
             add("product-design", "active-design")
@@ -441,6 +444,10 @@ def command(root, a):
 
     route_view = []
 
+    def compact(p, cfg, files):
+        from preflight import feedback
+        return dict(brief_plan(p), feedback=feedback(root, p, cfg, files))
+
     def project(now):
         if (not now and set(a.intent) & BUILD and set(a.intent) <= MAPPED
                 and not a.risk and not a.level):
@@ -459,19 +466,20 @@ def command(root, a):
                 result = _select(a, current["discovery"], cfg, now, True, local)
                 if getattr(a, "with_plan", False):
                     plan, _ = ws._plan(root, None, files, cfg, current=current, exclusions=exclusions)
-                    result["plan"] = brief_plan(plan)
+                    result["plan"] = compact(plan, cfg, files)
                 return result
         if (getattr(a, "with_plan", False)
                 and now.get("state") not in ("STALE", "BLOCKED") and not now.get("paused")):
             lock = ws.read(root, ws.LOCK)
             if route_view:
-                p, cfg, original = route_view[0]
+                p, cfg, original, files = route_view[0]
                 need(lock == original and cfg == ws.config(root), "Binding changed during routing")
             else:
-                p, cfg = ws.plan(root, "release" if "release" in a.intent else a.level)
+                files = {}
+                p, cfg = ws.plan(root, "release" if "release" in a.intent else a.level, snapshot=files)
             need(ws.read(root, ws.LOCK) == lock, "Binding changed during routing")
             result = _select(a, lock["discovery"], cfg, now, True)
-            result["plan"] = brief_plan(p)
+            result["plan"] = compact(p, cfg, files)
             return result
         cfg = ws.config(root)
         lock = ws.read(root, ws.LOCK)

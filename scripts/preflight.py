@@ -138,8 +138,8 @@ def impact(spec, changed, roots=()):
                 consumers=affected, inputs=inputs)
 
 
-def snapshot(root, cfg, files):
-    stamp = dict(checkout=ws.checkout(root), engine=ws.engine(), config=digest(cfg))
+def snapshot(root, cfg, files, *, engine=None):
+    stamp = dict(checkout=ws.checkout(root), engine=engine or ws.engine(), config=digest(cfg))
     return dict(stamp, files=files, digest=digest([stamp, files]))
 
 
@@ -176,7 +176,9 @@ def changes(root, p, cfg, files, roots):
         path = TARGET_BASE if roots else BASE
         data = ws.read(root, path) if safe(root, path).exists() else {}
         prior = data.get("files") if type(data) is dict else None
-        now = snapshot(root, cfg, prior)
+        if prior is None and not roots:
+            return set(), "no-baseline", {}
+        now = snapshot(root, cfg, prior, engine=p.get("engine"))
         if prior is not None and data != now:
             prior = None
         if roots and prior is None:
@@ -260,46 +262,123 @@ def selection(root, p, cfg, files, roots=()):
     return reason, budget, detail, all_ids
 
 
+def deferred_reader(cfg):
+    spec = cfg.get("preflight", {})
+    if "reports" in cfg and spec.get("adapters") and spec.get("always"):
+        if cfg["reports"]["check"] not in spec["always"]:
+            return cfg["reports"]["check"]
+
+
+def final_only(cfg):
+    # Broad preflight must not consume heavy suites or revoke final per-case evidence.
+    admission = cfg.get("admission", {})
+    names = set(admission.get("heavy", []))
+    names.update(admission.get("precision", {}).get("suites", {}))
+    reader = deferred_reader(cfg)
+    if reader:
+        names.add(reader)
+    return names
+
+
+def preview(root, p, cfg, files):
+    """Share the exact diagnostic selection between planning and execution."""
+    reason, budget, detail, all_ids = selection(root, p, cfg, files)
+    selected = set(detail["reasons"])
+    # Receipt validation cannot run before the native cut. Never drop a model or a final gate.
+    deferred = selected & final_only(cfg)
+    if deferred_reader(cfg) in deferred:
+        for model in cfg["models"]:
+            selected.add(model["id"])
+            detail["reasons"].setdefault(model["id"], []).append("native-model")
+    selected -= deferred
+    need(selected <= all_ids, "Unknown diagnostic")
+    return dict(candidate=p["candidate"], selection=reason, selected=sorted(selected),
+                relevance=detail, excluded=sorted(all_ids - selected - deferred),
+                deferred=sorted(deferred), **budget, missing=p["missing"], admission=False)
+
+
+def feedback(root, p, cfg, files, summary=None):
+    """Display only. Keep local history out of candidate identity and gate decisions."""
+    import admission
+    import timing
+
+    try:
+        if summary is None:
+            summary = preview(root, p, cfg, files)
+        rows = timing.history(root)
+        current = admission.current(root, p).get("status")
+        review = admission.read(root, p).get("status")
+    except (ValueError, OSError, TypeError, KeyError, AttributeError, RecursionError):
+        return dict(focused=False, reason="unavailable", advice="Inspect preflight, timings and admit status")
+
+    selected = set(summary["selected"])
+    checks = set(p["checks"])
+    eligible = checks - final_only(cfg)
+    result = dict(selected=len(selected), project_checks=len(selected & checks), eligible_checks=len(eligible))
+    policy = timing.policy_key(cfg, p["level"])
+    for row in reversed(rows):
+        if (row["action"] == "preflight" and row["status"] == "preflight-passed" and "ms" in row
+                and row["policy"] == policy and
+                {s["stage"][8:] for s in row["stages"] if s["stage"].startswith("adapter/")} == selected):
+            result["last_preflight_ms"] = row["ms"]
+            break
+    key = timing.task_key(p.get("task", {}))
+    attempts = [r for r in rows if r["action"] == "qualify" and
+                (r.get("task_key") == key if key else r["candidate"] == p["candidate"])]
+    if attempts:
+        last = attempts[-1]
+        result.update(qualifications=len(attempts), last_qualification_ms=last.get("ms"),
+                      last_qualification_status=last["status"])
+        if last["candidate"] != p["candidate"] or last["status"] == "failed":
+            result["before_repeat"] = ("Collect related counterexamples, check the fix together and "
+                                       "identify which evidence needs renewal")
+
+    def answer(reason, advice):
+        return dict(result, focused=reason == "mapped", reason=reason, advice=advice)
+
+    if rows and rows[-1]["status"] == "running":
+        return answer("unfinished", "Check the original job and receipts before any retry")
+    if current in (*admission.DONE, "rejected", "tested") or review in ("frozen", "changes"):
+        return answer("existing-evidence", "Inspect admit status and any checkpoint before another run")
+    if rows and rows[-1]["candidate"] == p["candidate"]:
+        if rows[-1]["status"] == "preflight-passed":
+            return answer("unchanged-pass", "Check what new evidence a repeat would provide")
+        if rows[-1]["status"] == "failed":
+            return answer("failed-attempt", "Inspect timings and reproduce the failing case first")
+    if not selected:
+        return answer("no-diagnostics", "Identify a reviewed project probe for the affected behavior")
+    fallback = summary["relevance"]["fallback"]
+    if fallback or (eligible and eligible <= selected):
+        return answer(fallback or "all-checks", "Start with a small native probe. Justify broad checks separately")
+    target = summary["target_seconds"]
+    if target and result.get("last_preflight_ms", 0) > target * 1000:
+        return answer("over-budget", "Inspect timings for slow checks and queue waits. Choose a smaller probe")
+    return answer("mapped", "Inspect preflight and wrapper costs before using preflight --focused")
+
+
 def command(root, p, cfg, a, files):
+    import time
+    from delivery import elapsed
     from gate import run
 
-    spec = cfg.get("preflight")
     if a.snapshot:
         need("task" not in p, "Use the managed baseline")
         need(a.trust == p["candidate"] and ws.plan(root, p["level"])[0] == p,
              "Review the baseline first")
         ws.save(root, BASE, snapshot(root, cfg, files))
         return dict(status="baseline", candidate=p["candidate"], admission=False)
-    from delivery import elapsed
-    reason, budget, detail, all_ids = selection(root, p, cfg, files)
-    selected = set(detail["reasons"])
-    early = cfg.get("preflight", {}).get("adapters", [])
-    # Receipt validation cannot run before the native cut. Never drop a model or a final gate.
-    deferred = set()
-    if "reports" in cfg and early and spec.get("always"):
-        final = cfg["reports"]["check"]
-        if final in selected and final not in spec["always"]:
-            deferred.add(final)
-            for model in cfg["models"]:
-                selected.add(model["id"])
-                detail["reasons"].setdefault(model["id"], []).append("native-model")
-    # Never let a broad diagnostic fallback start an explicitly final-only native suite.
-    admission = cfg.get("admission", {})
-    deferred.update(selected.intersection(admission.get("heavy", [])))
-    # A wide diagnostic pass cannot spend or revoke final per-case evidence.
-    deferred.update(selected.intersection(admission.get("precision", {}).get("suites", {})))
-    selected -= deferred
-    need(selected and selected <= all_ids, "No eligible diagnostics. Configure a cheap readiness adapter")
-    import time
-    summary = dict(candidate=p["candidate"], selection=reason, selected=sorted(selected),
-                   relevance=detail, excluded=sorted(all_ids - selected - deferred),
-                   deferred=sorted(deferred), **budget,
-                   missing=p["missing"], admission=False)
+    summary = preview(root, p, cfg, files)
+    selected = set(summary["selected"])
+    need(selected, "No eligible diagnostics. Configure a cheap readiness adapter")
+    advice = feedback(root, p, cfg, files, summary)
+    summary["feedback"] = advice
     if not a.trust:
         return dict(summary, status="preview")
+    if a.focused:
+        need(advice["focused"], "Focused preflight stopped (%s). %s" % (advice["reason"], advice["advice"]))
     start = time.monotonic()
     result = run(root, p, cfg, a.trust, False, selected=selected, reason=a.reason,
-                 files=files, mapped=reason == "mapped" and not detail["fallback"])
+                 files=files, mapped=summary["selection"] == "mapped" and not summary["relevance"]["fallback"])
     return dict(summary, **result, **elapsed(summary, time.monotonic() - start))
 
 

@@ -113,4 +113,4 @@ def elapsed(summary, seconds):
     target = summary["target_seconds"]
     return dict(elapsed_seconds=round(seconds, 3),
                 next_step="inspect-slowest-stage-before-retry" if target and seconds > target
-                else "review-diff-before-qualification")
+                else "check-counterexamples-and-batch-fixes")

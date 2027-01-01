@@ -34,7 +34,7 @@ IGNORE = {
 CONFIG = ".loom/project.json"
 LOCK = ".loom/lock.json"
 CACHE = ".loom/local/"
-NOTICE = """<!-- loomix-harness:start -->
+PRIOR_NOTICE = """<!-- loomix-harness:start -->
 ## Loomix Harness
 Apply the trusted loomix-harness skill automatically to this project. Start with
 .loom/project.json and the installed scripts/loomix.py plan. Follow local and
@@ -42,6 +42,11 @@ nested rules first. Inspect new modules before adapting. Preserve stronger
 native checks. Run only reviewed offline checks in an isolated copy.
 Missing evidence blocks acceptance. Never infer permission for live effects.
 <!-- loomix-harness:end -->"""
+NOTICE = PRIOR_NOTICE.replace("Missing evidence", """Check each costly rule's scope, trigger and purpose. Challenge assumptions
+with the smallest useful test. Batch related fixes and counterexamples before
+review. FULL sets acceptance depth. Reserve full runs for the stable candidate
+and explicit checkpoints. Before repeating, identify what changed or failed.
+Missing evidence""")
 LEGACY_NOTICE = """<!-- loom-lite:start -->
 ## Loom Lite
 Apply the trusted loom-lite skill automatically to this project. Start with
@@ -61,7 +66,7 @@ def has_notice(data):
     """Accept exactly one generated block, preserving the project's original bytes."""
     normalized = data.replace(b"\r\n", b"\n")
     return binding_markers(normalized) == 2 and any(
-        block.encode() in normalized for block in (NOTICE, LEGACY_NOTICE)
+        block.encode() in normalized for block in (NOTICE, PRIOR_NOTICE, LEGACY_NOTICE)
     )
 
 
@@ -566,7 +571,7 @@ def policy(discovery, cfg, requested=None):
     return profiles, level, required
 
 
-def plan(root, requested=None, *, snapshot=None, report_omitted=False):
+def plan(root, requested=None, *, snapshot=None, report_omitted=False, report_feedback=False):
     stats = {}
     exclusions = set()
     files = inventory(root, stats=stats, exclusions=exclusions)
@@ -576,6 +581,9 @@ def plan(root, requested=None, *, snapshot=None, report_omitted=False):
     # Generated paths can appear during checks. Keep this count out of equality checks and seals.
     if report_omitted:
         result.update(stats)
+    if report_feedback:
+        from preflight import feedback
+        result["feedback"] = feedback(root, result, cfg, files)
     return result, cfg
 
 
@@ -716,6 +724,7 @@ def _plan(root, requested, files, cfg, *, current=None, exclusions=()):
     inputs = check_inputs.measure(root, cfg)
     result = dict(
         inputs=inputs,
+        engine=expected["engine"],
         level=level,
         profiles=profiles,
         obligations=required,

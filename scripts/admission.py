@@ -14,6 +14,7 @@ from workspace import need
 
 CAUSES = ("defect", "requirement", "evidence", "integration", "environment")
 DONE = ("qualified", "reviewing", "reviewed", "sealed")
+BEFORE_REVIEW = "Batch related fixes, check counterexamples and challenge the combined diff before freezing"
 REFUSAL = re.compile(r"\W*(?:I\s+)?(?:(?:do not|don't|cannot|can't)\s+approve\b|not approved\b|"
                      r"reject\s+the\s+(?:change|candidate|work|patch|PR)\b|(?:reject(?:ed)?|changes (?:requested|required))"
                      r"(?=\s*(?:[.,:;!?()-]|\Z|(?:this|it|because)\b)))", re.I)
@@ -366,8 +367,11 @@ def command(root, a):
         return dict(status="deferred", count=len(items), admission=False)
     if a.action == "plan":
         import partitions
+        from preflight import feedback
         stamp = read(root, p)
-        return partitions.Plan(root, p, cfg, files, stamp).describe()
+        result = partitions.Plan(root, p, cfg, files, stamp).describe()
+        result["feedback"] = feedback(root, p, cfg, files)
+        return result
     state, step = progress(root, p, cfg)
     data = read(root, p)
     obj = current(root, p)
@@ -407,4 +411,5 @@ def command(root, a):
     if advice and step == "qualify":
         step = "inspect-attempt"
     return dict(state=state, next=step, recovery=advice, candidate=p["candidate"], missing=p["missing"],
+                **({"before_review": BEFORE_REVIEW} if step == "admit review" else {}),
                 pending=sorted(set(roles(p, cfg)) - set(reviewed)), final_pending=final_pending, admission=False)

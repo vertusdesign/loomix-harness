@@ -705,7 +705,8 @@ def brief(t, b, result, a, shared=None, unknown=()):
         )
         if state != "current" and not unknown:
             return dict(out, state="BLOCKED", next="relay show, confirm --session")
-    return dict(out, **{k: result[k] for k in ("candidate", "pending", "W2", "escalation", "engineering", "recovery") if k in result})
+    return dict(out, **{k: result[k] for k in ("candidate", "pending", "W2", "escalation", "engineering",
+                                              "recovery", "before_review") if k in result})
 
 
 def command(root, a):
@@ -961,7 +962,7 @@ def status(root, t, b, files, cfg, a, exclusions):
                     route_lock = read(root, LOCK)
                 p, _ = _plan(root, a.level, files, cfg, exclusions=exclusions)
                 if routing:
-                    a.route_view.append((p, cfg, route_lock))
+                    a.route_view.append((p, cfg, route_lock, files))
                 key = p["candidate"]
                 changed = p["task"]["changed"]
                 result.update(candidate=key, missing=p["missing"])
@@ -987,8 +988,10 @@ def status(root, t, b, files, cfg, a, exclusions):
                         elif set(p["missing"]) == {"TWO_PASS checkpoint and presentation change", "documentation review"}:
                             step = "plan and finish --docs"
                 else:
-                    from admission import progress, recovery
+                    from admission import BEFORE_REVIEW, progress, recovery
                     state, step = progress(root, p, cfg)
+                    if step == "admit review":
+                        result["before_review"] = BEFORE_REVIEW
                     advice = recovery(root, p, cfg, state, step)
                     if advice:
                         result["recovery"] = advice

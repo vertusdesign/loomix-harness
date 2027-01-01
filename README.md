@@ -134,6 +134,8 @@ An upgrade updates the inventory and engine lock. It preserves project.json, ada
 
 ## Work and verify
 
+[Plan by outcome](references/plan.md). FULL defines the depth of acceptance. During edits, collect related failure cases in a small test group. Check the exact scope and trigger of costly rules. Keep the required final checks for the combined, stable candidate. A new finding calls for a focused diagnosis before another full run.
+
 The agent chooses [intents](references/routing.md) from the task. Simple consultation stays brief. For product work use [research](references/research.md), [accessibility](references/accessibility.md), [UI scenarios](references/product-design.md), [visual review](references/visual.md), [tokens](references/tokens.md) and [design bridges](references/bridges.md) as relevant. UI and component work starts with the existing system. Route translation with localization to check meaning, domain terms and repeated usage. A glossary and a set of review IDs still require a qualified language reviewer.
 
 For managed work follow [workflow](references/workflow.md). In Orca verify the assigned session, model, pauses and unresolved outcomes before continuing with `loomix --session ID route resume --read`. Never retry an uncertain external effect without reconciliation. Keep independent work in separate trees. Use [handoff](references/handoff.md) and [transfer](references/transfer.md) for different kinds of delivery.
@@ -142,9 +144,10 @@ Review every command, executable and input before trusting a candidate. Adapters
 
 | Stage | Purpose |
 |---|---|
-| `plan` and `preflight` | Inspect the candidate and preview early checks. A trusted preflight runs mapped checks and shared dependencies or falls back to the broad set. |
+| `plan` and `preflight` | Inspect the candidate and the cost of early checks in `feedback`. Ordinary preflight can select the broad set. |
+| `preflight --focused --trust HASH` | Run [mapped diagnostics](references/preflight.md#during-editing) with a guard against broad or redundant work. A refusal starts no tests. |
 | `target plan NAME`, `target check NAME --trust HASH` and `target verify NAME` | [Check one deliverable](references/targets.md). Trace its inputs and affected consumers. Verify the named package separately from whole-project admission. |
-| `test --trust HASH` | Run configured checks. Required for a two-pass checkpoint. |
+| `test --trust HASH` | Run configured checks for an explicit checkpoint such as TWO_PASS. Avoid rehearsing qualification. |
 | `admit plan` and `admit status` | Preview final work and see which pre-reviews are outstanding. |
 | `admit review` and `admit ready` | Freeze after independent checks and validate prerequisites for an external runner. |
 | `qualify --trust HASH --reason regression` | Force a cold comparison on an approved candidate. |

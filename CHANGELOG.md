@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [Plan by outcome](references/plan.md). Inspect the reason for broad diagnostics, previous timings and repeated qualification before launching work. Use [focused preflight](references/preflight.md#during-editing) to stop before a broad or redundant run. New project instructions separate editing from final acceptance. Existing bindings and mandatory gates stay intact.
+
 - Integrate [PR #5](https://github.com/vertusdesign/loomix-harness/pull/5). Mapped additions, renames and deletions keep relevant target checks. Local edits can add tests under separate review. Merged files retain their effect on the original target baseline. Recovery checks distinguish stopped workers, unavailable worktrees and confirmed launches.
 
 - [Check one deliverable](references/targets.md) with a reviewed impact map. Explain why each check applies, follow changed shared inputs to consumers and keep package evidence separate from project admission. Existing maps retain their selection rules.

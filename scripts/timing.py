@@ -24,6 +24,10 @@ def task_key(task):
     return None
 
 
+def policy_key(cfg, level):
+    return digest([VERSION, sys.version, sys.platform, sys.executable, cfg, level])
+
+
 def valid(row):
     keys = {"candidate", "policy", "scope"}
     if type(row) is dict and "task_key" in row:
@@ -72,7 +76,7 @@ class Attempt:
     def __init__(self, root, p, cfg, action, reason, run):
         self.root, self.rows = root, history(root)
         old = self.rows[-1] if self.rows else {}
-        facts = {"candidate": p["candidate"], "policy": digest([VERSION, sys.version, sys.platform, sys.executable, cfg, p["level"]]),
+        facts = {"candidate": p["candidate"], "policy": policy_key(cfg, p["level"]),
                  "scope": digest(p.get("task", {}))}
         changes = [key for key in facts if old and old.get(key) != facts[key]]
         if reason == "auto":

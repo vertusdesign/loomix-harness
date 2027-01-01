@@ -2,6 +2,8 @@
 
 Start from a reviewed Git checkout with an approved [path map](routing.md#local-iteration). A clean PREVIEW is provisional. Recheck after editing. Never choose a new anchor to clear pending work. Use the installed CLI in an isolated checkout without secrets or live access.
 
+Group related edits by outcome. Use the cheapest reliable probe while fixing them. The plan's `feedback` describes project preflight. Follow the mapped local checks below for the local result. Run additional checks only for a distinct risk or a project obligation.
+
 1. Run `loomix route change --with-plan --read`. Check the base, affected paths, explanations, mapped commands and their dependencies. Review ignored build inputs separately. With a managed task, explicit risk, shared effects, unknown scope or a release use FULL. Keep specialist decisions and platform requirements.
 2. For LITE or STANDARD run `loomix --session WRITER lite --run --trust DIFF` with the exact fingerprint from the preview. Fix the first failed check. Its output stays hidden because it can hold private data. Add `--show-output` to read it on this screen. Loomix does not store it. For a managed check, use the [failure guidance](test-adapters.md#read-a-failure). Keep long builds under observation in the background. Recompute the preview after any change.
 3. STANDARD needs a different reviewer. In their session inspect the exact changes and result, test a counterexample and record `loomix --session REVIEWER lite --approve RUN --trust DIFF --finding "Evidence and counterexample"`. A local name does not prove identity.

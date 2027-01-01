@@ -206,7 +206,7 @@ def execute(a):
         return preflight.command(root, p, cfg, a, files)
     files = {} if cmd in ("test", "qualify") else None
     p, cfg = plan(root, "release" if cmd == "release" else a.level, snapshot=files,
-                  report_omitted=cmd == "plan")
+                  report_omitted=cmd == "plan", report_feedback=cmd == "plan")
     if cmd in ("handoff", "checkpoint"):
         import flow
 
@@ -351,7 +351,10 @@ def _parser(selected):
             c.add_argument("--trust", required=cmd != "preflight")
             c.add_argument("--reason", choices=REASONS, default="auto")
         if cmd == "preflight":
-            c.add_argument("--snapshot", action="store_true")
+            mode = c.add_mutually_exclusive_group()
+            mode.add_argument("--snapshot", action="store_true")
+            mode.add_argument("--focused", action="store_true",
+                              help="Refuse broad or redundant diagnostics during editing")
         if cmd in ("test", "qualify"):
             c.add_argument("--reports-from", type=Path)
         if cmd == "timings":
