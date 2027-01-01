@@ -8,6 +8,7 @@
   "areas": [
     {"paths": ["README.md", "docs/user/**"], "tier": "lite", "checks": ["docs"]},
     {"paths": ["app/src/*/res/values*/strings.xml"], "tier": "lite", "checks": ["l10n", "parity"]},
+    {"paths": ["app/src/*/res/drawable*/*"], "tier": "standard", "checks": ["audit"]},
     {"paths": ["app/src/*/res/raw/*.xml", "app/src/*/res/xml/*.xml"], "tier": "standard", "checks": ["parity", "audit", "l10n"]},
     {"paths": ["app/src/*/AndroidManifest.xml", "gradle/**", "companion/**"], "tier": "full", "checks": []}
   ]

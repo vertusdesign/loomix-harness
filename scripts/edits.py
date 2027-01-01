@@ -14,6 +14,8 @@ new Java or Kotlin class can hide one of the app in the same package.
 
 import ast
 from collections import Counter
+from pathlib import PurePosixPath
+import posixpath
 import re
 import unittest
 import warnings
@@ -1423,6 +1425,66 @@ def _entries(text):
             found[name], name = lines, None
     _need(name is None and found, "Unknown format of recorded output")
     return found
+
+
+def findable(names):
+    """Count the files that an import could mean. Python also searches below folders of its search path."""
+    found = Counter()
+    for name in names:
+        path = PurePosixPath(name)
+        if path.suffix in (".py", ".pyc", ".pyd", ".so"):
+            parts = (*path.parts[:-1], path.name.split(".")[0])
+            parts = parts[:-1] if parts[-1] == "__init__" else parts
+            found.update(parts[i:] for i in range(len(parts)))
+        elif path.suffix in SCRIPT or path.suffix in (".json", ".node"):
+            stem = re.sub(r"\.(?:ios|android|native|web|windows|macos)\Z", "", str(path.with_suffix("")))
+            found[stem] += 1
+            if stem.endswith("/index"):
+                found[stem[:-len("/index")]] += 1
+    return found
+
+
+def same_neighbors(old, new, file):
+    """In another folder the same text can load other code through a relative import or its own path."""
+    if PurePosixPath(old).parent == PurePosixPath(new).parent:
+        return True
+    if file.stat().st_size > 2 * 1024**2:
+        return False
+    return not re.search(rb"(?m)[\"'`]\.{1,2}/|^\s*(?:from|import)\s+\.|__(?:file|dirname|filename|name|package|path)|import\.meta",
+                         file.read_bytes())
+
+
+def follow(text, test, moved, found=()):
+    """Point the imports of a test at files that only got another name, so that the old test can be compared.
+
+    The caller guarantees that each pair in "moved" has the same content, so the test still checks the same code.
+    "found" counts what an import could mean before and now. With a second candidate nobody knows which one loads.
+    """
+    def unclear(was, now):
+        return bool(found) and (found[0][was] != 1 or found[1][now] != 1)
+
+    for old, new in moved:
+        was, now = (PurePosixPath(path).with_suffix("").parts for path in (old, new))
+        if old.endswith(".py"):
+            # src/notes/text.py can be imported as notes.text. Only folders that both names share may be left out.
+            for skip in range(min(len(was), len(now))):
+                if was[:skip] != now[:skip]:
+                    break
+                if unclear(was[skip:], now[skip:]):
+                    continue
+                text = re.sub(r"(?m)^([ \t]*(?:from|import)[ \t]+)%s(?=[ \t]|$)" % re.escape(".".join(was[skip:])),
+                              lambda found: found[1] + ".".join(now[skip:]), text)
+        elif PurePosixPath(old).suffix in SCRIPT:
+            folder = posixpath.dirname(test)
+
+            def path(found):
+                target = posixpath.normpath(posixpath.join(folder, found[3]))
+                if target not in (old, "/".join(was)) or unclear("/".join(was), "/".join(now)):
+                    return found[0]
+                to = posixpath.relpath(new if target == old else "/".join(now), folder or ".")
+                return found[1] + found[2] + (to if to.startswith(".") else "./" + to) + found[2]
+            text = re.sub(r"(\bfrom\s*|\bimport\s*\(?\s*|\brequire\(\s*)([\"'])(\.{1,2}/[^\"'\n]+)\2", path, text)
+    return text
 
 
 def weaker(prior, current, suffix):

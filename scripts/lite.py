@@ -90,7 +90,13 @@ DANGER = re.compile(OPERATIONS + "|" + CALLS + "|" + FUNCTIONS + r"|UIPasteboard
                     r"schemaVersion|CGRequest|AXIsProcessTrusted|uses-permission|Runtime\.getRuntime|"
                     r"NS\w+UsageDescription|ScreenCaptureKit|SCStream|SCShareableContent|SCScreenshotManager|"
                     r"CGDisplayStream|CGPreflightScreenCaptureAccess|RPScreenRecorder|MediaProjection|"
-                    r"AVCaptureScreenInput|SMAppService", re.I)
+                    r"AVCaptureScreenInput|SMAppService|SMLoginItemSetEnabled|NSUserUnixTask|dlopen|deleteDatabase|"
+                    # Permission requests, payments and keys in the source text. Players and labels use similar words.
+                    r"requestAuthorization|request(?:Always|WhenInUse)Authorization|get(?:User|Display)Media\s*\(|"
+                    r"navigator\s*\.\s*geolocation|geolocation\s*[?!]*\.\s*(?:getCurrentPosition|watchPosition)|"
+                    r"(?-i:\b(?:SK|PK)Payment(?!Button)|\bPaymentRequest\s*\(|confirm\w*Payment\s*\()|(?:\.|->)\s*purchase\s*\(|"
+                    r"PRIVATE KEY-----|(?-i:\b(?:sk|rk)_live_\w{8}|\bsk-(?:proj|ant)-[\w-]{16}|\bgh[opsur]_\w{20}|\bgithub_pat_\w{20}|"
+                    r"\bglpat-[\w-]{16}|\bxox[abeprs]-[\w-]{10}|\bAIza[\w-]{30}|\bA(?:KIA|SIA)[0-9A-Z]{16}\b)", re.I)
 NAMED = re.compile(r"(?:%s|%s)\Z" % (OPERATIONS, FUNCTIONS), re.I)
 # splitlines() can expose a closing parenthesis that is still inside a source comment.
 UNCERTAIN_BREAK = re.compile(r"[\v\f\x1c-\x1e\x85\u2028\u2029]|\r(?!\n)")
@@ -133,6 +139,10 @@ DELIMITER = re.compile(r'"""|\'\'\'|"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|/
 SPAN = 40
 # Every commit since the baseline is inspected. More of them need a new baseline.
 HISTORY = 256
+# Switching between open branches keeps this many finished results.
+RESULTS = 8
+# en.json, messages.pt-BR.json and en/common.json hold text. Other JSON in such a folder can configure a tool.
+LOCALE = re.compile(r"(?:.*\.)?[a-z]{2}(?:[-_](?:[a-z]{4}|[a-z]{2}|\d{3}))*\Z", re.I)
 # Raster images hold no code. A build only copies or scales them.
 PICTURES = {".png": b"\x89PNG\r\n\x1a\n", ".jpg": b"\xff\xd8\xff", ".jpeg": b"\xff\xd8\xff", ".gif": b"GIF8",
             ".webp": b"RIFF", ".ico": b"\0\0\1\0", ".icns": b"icns"}
@@ -143,7 +153,9 @@ TEST_SETUP = re.compile(r"config|setup|conftest|global", re.I)
 REVIEW = re.compile(r"URLSession|https?://|NWConnection|OkHttp|\bactor\b|DispatchQueue|"
                     r"@unchecked\s+Sendable|Task\.detached|NSLock|\bsynchronized\b|"
                     r"\bsubprocess\b|(?<![\w.])(?:spawn|fetch)\(|\baxios\b|\brequests\s*\.\s*(?:post|put|patch|delete)|"
-                    r"AVCaptureSession|onOpenURL", re.I)
+                    r"AVCaptureSession|onOpenURL|XMLHttpRequest|WebSocket|(?-i:\bEventSource\b)|sendBeacon|NWListener|CFSocket|"
+                    r"\burllib\b(?!\s*\.\s*parse\b)|\bhttpx\b|\baiohttp\b|\bhttp\.client\b|\bsmtplib\b|\bsocket\s*\.\s*(?:socket|create_\w+|connect|bind|listen|send\w*|recv\w*|emit|write)\s*\(|\bgetpass\b|"
+                    r"Storage\s*\.\s*clear\s*\(|removeObject\s*\(\s*forKey|(?<![\w.])eval\s*\(|(?-i:\bnew\s+Function\s*\()", re.I)
 
 
 def register(sub):
@@ -221,6 +233,10 @@ def validate(cfg):
         check(not unknown, place + "names a check that does not exist: " + ", ".join(unknown[:3]))
 
 
+class Conflict(ws.Named):
+    """A merge that nobody has finished. A route still names its guides."""
+
+
 def _tree(root, index=False, commit="HEAD"):
     raw = git(root, *("ls-files", "-v", "--stage", "-z") if index else
               ("ls-tree", "-rz", commit), raw=True)
@@ -229,6 +245,8 @@ def _tree(root, index=False, commit="HEAD"):
         if not record:
             continue
         if index:
+            if record.startswith("M "):
+                raise Conflict("Finish the merge first. Git still lists a conflict in " + record.partition("\t")[2])
             if not record.startswith("H "):  # Including skip-worktree and assume-unchanged.
                 return None
             record = record[2:]
@@ -318,28 +336,73 @@ def anchor(root, commit, *, sibling=None, advance=False):
              and ws.inventory(peer) == files and not flow.active(peer)
              and not ws.safe(peer, ws.CACHE + "relay.json").exists(),
              "Use a clean sibling pinned to this exact baseline")
+    binding = ws.digest(ws.read(root, ws.LOCK))
+    same = (existing.get("config"), existing.get("engine"), existing.get("binding")) == (ws.digest(cfg), ws.engine(), binding)
+    reviewed, names = False, []
     if advance:
-        need(flow.accepted(root, files, cfg, plan) or gate.evidence(root, plan, cfg, "verify")["status"] == "verified",
-             "Verify the exact managed candidate first")
+        item = preview(root, cfg) if same else {}
+        reviewed = item.get("tier") == "standard" and _approved(_result(root, item), item)
+        if not reviewed:
+            accepted = flow.accepted(root, files, cfg, plan)
+            proof = {} if accepted else gate.evidence(root, plan, cfg, "verify")
+            need(accepted or proof["status"] == "verified", "Verify the exact managed candidate first")
+            reviewed = accepted or bool(proof.get("review"))
+            names = _unjudged(root, existing.get("tree", {})) if accepted else []
+            need(reviewed or item.get("tier") not in ("standard", "full"),
+                 "Another person has to review this change before it becomes the baseline. " + "".join(item.get("reasons", [])[:1])
+                 + ". Run qualify, then review in their session, and seal")
         need(_identity(root) == commit and ws.inventory(root) == files and _tree(root, True) == tree,
              "Checkout changed during verification")
     elif existing and existing.get("commit") != commit:
         shown = _integrated(root, cfg, commit)
         main = [ref[len("refs/remotes/"):] for ref in lanes.mainline(root, cfg)]
-        need(existing.get("config") != ws.digest(cfg) or existing.get("engine") != ws.engine()
-             or existing.get("binding") != ws.digest(ws.read(root, ws.LOCK)) or shown,
-             "Keep the existing baseline during edits. Use lite --advance after managed verification, or anchor "
-             "a commit that is already part of the fetched main branch. "
+        need(not same or shown,
+             "Keep the existing baseline during edits. Use lite --advance after a separate STANDARD review or managed "
+             "verification, or anchor a commit that is already part of the fetched main branch. "
              + ("Integrate it into %s and run git fetch first" % " and ".join(main) if main
                 else lanes.unknown_main(root, cfg) if git(root, "remote") else "This repository has no remote"))
     record = dict(checkout=ws.checkout(root), engine=ws.engine(), commit=commit, files=files, tree=tree,
-                  epoch=secrets.token_hex(16), config=ws.digest(cfg), binding=ws.digest(ws.read(root, ws.LOCK)))
+                  epoch=secrets.token_hex(16), config=ws.digest(cfg), binding=binding)
     _store(root, LAST, {})
     _store(root, BASE, record)
     result = dict(status="anchored", base=commit, level=plan["level"], release_evidence=False)
     if shown:
         result["integrated"] = [ref[len("refs/remotes/"):] for ref in shown]
+    elif existing and not same and not reviewed:
+        # Changed settings or an update need a new baseline. It must not hide what came along with them.
+        names = _differ(existing.get("tree", {}), tree)
+    if names:
+        result.update(unreviewed=names[:20], unreviewed_count=len(names),
+                      next="These files changed since the previous baseline, and no review of them is recorded here. "
+                           "Later previews no longer show them. Have them reviewed if nobody did")
+    limit = preview(root, cfg)
+    if limit["tier"] == "full":
+        result["limit"] = limit["reasons"][0]  # Otherwise the next edit would be the first to tell.
     return result
+
+
+def _differ(was, now):
+    """Names that changed between two commits, without the files that Loomix writes itself."""
+    return sorted(n for n in was.keys() | now.keys()
+                  if was.get(n) != now.get(n) and n not in (ws.CONFIG, ws.LOCK, flow.TASK, flow.INCOMING))
+
+
+def _unjudged(root, was):
+    """Files that the accepted task found changed already. Its reviewers saw only what came after its first E1."""
+    start, names = flow.left_out(root)
+    names = {n for n in names if n != ws.CONFIG}
+    if start:
+        try:
+            names.update(_differ(was, _tree(root, commit=start) or {}))
+        except ValueError:  # A rebase can leave the starting commit behind until Git deletes it.
+            names.update(_differ(was, _tree(root) or {}))
+    return sorted(names)
+
+
+def _locale(folders, stem):
+    """Does this path name a language below a folder of translations?"""
+    place = max((i for i, part in enumerate(folders) if part in ("i18n", "locales")), default=None)
+    return place is not None and any(LOCALE.match(part) for part in (*folders[place + 1:], stem))
 
 
 def _protected(path, tests=False):
@@ -942,7 +1005,7 @@ def _sensitive_change(prior, current, resource):
 
 
 def _classify(root, cfg, base, files, changes, pending):
-    from edits import weaker
+    from edits import findable, follow, same_neighbors, weaker
     from escalation import assess
     spec = cfg["lite"]
     before = base["files"]
@@ -953,6 +1016,13 @@ def _classify(root, cfg, base, files, changes, pending):
     if history is None:
         return "full", ["large or unconfirmed Git inputs. LITE reads up to 2 MB per file"], []
 
+    # Files that only got another name. A test may follow them with its imports.
+    removed = [n for n in changes if n in before and n not in files]
+    moved = [(old, new) for old in removed for new in changes if new in files and new not in before
+             and PurePosixPath(new).suffix == PurePosixPath(old).suffix and files[new][0] == before[old][0]
+             and same_neighbors(old, new, ws.safe(root, new))]
+    found = (findable(before), findable(files)) if moved else ()
+
     def raise_to(tier, reason):
         ranks.append(TIERS.index(tier))
         if reason not in reasons and len(reasons) < 12:
@@ -962,7 +1032,8 @@ def _classify(root, cfg, base, files, changes, pending):
         gone, test = name not in files, _mapped_test(name, spec["areas"])
         if (_protected(name, test) or before.get(name, [None, 0])[1] != (0 if gone else files[name][1])
                 or gone and _test_file(name)):
-            return "full", ["protected, deleted test or mode changed: " + name], []
+            return "full", [("protected path: " if _protected(name, test) else "deleted test: " if gone and _test_file(name)
+                             else "executable bit changed: ") + name], []
         matches = [a for a in spec["areas"] if any(_matches(name, pat) for pat in a["paths"])]
         if not matches:
             return "full", ["unmapped: " + name + ". Add its path to lite.areas after review. "
@@ -996,8 +1067,9 @@ def _classify(root, cfg, base, files, changes, pending):
             text = data.decode("utf-8-sig")
         except UnicodeError:
             return "full", ["unsupported encoding: " + name], []
-        catalog = path.name.lower() == "strings.xml" and any(
-            part.startswith("values") for part in name.split("/"))
+        folders = name.split("/")[:-1]
+        catalog = (path.name.lower() == "strings.xml" and any(part.startswith("values") for part in folders)
+                   or suffix == ".json" and _locale(folders, path.stem))
         resource = suffix in RESOURCES or catalog
         if not resource:
             code.append(name)
@@ -1011,6 +1083,12 @@ def _classify(root, cfg, base, files, changes, pending):
             raise_to("standard", "test: " + name)
             # The checks run the current files, so only the baseline and the current text matter here.
             reason = name in before and weaker(versions[0], text, suffix)
+            if reason and moved and not weaker(follow(versions[0], name, moved, found), text, suffix):
+                raise_to("standard", "import of a renamed file: " + name)
+                reason = ""
+            if reason and removed and not moved:
+                reason += (". A test can follow a renamed file only while its content stays the same, no other file could be meant and "
+                           "a move to another folder changes nothing it loads")
             if reason:
                 return "full", ["changed existing test code: " + name + ". " + reason + ". A whole new test needs only "
                                 "a reviewer"], []
@@ -1048,7 +1126,8 @@ def _classify(root, cfg, base, files, changes, pending):
             return "full", [", ".join(words) + ": " + name + ". List this exact path in lite.areas after review "
                             "if the file holds no such logic"], []
         raise_to("standard", ", ".join(words) + ": " + name)
-    if len(code) > 6 or "wide-change" in signals:
+    # A button usually touches its page, its style and its script. Three folders alone are no broad change.
+    if len(code) > 5 or "wide-change" in signals and lines > 40:
         raise_to("standard", "wide change")
     return TIERS[max(ranks)], reasons, list(dict.fromkeys(checks))
 
@@ -1063,6 +1142,12 @@ def _measured(cfg):
 def _hinted(names, hints):
     """Name the file behind a stronger control. A bare refusal does not show what to look at."""
     return next(name for name in sorted(names) if set(discover([name])["hints"]) & hints)
+
+
+def _profiled(names, cfg, profiles):
+    """Name the profile and the file that it comes from."""
+    return "; ".join("%s (%s)" % (key, "profiles in .loom/project.json" if key in cfg["profiles"] else next(
+        (name for name in sorted(names) if key in discover([name])["signals"]), "project files")) for key in sorted(profiles))
 
 
 def _hidden(root, name, spec, measured=()):
@@ -1251,10 +1336,15 @@ def preview(root, cfg, risks=(), level=None, files=None, exclusions=None, *, cur
     if not ws.has_notice(ws.safe(root, ws.binding(root)).read_bytes()):
         return full("binding or discovery changed. The Loomix notice in the project rules is missing")
     profiles, floor, _ = ws.policy(current["discovery"], cfg, level)
-    if (floor in ("critical", "release") or cfg["floor"] == "strict" or cfg["models"]
-            or set(profiles) & {"native", "backend", "persistence", "data", "stateful", "automation"}
-            or cfg.get("engineering")):
-        return full("project has stronger mandatory controls")
+    for active, name in ((floor in ("critical", "release"), "level " + floor), (cfg["floor"] == "strict", "floor strict"),
+                         (cfg["models"], "models"), (cfg.get("engineering"), "engineering")):
+        if active:
+            return full("project has stronger mandatory controls: %s in .loom/project.json" % name)
+    strong = set(profiles) & {"native", "backend", "persistence", "data", "stateful", "automation"}
+    # A table or a file called worker.py says nothing about an edit elsewhere. A declared profile does.
+    named = strong & {"data", "automation"} - set(cfg["profiles"])
+    if strong - named:
+        return full("project has stronger mandatory controls: " + _profiled(files, cfg, strong - named))
     prior = base["files"]
     changed = sorted(n for n in prior.keys() | files.keys() if prior.get(n) != files.get(n))
     if set(current["discovery"]["hints"]) & {"sqlite", "telegram"}:
@@ -1277,6 +1367,13 @@ def preview(root, cfg, risks=(), level=None, files=None, exclusions=None, *, cur
     if pending is None:
         if len(git(root, "rev-list", "--max-count=%d" % (HISTORY + 1), base["commit"] + ".." + head).split()) > HISTORY:
             return full("more than %d commits since the baseline. Set a new one as references/lite.md describes" % HISTORY)
+        if not lanes.contains(root, head, base["commit"]):
+            return full("complex history. This branch does not contain the baseline. Rebase it onto the branch that does, "
+                        "for example the updated main")
+        if (git(root, "rev-list", "--merges", "--max-count=1", base["commit"] + ".." + head)
+                and _chain(root, base["commit"], head) is None):
+            return full("complex history. A merge combined two different sides. Rebase the branch instead of merging into it, "
+                        "or set a new baseline after the merge reached main")
         return full("more than 512 committed file changes, hidden committed input, mode change or complex history. A new "
                     "baseline helps against a long history, see references/lite.md")
     for name in index:
@@ -1309,6 +1406,8 @@ def preview(root, cfg, risks=(), level=None, files=None, exclusions=None, *, cur
         return full("large or uncertain inputs")
     if set(discover(changed)["hints"]) & {"browser", "sqlite", "telegram"}:
         return full("change has stronger mandatory controls: " + _hinted(changed, {"browser", "sqlite", "telegram"}))
+    if named & discover(changed)["signals"].keys():
+        return full("change has stronger mandatory controls: " + _profiled(changed, cfg, named))
     if not changed:
         return dict(tier="clean", status="clean", checks=[], reasons=[], release_evidence=False,
                     next="Preview again after editing")
@@ -1372,11 +1471,19 @@ def _advice(cfg, key, error):
     return "Check failed: %s. Review its command in .loom/project.json" % key
 
 
+def _earlier(root, item):
+    """Finished results of other edits, newest first. A new run replaces only the one with the same fingerprint."""
+    last = _load(root, LAST)
+    rows = [last, *last.get("earlier", [])]
+    return [{k: v for k, v in row.items() if k != "earlier"} for row in rows
+            if row.get("status") in ("passed", "review") and row["diff"] != item["diff"]][:RESULTS]
+
+
 def _run(root, cfg, item, author, show=False):
     from parallel import activity
     from resources import slots
     row = dict(diff=item["diff"], run=secrets.token_hex(16), author=author,
-               status="running", seconds={}, completed={})
+               status="running", seconds={}, completed={}, earlier=_earlier(root, item))
     _store(root, LAST, row)
     since = time.time()
     with activity(root):
@@ -1398,14 +1505,33 @@ def _run(root, cfg, item, author, show=False):
                 row["seconds"][key] = round(time.monotonic() - start, 3)
             if row["status"] == "failed":
                 _store(root, LAST, row)
+                del row["earlier"]
                 return dict(item, **row, next=advice)
     check_inputs.remember(root, cfg, item["checks"], local=True)
     if preview(root, ws.config(root)) != item:
         raise ValueError("Checkout changed during checks%s. Preview lite again" % ws.written(root, since))
     row["status"] = "review" if item["tier"] == "standard" else "passed"
     _store(root, LAST, row)
+    del row["earlier"]
     return dict(item, **row, next="Obtain a separate review of this run" if row["status"] == "review"
                 else "Local checks complete. Keep native delivery and release checks")
+
+
+def _result(root, item):
+    """The last result for exactly this fingerprint. Another branch keeps its own."""
+    last = _load(root, LAST)
+    return next((row for row in [last, *last.get("earlier", [])] if row.get("diff") == item["diff"]), {})
+
+
+def _valid(row, item):
+    return (row.get("diff") == item["diff"] and row.get("status") in ("passed", "review")
+            and set(row["completed"]) == set(item["checks"]) == set(row["seconds"])
+            and all((type(n) is int and n > 0) or n == "exit-zero" for n in row["completed"].values()))
+
+
+def _approved(row, item):
+    return bool(_valid(row, item) and row["status"] == "passed" and row.get("reviewer") and row.get("finding")
+                and row["reviewer"].casefold() != row["author"].casefold())
 
 
 def command(root, a):
@@ -1429,21 +1555,19 @@ def command(root, a):
         need(a.session and re.fullmatch(r"[\w.-]{1,96}", a.session), "Use --session ID before lite")
     if a.run:
         return _run(root, cfg, item, a.session, a.show_output)
-    row = _load(root, LAST)
-    valid = (row.get("diff") == item["diff"] and row.get("status") in ("passed", "review")
-             and set(row["completed"]) == set(item["checks"]) == set(row["seconds"])
-             and all((type(n) is int and n > 0) or n == "exit-zero" for n in row["completed"].values()))
+    row = _result(root, item)
+    valid = _valid(row, item)
     if a.approve:
         need(valid and item["tier"] == "standard" and row["status"] == "review"
              and a.approve == row["run"] and a.session.casefold() != row["author"].casefold()
              and a.finding and 16 <= len(a.finding.strip()) <= 2000,
              "A separate reviewer must supply the current --approve RUN and a concrete --finding")
         row.update(status="passed", reviewer=a.session, finding=a.finding.strip())
-        _store(root, LAST, row)
+        _store(root, LAST, dict(row, earlier=_earlier(root, item)))
     if not valid:
-        other = check_inputs.explain(check_inputs.drift(root, cfg, item["checks"], local=True)) if row else ""
+        # Another terminal gives another fingerprint, so a saved result never matches then.
+        other = check_inputs.explain(check_inputs.drift(root, cfg, item["checks"], local=True)) if _load(root, LAST) else ""
         return dict(item, status="missing", **(dict(next=other) if other else {}))
-    if item["tier"] == "standard" and not (row.get("reviewer") and row.get("finding")
-                                         and row["reviewer"].casefold() != row["author"].casefold()):
+    if item["tier"] == "standard" and not _approved(row, item):
         return dict(item, status="review", run=row["run"], next="Obtain a separate review of this run")
     return dict(item, status=row["status"], run=row["run"], next="Keep native delivery and release checks")
