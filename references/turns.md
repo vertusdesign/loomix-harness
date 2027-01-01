@@ -40,7 +40,7 @@ loomix area status --job tooltip-001
 loomix area close --job tooltip-001 --idle
 ~~~
 
-Run these from the same owning checkout in a trusted, conventional Git repository. The private layout is a sibling of the main worktree under `.local/loomix-<repository-id>/`. Use `tasks/<job>/trees` for disposable snapshots, `logs` for diagnostics and `scratch` for temporary inputs. Put review material in `evidence/<job>` and final packages in `deliverables/<job>`. Keep IDs unique. Normal work never scans every worktree for trash.
+Run these from the same owning checkout in a trusted, conventional Git repository. The private layout is a sibling of the main worktree under `.local/loomix-<repository-id>/`. Use `tasks/<job>/trees` for disposable snapshots, `logs` for diagnostics and `scratch` for temporary inputs. Put review material in `evidence/<job>` and final packages in `deliverables/<job>`. Keep IDs unique. A snapshot needs ordinary files. The one accepted link is `CLAUDE.md` to `AGENTS.md` beside it in the root. Normal work never scans every worktree for trash.
 
 The agent schedules close after delivery, outside the admission path. Use --idle only once the owner confirms all processes and people using those trees have stopped. Without that evidence, run close without the flag and keep the trees. The command has no background daemon or universal process detector. Never race an active writer.
 

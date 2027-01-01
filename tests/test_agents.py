@@ -653,3 +653,37 @@ class Agents(unittest.TestCase):
             other.write_bytes(original)
             self.assertFalse(self.run_agents(*args)["applied"])
             self.assertEqual(other.read_bytes(), original)
+
+    def test_a_direct_start_leaves_no_cache_in_an_installed_copy(self):
+        options = ("--agent", "claude")
+        self.run_agents(*options, "--apply")
+        event = json.dumps(dict(hook_event_name="Stop", cwd=str(self.root))).encode()
+        # An ordinary Python writes its cache beside the scripts. Apple's build moves it elsewhere by default.
+        for name, args, data in (("loomix.py", ["host"], None), ("loom.py", ["host"], None),
+                                 ("lite_stop.py", [str(self.root)], event)):
+            with self.subTest(name):
+                subprocess.run([sys.executable, "-I", "-X", "pycache_prefix=", str(self.claude / "scripts" / name), *args],
+                               cwd=self.root, input=data, check=True, capture_output=True, timeout=30)
+                self.assertEqual(list(self.claude.rglob("__pycache__")), [])
+                self.assertEqual(self.run_agents(*options)["destinations"]["claude"]["action"], "current")
+        (self.claude / "scripts/__pycache__").mkdir()
+        with self.assertRaisesRegex(ValueError, "Unknown file: scripts/__pycache__"):
+            self.run_agents(*options)
+
+    @unittest.skipIf(os.name == "nt", "Creating links needs a privilege")
+    def test_a_linked_skill_folder_is_named(self):
+        self.bundle()
+        options = ("--agent", "claude", "--apply")
+        folder = self.home / ".claude/skills"
+        elsewhere = self.home / "dotfiles"
+        elsewhere.mkdir()
+        folder.parent.mkdir()
+        folder.symlink_to(elsewhere)
+        with self.assertRaises(ValueError) as refused:
+            self.run_agents(*options)
+        self.assertIn(str(folder) + " is a link. Managed copies need real folders", str(refused.exception))
+        self.assertEqual(list(elsewhere.iterdir()), [])
+        folder.unlink()
+        folder.mkdir()
+        self.run_agents(*options)
+        self.assertTrue((self.claude / "SKILL.md").is_file())

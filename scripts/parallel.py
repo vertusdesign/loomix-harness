@@ -38,7 +38,7 @@ def directory(root, create):
 def activity(root, effect="check"):
     """Mark only this invocation. An unavailable observer cannot invalidate a native check."""
     ws.need(effect in ("check", "shared"), "Invalid operation")
-    marker = None
+    marker = folder = None
     try:
         with ExitStack() as stack:
             try:
@@ -56,12 +56,42 @@ def activity(root, effect="check"):
                 # No positive signal. Never use absence as clearance for a write.
                 pass
             yield
+            if folder:
+                retire(root, folder)
     finally:
         if marker is not None:
             try:
                 marker.unlink()
             except OSError:
                 pass  # An unlocked leftover is inconclusive, never a live task.
+
+
+def retire(root, folder):
+    """Remove leftovers of ended checks after a complete one in this checkout, or after Git dropped their checkout.
+
+    Each check first proves that no earlier job of its checkout still runs. See worker.ensure_clear.
+    """
+    import lanes
+    left = []
+    try:
+        for path in folder.iterdir():
+            match = STAMP.fullmatch(path.name)
+            if not match or match[2] != "check":
+                continue
+            with reader(ws.safe(folder, path.name)) as handle:
+                # A published marker is locked only once, by its own command. An empty one may still start.
+                live = not os.fstat(handle.fileno()).st_size or writer_present(handle)
+            if not live and ws.same(match[1], root):
+                path.unlink(missing_ok=True)
+            elif not live:
+                left.append((match[1], path))
+        # Ask Git after reading the markers. A worktree added in between is then on the list.
+        listed = lanes.worktrees(root) if left else None
+        for tree, path in left:
+            if listed is not None and not any(ws.same(tree, other) for other in listed):
+                path.unlink(missing_ok=True)
+    except UNAVAILABLE:
+        pass  # The leftovers stay visible. The check itself is complete.
 
 
 def _windows_reader(path, flags):

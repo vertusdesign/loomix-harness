@@ -762,6 +762,124 @@ class Linked(unittest.TestCase):
         self.cli(*close, root=second, session="other")
         self.cli("relay", "open", *who("next"), root=second)
 
+    def clone(self):
+        """Another clone of a repository whose owner committed the task file."""
+        self.cli("relay", "open", *who())
+        self.do("e1")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "with task")
+        other = self.root.parent / "clone"
+        self.git("clone", "-q", str(self.root), str(other))
+        return other
+
+    def test_a_clone_can_retire_a_task_that_came_with_a_commit(self):
+        other = self.clone()
+        file, shared = other / flow.TASK, other / ".git/loom-lite-v1"
+        for command in (("status", "--brief"), ("route", "resume"), ("start", "--task", "T2"), ("relay", "show"),
+                        ("archive", "--task", "T1", "--reason", "x"), ("plan",),
+                        ("relay", "detach", "--revision", 1, "--reason", "x")):
+            self.assertIn("relay detach --revision 0", self.cli(*command, root=other, fail=True))
+        detach = ("relay", "detach", "--revision", 0, "--reason", "Opened elsewhere")
+        content = ws.read(other, flow.TASK)
+        # A journal that exists but cannot be used is no missing journal.
+        shared.write_bytes(b"")
+        self.cli(*detach, root=other, fail=True)
+        shared.unlink()
+        shared.mkdir(mode=0o700)
+        name = relay.digest("t1") + ".json"
+        (shared / name).write_bytes(b"{")
+        self.cli(*detach, root=other, fail=True)
+        (shared / name).unlink()
+        if os.name != "nt":
+            (shared / name).symlink_to("nowhere")
+            self.cli(*detach, root=other, fail=True)
+            (shared / name).unlink()
+            shared.chmod(0o755)
+            self.cli(*detach, root=other, fail=True)
+            shared.chmod(0o700)
+        ws.save(other, relay.REF, relay.marker(content))
+        self.cli(*detach, root=other, fail=True)
+        (other / relay.REF).unlink()
+        self.assertEqual(ws.read(other, flow.TASK), content)
+        # This clone also shares tasks of its own. Their folder stays as it is.
+        before = {path: path.read_bytes() for path in shared.iterdir()}
+        result = self.cli(*detach, root=other)
+        self.assertEqual(result, dict(detached="T1", journal=None, admission=False))
+        self.assertEqual({path: path.read_bytes() for path in shared.iterdir()}, before)
+        shutil.rmtree(shared)
+        self.assertFalse(file.exists())
+        kept, = (other / ws.CACHE / "retired").iterdir()
+        self.assertEqual(json.loads(kept.read_bytes()), dict(task=content, reason="Opened elsewhere"))
+        self.assertFalse((other / ws.CACHE / "archive").exists())
+        self.cli(*detach, root=other, fail=True)
+        self.assertFalse(shared.exists())
+        self.cli("start", "--task", "T2", root=other)
+        self.cli(*detach, root=other, fail=True)
+        self.assertEqual(self.cli("status", root=other)["task"], "T2")
+
+    def test_only_a_missing_journal_opens_the_way_out(self):
+        self.clone()
+        detach = ("relay", "detach", "--revision", 0, "--reason", "x")
+        self.do(*detach, fail=True)
+        self.git("worktree", "add", "-q", "--detach", str(self.b), "HEAD")
+        self.cli(*detach, root=self.b, fail=True)
+        self.assertTrue((self.b / flow.TASK).exists())
+        away = self.root.with_name("disconnected")
+        self.root.rename(away)
+        self.cli(*detach, root=self.b, fail=True)
+        self.assertTrue((self.b / flow.TASK).exists())
+        away.rename(self.root)
+        self.assertEqual(self.do("status")["task"], "T1")
+
+    def test_an_offer_names_uncommitted_files(self):
+        self.begin()
+        self.git("add", "-A", "--", ":!app.py")
+        self.git("commit", "-qm", "without the change")
+        self.git("worktree", "add", "-q", "--detach", str(self.b), "HEAD")
+        offer = self.do("relay", "offer", "--reason", "quota", "--brief")
+        self.assertEqual(offer["uncommitted"], ["app.py"])
+        self.assertEqual(self.cli("relay", "show", "--task", "T1", root=self.b)["uncommitted"], ["app.py"])
+        text = self.take(offer["revision"], fail=True)
+        self.assertIn("Uncommitted in the offering worktree: app.py. Commit there", text)
+        self.assertNotIn("Check out the same commit", text)
+        self.git("add", "app.py")
+        self.git("commit", "-qm", "the change")
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=self.root, text=True).strip()
+        subprocess.run(["git", "checkout", "-q", head], cwd=self.b, check=True, capture_output=True)
+        self.assertNotIn("uncommitted", self.take(offer["revision"]))
+        back = self.cli("relay", "offer", "--reason", "return", root=self.b, session="other")
+        self.assertNotIn("uncommitted", back)
+        (self.root / "app.py").write_bytes(b"def unit():return 2")
+        self.git("commit", "-qam", "another commit")
+        text = self.cli("relay", "take", "--task", "T1", "--revision", back["revision"], "--reason", "x", *who("back"), fail=True)
+        self.assertIn("Check out the same commit", text)
+
+    def test_an_unclear_git_status_never_stops_an_offer(self):
+        self.begin()
+        self.link()
+        with patch.object(lanes, "unclean", side_effect=ValueError("unclear")):
+            self.assertNotIn("uncommitted", self.do("relay", "offer", "--reason", "quota"))
+
+    def test_refusals_name_the_next_step(self):
+        self.link()
+        self.cli("relay", "open", *who())
+        version = self.offer()
+        self.take(version)
+        third = self.root.parent / "third"
+        self.git("worktree", "add", "-q", "--detach", str(third), "HEAD")
+        (third / flow.TASK).unlink()
+        take = ("relay", "take", "--task", "T1", "--revision", version + 1, "--reason", "x", *who("third"))
+        self.assertNotIn("relay close", self.cli(*take, root=third, fail=True))  # Its folder still exists.
+        self.git("worktree", "remove", "--force", str(self.b))
+        text = self.cli(*take, root=third, fail=True)
+        self.assertIn("--session other relay close --task T1 --revision %d" % (version + 1), text)
+        self.cli("relay", "close", "--task", "T1", "--revision", version + 1, "--reason", "Deleted", root=third, session="other")
+        for action in (["open", *who("next")], ["show"], ["offer", "--reason", "x"]):
+            text = self.cli("relay", *action, root=third, fail=True)
+            self.assertIn("No active task here. Run start first", text)
+            self.assertEqual("--task ID" in text, action == ["show"])
+        self.assertEqual(self.cli("relay", "show", "--task", "T1", root=third)["phase"], "closed")
+
     def test_ordinary_git_layouts_can_be_checked(self):
         base = self.root.parent
         self.git("add", "-A")

@@ -370,8 +370,20 @@ def _destination(group, record):
     return targets[group]
 
 
+def _real(home, name):
+    """The refusal of a link stands. Say which folder it is, because dotfile managers often link this one."""
+    path = home
+    for part in name.split("/"):
+        path = path / part
+        need(not os.path.lexists(path) or not ws.link(path.lstat()),
+             "%s is a link. Managed copies need real folders. Replace it with an ordinary folder, then run agents again"
+             % path)
+
+
 def _active(home, group):
     paths = (TARGETS[group], LEGACY_TARGETS[group])
+    for path in paths:
+        _real(home, path)
     present = [path for path in paths if safe(home, path).exists()]
     need(len(present) <= 1, "Review conflicting Loomix Harness and Loom Lite copies in " + group)
     name = present[0] if present else TARGETS[group]

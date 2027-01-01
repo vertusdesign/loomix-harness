@@ -798,6 +798,59 @@ class RoutingCLI(unittest.TestCase):
         self.assertEqual(self.cli("status", "--brief", session=item["session"])["relay"]["assignment"],
                          "retired")
 
+    def test_a_launch_that_never_started_uses_no_allowance(self):
+        self.policy["models"] = [self.policy["models"][1]]
+        self.policy["models"][0].update(units=1, capacity=3)
+        self.policy["reserve_percent"] = 0
+        self.install()
+        self.assertEqual(self.policy["limits"]["premium_per_task"], 2)
+        for _ in range(2):
+            with patch.object(escort, "dispatch", side_effect=ValueError("closed host")):
+                self.do(*self.args, fail=True)
+            report = self.cli("models", "report")
+            self.assertEqual(report["usage"]["premium_per_task"], 1)
+            op, = report["unresolved"]
+            session, = [row["session"] for row in report["recent"] if row["operation"] == op]
+            self.do("orca", "reconcile", "--target", session, "--outcome", "stopped", "--reason", "Host was closed")
+            self.do("models", "finish", "--operation", op, "--actual-cents", "0", "--confirmed", "--outcome", "stopped")
+            report = self.cli("models", "report")
+            self.assertEqual((report["usage"]["premium_per_task"], *(row["used"] for row in report["pools"].values())), (0, 0))
+        # These two started. One was stopped free of charge, and both still count.
+        for part, outcome in (("read", "stopped"), ("write", "accepted")):
+            work = self.do(*self.args, "--part", part)
+            self.assertEqual(work["status"], "launched", work)
+            self.do("models", "finish", "--operation", work["operation"], "--actual-cents", "0", "--confirmed",
+                    "--outcome", outcome)
+        reply = self.do(*self.args, "--part", "third")
+        self.assertEqual((reply["status"], reply["reason"]), ("pending", "limit-reached: premium_per_task"))
+        self.assertEqual([row["used"] for row in self.cli("models", "report")["pools"].values()], [2])
+
+    def test_only_a_suitable_model_blames_a_limit(self):
+        self.policy["limits"]["premium_per_task"] = 0
+        self.install()
+        choose = ("models", "choose", "--role", "advisor", "--skill")
+        reply = self.do(*choose, "architecture", "--signal", "irreversible")
+        self.assertEqual(reply["reason"], "limit-reached: premium_per_task")
+        self.assertEqual(self.do(*choose, "visual", "--min-effort", "ultra")["reason"], "no-eligible-model")
+        self.assertEqual(self.do(*choose, "architecture")["reason"], "capability-and-budget")
+
+    def test_a_policy_above_the_shared_limits_names_the_command(self):
+        self.install()
+        self.policy["limits"]["user_daily_cents"] = 2000
+        self.file.write_bytes(ws.raw(self.policy))
+        preview = self.cli("setup", "--policy", self.file)
+        self.assertIn("user_daily_cents 2000 is above the shared 0", preview["blocked"])
+        self.assertNotIn("parallel_premium", preview["blocked"])
+        text = self.cli("setup", "--policy", self.file, "--approve", preview["approval"], "--apply", fail=True)
+        self.assertIn(preview["blocked"], text)
+        self.assertIn("setup --ceilings PATH", text)
+        self.file.write_bytes(ws.raw(dict(user_daily_cents=2000, parallel_premium=1)))
+        shared = self.cli("setup", "--ceilings", self.file)["approval"]
+        self.cli("setup", "--ceilings", self.file, "--approve", shared, "--apply")
+        self.file.write_bytes(ws.raw(self.policy))
+        self.assertNotIn("blocked", self.cli("setup", "--policy", self.file))
+        self.assertTrue(self.cli("setup", "--policy", self.file, "--approve", preview["approval"], "--apply")["applied"])
+
     def test_calibration_binds_scope_and_ignores_fixtures(self):
         from test_benchmark import fixture
         data = fixture()

@@ -37,4 +37,5 @@ def main():
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # As in loomix.py. This hook can start on its own.
     sys.exit(main())

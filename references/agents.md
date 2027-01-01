@@ -13,7 +13,7 @@ loomix agents --agent codex --agent claude --apply
 
 `host` works before `init`. The `cli` field indicates a name found in an absolute directory on PATH. The `session` field indicates an environment signal. The `detected` field lists automatic selections. Output uses flags and relative paths. Detection launches no agents and makes no checks of credentials, authorization, active policies or skill loading. PATH names and environment variables can mislead. Specify `--agent` explicitly for apps without a CLI, remote sessions or custom launchers.
 
-By default `agents` selects the detected agents. Repeated `--agent` options replace that list. Check `selected`, `destinations`, `action` and the `package` fingerprint before using `--apply`. A preview leaves files unchanged. Each invocation recalculates the selection and fingerprint. For reproducibility specify the exact agents and keep the clone unchanged.
+By default `agents` selects the detected agents. Repeated `--agent` options replace that list. Check `selected`, `destinations`, `action` and the `package` fingerprint before using `--apply`. Skill directories and the folders above them in the profile must be ordinary folders. A link, for example from a dotfile manager, is refused by name. A preview leaves files unchanged. Each invocation recalculates the selection and fingerprint. For reproducibility specify the exact agents and keep the clone unchanged.
 
 | Selection | Detection names | Skill directory in profile | Project rules |
 |---|---|---|---|

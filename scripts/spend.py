@@ -26,6 +26,10 @@ INVALID = "Invalid budget ledger. Reconcile before continuing"
 class CapacityExceeded(ValueError):
     """The applicable budget or quota declined this request before any reservation."""
 
+    def __init__(self, limit):
+        super().__init__("Quota exhausted" if limit == "quota" else "Budget exceeded for " + limit)
+        self.limit = limit
+
 
 class UnknownOperation(ValueError):
     """The local ledger has no record of the requested operation."""
@@ -226,12 +230,15 @@ def _ledger(home, write=False, create=False):
         raise ValueError(INVALID) from None
 
 
-def _usage(charges, today, project, task, pool):
+def _usage(charges, today, project, task, pool, unused=()):
     totals = dict.fromkeys(MONEY[1:] + PREMIUM, 0)
     totals.update(utc_day=today, task_held_cents=0, task_held_count=0, pool_units=0)
-    for cost in charges.values():
+    unused = {_key(operation) for operation in unused}
+    for operation, cost in charges.items():
         held = not cost.settled
-        if cost.pool == pool:
+        # The caller names launches that never started. The ledger still has to show a final charge of zero.
+        idle = operation in unused and not held and not cost.cents
+        if cost.pool == pool and not idle:
             totals["pool_units"] += cost.units
         if held and cost.premium:
             totals["parallel_premium"] += 1
@@ -241,7 +248,7 @@ def _usage(charges, today, project, task, pool):
                 totals["project_daily_cents"] += cost.cents
         if cost.project in project and cost.task == task:
             totals["task_cents"] += cost.cents
-            totals["premium_per_task"] += int(cost.premium)
+            totals["premium_per_task"] += int(cost.premium and not idle)
             if held:
                 totals["task_held_count"] += 1
                 totals["task_held_cents"] += cost.cents
@@ -253,15 +260,15 @@ def _projects(project):
     return tuple(_key(name) for name in ((project,) if type(project) is str else project))
 
 
-def summary(home, project, task, *, pool=None):
+def summary(home, project, task, *, pool=None, unused=()):
     """Report amounts already committed, including holds. Never expose operation IDs."""
     project, task = _projects(project), _key(task)
     pool = None if pool is None else _key(pool)
     with _ledger(home) as (charges, today, _):
-        return _usage(charges, today, project, task, pool)
+        return _usage(charges, today, project, task, pool, unused)
 
 
-def _admit(home, project, task, operation, cents, premium, limits, pool, units, capacity):
+def _admit(home, project, task, operation, cents, premium, limits, pool, units, capacity, unused):
     project, task = _projects(project), _key(task)
     need(
         type(limits) is dict and set(limits) == set(MONEY + PREMIUM)
@@ -275,28 +282,28 @@ def _admit(home, project, task, operation, cents, premium, limits, pool, units, 
     write = operation is not None
     with _ledger(home, write, write) as (charges, today, append):
         need(operation not in charges, "Operation already reserved. Reconcile before continuing")
-        used = _usage(charges, today, project, task, pool)
+        used = _usage(charges, today, project, task, pool, unused)
         for key in MONEY:
             if used.get(key, 0) + cents > limits[key]:
-                raise CapacityExceeded("Budget exceeded for " + key)
+                raise CapacityExceeded(key)
         if premium:
             for key in PREMIUM:
                 if used[key] >= limits[key]:
-                    raise CapacityExceeded("Budget exceeded for " + key)
+                    raise CapacityExceeded(key)
         if used["pool_units"] + units > capacity:
-            raise CapacityExceeded("Quota exhausted")
+            raise CapacityExceeded("quota")
         if write:
             append(operation, project[0], task, cents, premium, pool, units)
 
 
-def check(home, project, task, cents, premium, limits, *, pool=None, units=0, capacity=0):
+def check(home, project, task, cents, premium, limits, *, pool=None, units=0, capacity=0, unused=()):
     """Preview current capacity without reserving it or creating storage."""
-    _admit(home, project, task, None, cents, premium, limits, pool, units, capacity)
+    _admit(home, project, task, None, cents, premium, limits, pool, units, capacity, unused)
 
 
-def reserve(home, project, task, operation, cents, premium, limits, *, pool=None, units=0, capacity=0):
+def reserve(home, project, task, operation, cents, premium, limits, *, pool=None, units=0, capacity=0, unused=()):
     """Only a successful first reservation may precede the operation."""
-    _admit(home, project, task, _key(operation), cents, premium, limits, pool, units, capacity)
+    _admit(home, project, task, _key(operation), cents, premium, limits, pool, units, capacity, unused)
 
 
 def settle(home, operation, actual_cents):
