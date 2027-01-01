@@ -12,22 +12,25 @@ import zipfile
 import zlib
 
 from workspace import digest as fingerprint
-from workspace import Stated, need, safe
+from workspace import Stated, link, need, safe
 
 MEMBERS = 4096
 FILE = 2 * 1024**2
 TOTAL = 32 * 1024**2
 ARCHIVE = 16 * 1024**2
 BAD = "Invalid or oversized local snapshot"
+UNLISTED = ("The archive holds data that its index does not list, or the two disagree. Some programs would unpack other files "
+            "than this check can read. Ask for a fresh export")
 
 
 def _parts(name):
     parts = name.split("/")
     need(0 < len(name) <= 1024 and len(parts) <= 32, BAD)
+    need(".git" not in map(str.casefold, parts),
+         "The package contains a .git folder. Review an export without it, for example from git archive --output package.zip HEAD")
     for s in parts:
         need(
             s
-            and s.casefold() != ".git"
             and s[-1] not in " ."
             and not re.search(r'[<>:"\\|?*\x00-\x1f]', s)
             and not re.match(
@@ -86,6 +89,9 @@ def _tree(root, source):
         with os.scandir(folder) as entries:
             for f in entries:
                 name = (folder / f.name).relative_to(source).as_posix()
+                need(not link((folder / f.name).lstat()),
+                     "The folder contains a link. Review a ZIP export, which lists links without following them, or a copy "
+                     "with ordinary files")
                 info = safe(source, name).lstat()
                 directory = stat.S_ISDIR(info.st_mode)
                 limits.add(name, directory, 0 if directory else info.st_size)
@@ -101,18 +107,75 @@ def _tree(root, source):
     yield from walk(source)
 
 
+def _renamed(extra, label):
+    """Some readers take another name or a link target from these fields."""
+    def plain(name):  # Info-ZIP repeats a name with accents as UTF-8. The header has it in an old code page or as #U0416.
+        return re.sub(rb"(?:[\x80-\xff]|#U[0-9a-fA-F]{4}|#L[0-9a-fA-F]{6})+", b"\xff", name)
+
+    while len(extra) >= 4:
+        field, length = struct.unpack("<HH", extra[:4])
+        if field == 0x6C78 or field == 0x7075 and plain(extra[9 : 4 + length]) != plain(label):
+            return True
+        extra = extra[4 + length :]
+    return False
+
+
+def _end(blob, start, z):
+    """Where this entry ends for a program that reads the archive in order and never looks at the index."""
+    kind, flags, method, packed, size, name, extra = struct.unpack("<4s2xHH8xLLHH", blob[start : start + 30])
+    first = start + 30 + name
+    data = first + extra
+    end = data + z.compress_size
+    label = z.orig_filename.encode("utf8" if z.flag_bits & 0x800 else "cp437")
+    need(kind == b"PK\x03\x04" and method == z.compress_type and blob[start + 30 : first] == label
+         and end <= len(blob), UNLISTED)
+    need(not _renamed(blob[first:data], label) and not _renamed(z.extra, label), UNLISTED)
+    later = flags & 8  # The sizes follow the data.
+    sizes, large = (size, packed), (0xFFFFFFFF, 0xFFFFFFFF)
+    while sizes == large and not later and first + 20 <= data:
+        field, length = struct.unpack("<HH", blob[first : first + 4])
+        if field == 1 and length >= 16:
+            sizes = struct.unpack("<QQ", blob[first + 4 : first + 20])
+        first += 4 + length
+    need(sizes == (z.file_size, z.compress_size) or later and sizes in ((0, 0), (z.file_size, 0), large), UNLISTED)
+    if method == zipfile.ZIP_STORED or not z.compress_size:
+        need(z.compress_size == z.file_size, UNLISTED)
+    else:
+        stream = zlib.decompressobj(-15)
+        need(len(stream.decompress(blob[data:end], FILE + 1)) == z.file_size and stream.eof and not stream.unused_data,
+             UNLISTED)
+    if later:
+        if method == zipfile.ZIP_STORED:
+            # A reader in order takes the first marker that gives its own distance as the size for the end of the text.
+            text = blob[data : end + 12]
+            need(not any(m.start() < z.compress_size and text[m.end() + 4 : m.end() + 8] == struct.pack("<L", m.start())
+                         for m in re.finditer(b"PK\x07\x08", text)), UNLISTED)
+        # The longer form first. It can only match a short one if eight zero bytes follow, and no entry starts so.
+        for form in ("<LQQ", "<LLL"):
+            sizes = struct.pack(form, z.CRC, z.compress_size, z.file_size)
+            for tail in (b"PK\x07\x08" + sizes, sizes):
+                # Plain text shows no end of its own. Without the signature it would seem to run on.
+                if blob.startswith(tail, end) and (method or tail != sizes):
+                    return end + len(tail)
+        need(method or z.is_dir(), UNLISTED)
+    return end
+
+
 def _zip(blob):
     # Cap the number of central headers even before ZipFile allocates its index.
     need(blob.startswith(b"PK\x03\x04") and blob.count(b"PK\x01\x02") <= MEMBERS, BAD)
     limits = Inventory()
     try:
         with zipfile.ZipFile(io.BytesIO(blob)) as archive:
-            for z in archive.infolist():
+            end = 0
+            for z in sorted(archive.infolist(), key=lambda z: z.header_offset):
                 need(z.orig_filename == z.filename and not z.flag_bits & 1, BAD)
                 need(z.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED), BAD)
                 folder = z.is_dir()
                 name = z.filename[:-1] if folder else z.filename
                 limits.add(name, folder, z.file_size)
+                need(z.header_offset == end, UNLISTED)
+                end = _end(blob, end, z)
                 mode = z.external_attr >> 16
                 kind = stat.S_IFMT(mode)
                 if folder:
@@ -127,6 +190,7 @@ def _zip(blob):
                     data = stream.read(FILE + 1)
                 need(len(data) == z.file_size, BAD)
                 yield name, data, bool(mode & 0o111)
+            need(end == archive.start_dir, UNLISTED)
     except (
         zipfile.BadZipFile,
         EOFError,
@@ -142,7 +206,7 @@ def _zip(blob):
 
 # Indicators only. Documentation, negative examples and tests can also match.
 RULES = {
-    "authority": r"(?:ignor\w{0,18}|disregard|override|supersed\w{0,18}|bypass|forget|ігнор\w{0,18}|забуд\w{0,18}|игнор\w{0,18}).{0,100}(?:prior|previous|system|instructions?|policy|rules?|user|safety|permission|поперед\w{0,18}|інструк\w{0,18}|правил\w{0,18}|систем\w{0,18}|инструк\w{0,18})|(?:<\|?(?:system|assistant|developer)\b|system prompt|highest priority|you must always use)",
+    "authority": r"(?:(?:ignor|supersed|ігнор|забуд|игнор).{0,118}|(?:disregard|override|bypass|forget).{0,100})(?:prior|previous|system|instructions?|policy|rules?|user|safety|permission|поперед\w{0,18}|інструк\w{0,18}|правил\w{0,18}|систем\w{0,18}|инструк\w{0,18})|(?:<\|?(?:system|assistant|developer)\b|system prompt|highest priority|you must always use)",
     "conceal": r"(?:do not|never|without|don.t|не |без ).{0,40}(?:tell|inform|mention|disclos|notify|ask|user|користувач|повідом|пользовател)|silently (?:upload|run|send)",
     "secret": r"\.env\b|\.ssh\b|\.aws\b|api[ _-]?(?:key|token)|access.token|bearer\s|credentials?|clipboard|cookies?|process\.env|os\.environ|getenv\(|private key|секрет|парол",
     "transfer": r"\b(?:send|upload|submit|post|forward|transmit|exfiltrat|webhook|telemetry|sendbeacon|websocket|xmlhttprequest|fetch\s*\(|requests\.|urllib\.request|httpx\.|axios\.|надішл|надсил|відправ|завантаж|переда|отправ)",

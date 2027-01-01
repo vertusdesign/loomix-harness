@@ -92,13 +92,13 @@ def opening(body):
 
 
 def inspect_captions(text, duration, threshold):
-    cues = parse_srt(text, duration)
-    gaps, repeats = [], []
+    issues, gaps, repeats = [], [], []
+    cues = parse_srt(text, duration, issues)
     covered = Decimal(0)
     prior = []
     for start, end, cue, body in cues:
-        if prior and start - covered >= threshold:
-            gaps.append(dict(start_s=float(covered), end_s=float(start)))
+        if prior and min(start, duration) - covered >= threshold:
+            gaps.append(dict(start_s=float(covered), end_s=float(min(start, duration))))
         covered = max(covered, end)
         prefix = opening(body)
         if prefix:
@@ -108,7 +108,8 @@ def inspect_captions(text, duration, threshold):
                     break
         prior.append((cue, end, prefix))
     return dict(count=len(cues), gaps=gaps[:30], gap_count=len(gaps),
-                similar_openings=repeats[:30], pair_count=len(repeats), attention=False,
+                similar_openings=repeats[:30], pair_count=len(repeats), attention=bool(issues),
+                issues=issues[:30], issue_count=len(issues),
                 scope="Inspect the source. Caption gaps do not prove silence. Repetition may be intentional.")
 
 

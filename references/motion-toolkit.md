@@ -20,7 +20,7 @@ Declare `--available figma-frame` only after inspecting the actual frame and its
 
 ## Use a single timeline
 
-Schema 1 uses UTF-8 JSON, up to 1 MiB. No executable expressions, asset paths or markup are evaluated. Input and output paths use ordinary relative names with forward slashes. Avoid hidden folders, links and reserved names. Use a stationary local directory. A successful write creates a new file. The tool refuses to replace an existing one.
+Schema 1 uses UTF-8 JSON, up to 1 MiB. No executable expressions, asset paths or markup are evaluated. Input and output paths use ordinary relative names with forward slashes. Avoid hidden folders, links and reserved names. Use a stationary local directory. A successful write creates a new file. The tool refuses to replace an existing one. In a project bound with `init`, choose an output folder that Git ignores, for example `out/`. Otherwise the new HTML counts as a web profile and the next `plan` asks for `adapt`.
 
 | Field | Meaning |
 |---|---|

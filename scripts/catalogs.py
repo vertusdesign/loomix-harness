@@ -195,6 +195,10 @@ def _xcstrings(text, rows):
                 value = _unit(item, index == 0)
                 if value is not None:
                     row["messages"][key] = value
+        # Xcode keeps an entry for a blank label. Without any visible text there is nothing to translate.
+        if not key.strip() and not any(str(row["messages"].get(key, "")).strip() for row in rows):
+            for row in rows:
+                row["messages"].pop(key, None)
 
 
 def _load(root, rows):
@@ -253,7 +257,7 @@ def import_catalogs(root, data):
     source = rows[0]["messages"]
     _check(notes.keys() <= source.keys())
     for key, text in source.items():
-        note = notes.get(key, {"context": key, "terms": []})
+        note = notes.get(key, {"context": key[:1024], "terms": []})
         _check(isinstance(note, dict) and note.keys() == {"context", "terms"})
         source[key] = dict(note, text=text)
     return files

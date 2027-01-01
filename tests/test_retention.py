@@ -188,10 +188,28 @@ class RetentionTests(unittest.TestCase):
         with patch.object(retention, "MAX_ROWS", 2), self.assertRaises(ValueError):
             self.review(HEADER + "0,90\n1,70\n2,80")
 
+    def test_a_cue_after_the_end_is_named_and_the_curve_stays_usable(self):
+        curve = HEADER + "0,90\n1,70"
+        self.write("cues.srt", CUE)
+        data = self.review(curve, "--transcript", "cues.srt", duration="1")
+        self.assertEqual((data["attention"], data["issues"], data["issue_count"]), (False, [], 0))
+        self.write("cues.srt", CUE.replace("01,000", "01,040"))
+        for duration, late in (("1", 40.0), ("1.0395", .5)):
+            data = self.review(curve, "--transcript", "cues.srt", duration=duration)
+            self.assertTrue(data["attention"])
+            self.assertEqual(data["issues"], [dict(cue=1, issue="end-out-of-bounds", overrun_ms=late)])
+            self.assertEqual(data["dips"][0]["cue_ids"], [1])
+        base = ["--input", "curve", "--axis", "seconds", "--unit", "percent", "--duration", "1"]
+        self.assertEqual(self.cli(*base, "--transcript", "cues.srt")[0], 1)
+        self.assertEqual(self.cli(*base)[0], 0)
+        self.assertFalse(self.review(curve, duration="1")["attention"])
+        with self.assertRaises(ValueError):  # A direct caller without a list for findings keeps the strict check.
+            retention.parse_srt(CUE, Decimal("0.5"))
+
     def test_invalid_or_unaligned_captions_and_unsafe_paths_fail_privately(self):
         for text in (b"\xff", "0\nPrivate", CUE.replace("00,000", "00,1000"),
                      CUE.replace("01,000", "60,000"), CUE.replace("01,000", "00,000"),
-                     CUE.replace("01,000", "02,000"), CUE + "\n\n" + CUE, CUE + "\n" + CUE,
+                     CUE + "\n\n" + CUE, CUE + "\n" + CUE,
                      "2\n00:00:00,010 --> 00:00:00,011\nA\n\n" + CUE):
             self.write("Private.srt", text)
             with self.assertRaises(ValueError):

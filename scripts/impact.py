@@ -5,7 +5,7 @@ from collections import Counter, defaultdict, deque
 
 import design_system
 from intake import read_local
-from workspace import need, parse
+from workspace import need, parse, printable
 
 SOURCES = ("design", "code", "documentation", "library")
 TOKENS = ("primitive", "alias")
@@ -36,7 +36,7 @@ def _id(value):
 
 def _text(value, limit=256):
     need(isinstance(value, str) and 0 < len(value) <= limit and value.strip() == value
-         and value.isprintable(), "Check impact text")
+         and printable(value), "Check impact text")
     return value
 
 

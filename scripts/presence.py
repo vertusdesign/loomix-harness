@@ -26,6 +26,13 @@ VOID = {
     "track",
     "wbr",
 }
+# HTML lets these elements end where the next one starts. The list inside a fence belongs to another parent.
+ENDS = {"li": "li", "p": "p", "option": "option", "optgroup": "option optgroup", "dt": "dt dd", "dd": "dt dd",
+        "td": "td th", "th": "td th", "tr": "td th tr", "rt": "rt rp", "rp": "rt rp"}
+ENDS.update(dict.fromkeys(("thead", "tbody", "tfoot"), "td th tr thead tbody tfoot"))
+ENDS = {tag: frozenset(names.split()) for tag, names in ENDS.items()}
+FENCES = frozenset("article aside blockquote body button caption details dialog div dl fieldset figure footer form header "
+                   "iframe main menu nav noscript object ol ruby section select svg table td template th ul".split())
 HIDDEN = {"script", "style", "template", "noscript", "iframe", "svg", "canvas"}
 
 
@@ -91,7 +98,20 @@ class Snapshot(HTMLParser):
         self.blocks = self.invalid = 0
         self.canonicals, self.bases, self.links = [], [], []
 
+    def _ended(self, tag):
+        """Close what this start tag ends. Anything else stays open, so a hidden parent still hides its content."""
+        cut = None
+        for i in range(len(self.stack) - 1, -1, -1):
+            if self.stack[i][0] in ENDS[tag]:
+                cut = i
+            elif self.stack[i][0] in FENCES:
+                break
+        if cut is not None:
+            del self.stack[cut:]
+
     def handle_starttag(self, tag, attrs):
+        if tag in ENDS:
+            self._ended(tag)
         need(len(self.stack) < 128, "HTML nesting too deep")
         a = {k: (v or "").strip() for k, v in attrs}
         hidden = bool(self.stack and self.stack[-1][1]) or tag == "template"

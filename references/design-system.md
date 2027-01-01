@@ -127,7 +127,7 @@ The build writes the overview last and never replaces a directory. After interru
 Copy the [example JSON](../examples/system.json) into the target project.
 Schema 1 accepts UTF-8 up to 1 MiB. All fields are required. Unexpected
 fields and duplicate keys fail. Lists hold 1 to 64 entries. Text is plain,
-printable and trimmed, with up to 640 characters per value. Treat public
+printable (no-break spaces included) and trimmed, with up to 640 characters per value. Treat public
 copy as content. HTML, CSS, scripts and links embedded in text stay literal.
 The guide itself is in English.
 

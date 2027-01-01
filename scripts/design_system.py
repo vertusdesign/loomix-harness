@@ -10,7 +10,7 @@ from html import escape
 
 import tokens
 from intake import read_local
-from workspace import need, parse, safe
+from workspace import need, parse, printable, safe
 
 
 ROLES = {
@@ -59,7 +59,7 @@ def _keys(obj, keys, where):
 
 def _text(value, where):
     need(isinstance(value, str) and 0 < len(value) <= 640 and value.strip() == value
-         and value.isprintable(), f"Expected plain text in {where}")
+         and printable(value), f"Expected plain text in {where}")
     return value
 
 

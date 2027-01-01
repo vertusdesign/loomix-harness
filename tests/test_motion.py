@@ -112,6 +112,35 @@ class Motion(unittest.TestCase):
         self.assertEqual(result["sha256"], workspace.checksum(path))
         self.assertEqual(len(list(self.root.iterdir())), 2)
 
+    def test_no_break_spaces_are_text_but_hidden_controls_are_not(self):
+        for text in ("Prochain arrêt\u00a0: Lyon.", "5\u202f000 pas", "می\u200cروم", "क्\u200dष"):
+            self.assertTrue(workspace.printable(text))
+            self.project["captions"][0]["text"] = self.project["title"] = text
+            self.assertIn(text, motion.srt(motion.validate(self.project)))
+            self.assertIn(text, motion.html(motion.validate(self.project)))
+        for text in ("", " ", "\u00a0", "\u200c\u200d", "a\u202eb", "a\u2066b", "a\u200fb", "a\u2028b", "a\u2029b",
+                     "a\nb", "a\x85b", "a\tb", "a\u200bb", "a\ufeffb", "a\ud800b"):
+            self.assertFalse(workspace.printable(text))
+            self.project["title"] = text
+            with self.subTest(text=ascii(text)), self.assertRaises(ValueError):
+                motion.validate(self.project)
+
+    def test_an_earlier_output_does_not_block_the_next_in_a_bound_project(self):
+        (self.root / "system.json").write_bytes((ROOT / "examples/system.json").read_bytes())
+        self.cli("init", "--goal", "Demo")
+        self.run_motion("html", "--output", "tour.html")
+        self.run_motion("captions", "--output", "tour.srt")
+        self.assertTrue((self.root / "tour.srt").is_file())
+        # Files outside this tool still need a current binding.
+        self.assertIn(b"drift", self.cli("system", "--input", "system.json", "--output", "guide.html", status=2))
+        self.run_motion("html", "--output", "tour.html", status=2)
+        with workspace.lease(self.root):
+            self.run_motion("captions", "--output", "late.srt", status=2)
+        # A reference to a shared task without its definition means that the owner is unknown.
+        (self.root / ".loom/local/relay.json").write_text('{"id":"T1","relay":1}', "utf8")
+        self.assertIn(b"relay repair", self.run_motion("captions", "--output", "late.srt", status=2))
+        self.assertFalse((self.root / "late.srt").exists() or (self.root / "guide.html").exists())
+
     def test_native_render_needs_authority_a_verified_frame_and_transferable_tracks(self):
         tools = ["--available", "figma-read", "--available", "figma-export", "--available", "figma-frame"]
         approved = ["--budget", "approved-service"]

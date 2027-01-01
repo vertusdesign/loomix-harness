@@ -151,6 +151,37 @@ class LocalizationTests(unittest.TestCase):
                 else:
                     self.assertEqual(issues, [])
 
+    def test_percentage_ends_a_number_but_formats_stay_protected(self):
+        self.data["targets"] = [self.target]
+        def issues(original, translated):
+            self.data["source"]["messages"]["best"]["text"] = original
+            self.messages["best"] = "коло " + translated
+            return {code for code in self.counts() if not code.startswith("review_")}
+        for text in ("20%.", "20%-ва", "20 %.", "20\u00a0%, 5\u202f%.", "(20%)", "10%-20%", "20%+", "20%以下",
+                     "20%-Rabatt", "٢٠%.", "20%...", "20%"):
+            with self.subTest(text=text):
+                self.assertEqual(issues(text, text), set())
+        for text in ("%.", "%-", "20%.f", "20%.*f", "20%-*d", "20%y", "20%_", "20%(my name)s", "20%1$-*d",
+                     "{name}%y", "%d%.", "n%."):
+            with self.subTest(text=text):
+                self.assertIn("unsupported_format", issues(text, text))
+        for text in ("%.1f", "%-5d", "%+d", "%#x", "%(name)s", "20%.1f", "20%-5d", "5%d", "100%s."):
+            with self.subTest(text=text):
+                self.assertEqual(issues(text, text), set())
+                self.assertIn("placeholder", issues(text, "x"))
+                self.assertIn("placeholder", issues(text, text + " %c"))
+
+    def test_a_key_may_be_as_long_as_a_message(self):
+        source = self.data["source"]["messages"]
+        for size in (129, 8192):
+            source["k" * size] = dict(source["best"], context="Result")
+            for row in self.data["targets"]:
+                row["messages"]["k" * size] = row["messages"]["best"]
+        self.assertEqual({code for code in self.counts() if not code.startswith("review_")}, set())
+        source["k" * 8193] = source["best"]
+        with self.assertRaisesRegex(ValueError, localization.INVALID):
+            self.run_check()
+
     def test_mixed_direction_needs_review_and_detects_unpaired_isolates(self):
         self.target.update(direction="rtl", locale="ar-EG")
         self.messages["phone"] = "افتح على الهاتف"

@@ -2,7 +2,7 @@
 
 Before publication, check whether a reader can identify the topic, find a direct answer and reach related material. Use only authorized public content free of personal information, keys and access links. Determine first whether the page is intended for search. Keep private pages closed.
 
-Prepare the HTML for one page in a separate local directory. If available, include robots.txt and an XML sitemap from the same site and period. Supply regular UTF-8 files up to 1 MiB each. Use paths relative to the root with `/` separators. Give the expected public HTTP(S) address with its exact path and no login, query or fragment. Use the ASCII form of international domain names.
+Prepare the HTML for one page in a separate local directory. If available, include robots.txt and an XML sitemap from the same site and period. Supply regular UTF-8 files up to 1 MiB each. Use paths relative to the root with `/` separators. Give the expected public HTTP(S) address with its exact path and no login, query or fragment. Use the ASCII form of international domain names. Elements may nest up to 128 levels. List items, paragraphs and table cells without an end tag do not count as nested.
 
 ~~~sh
 loomix --root snapshot presence --html guide/index.html --url https://example.org/guide/

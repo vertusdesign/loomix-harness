@@ -6,15 +6,16 @@ import re
 import unicodedata
 
 from intake import FILE, TOTAL, read_local
-from workspace import digest, need, parse
+from workspace import digest, need, parse, printable
 
 INVALID = "Check the outreach packet, evidence and local attachments"
 DRAFT = "recipient subject body evidence attachments reviewed_sha256"
 STOPS = ("suppressed", "replied", "opted_out")
 PLACEHOLDER = re.compile(
-    r"[{}]|\[[^\]\n]{1,128}\]|<[^>\n]{1,128}>|\$\w*[a-z_]\w*|"
+    r"[{}]|<[^>\n]{1,128}>|\$(?!\d)\w*[a-z_]\w*|"
     r"%(?:\(\w+\))?[sdfi]\b|%\w+%|\*\|\w+\|\*|\b(?:TODO|TBD|FIXME|XXX|INSERT NAME)\b", re.I
 )
+BRACKET = re.compile(r"\[[^\]\n]{1,128}\]")
 
 
 def register(sub):
@@ -32,8 +33,8 @@ def _rows(items, bound):
 
 
 def _text(value, bound, multiline=False):
-    need(type(value) is str and 0 < len(value) <= bound and value.strip()
-         and (value.replace("\n", "") if multiline else value).isprintable(), INVALID)
+    need(type(value) is str and 0 < len(value) <= bound
+         and printable(value.replace("\n", "") if multiline else value), INVALID)
     return value
 
 
@@ -53,6 +54,15 @@ def _key(value):
     return value
 
 
+def _fields_left(text, code, number, flag):
+    # Joiners are invisible and must not hide a template field.
+    text = re.sub("[\u200c\u200d]", "", unicodedata.normalize("NFKC", text))
+    if PLACEHOLDER.search(text):
+        flag(code, number)
+    elif BRACKET.search(text):
+        flag(code, number, confirmable=True)
+
+
 def _evidence(draft, sources, recipient, flag):
     subject = _text(draft["subject"], 200)
     body = _text(draft["body"], 16000, multiline=True)
@@ -62,8 +72,7 @@ def _evidence(draft, sources, recipient, flag):
     if len(lines) != len(evidence):
         flag("unmapped-lines")
     for number, line in enumerate(lines, 1):
-        if PLACEHOLDER.search(unicodedata.normalize("NFKC", line)):
-            flag("placeholder", number)
+        _fields_left(line, "placeholder", number, flag)
 
     used = {}
     personal = False
@@ -77,8 +86,7 @@ def _evidence(draft, sources, recipient, flag):
             flag("missing-source", number)
             continue
         source = used[key] = sources[key]
-        if PLACEHOLDER.search(unicodedata.normalize("NFKC", source["reference"])):
-            flag("source-placeholder", number)
+        _fields_left(source["reference"], "source-placeholder", number, flag)
         if row["kind"] == "personal":
             personal = True
             if source["recipient"] is None or _address(source["recipient"]) != recipient:
@@ -114,11 +122,15 @@ def _check(root, folder, packet):
     remaining = TOTAL
     reports, attention = [], []
     for index, (draft, recipient) in enumerate(zip(drafts, recipients), 1):
-        def flag(code, line=None):
+        brackets = []
+
+        def flag(code, line=None, confirmable=False):
             finding = dict(draft=index, code=code)
             if line is not None:
                 finding["line"] = line
             attention.append(finding)
+            if confirmable:
+                brackets.append(finding)
 
         start = len(attention)
         for reason, addresses in stops.items():
@@ -146,6 +158,8 @@ def _check(root, folder, packet):
         need(prior is None or type(prior) is str and re.fullmatch("[0-9a-f]{64}", prior), INVALID)
         if prior != revision:
             flag("review-needed" if prior is None else "review-changed")
+        else:  # A person approved exactly these words. Square brackets can be ordinary text.
+            attention[start:] = [row for row in attention[start:] if row not in brackets]
         reports.append(dict(draft=index, sha256=revision, stop=stop,
                             review_matches=prior == revision and len(attention) == start))
     return dict(drafts=reports, attention=attention, authorizes_action=False)

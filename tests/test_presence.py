@@ -207,3 +207,26 @@ class Presence(unittest.TestCase):
         args = self.parser.parse_args(["presence", "--url", URL, "--html", "linked"])
         with self.assertRaisesRegex(ValueError, "local"):
             presence.command(self.root, args)
+
+    def test_optional_end_tags_are_not_nesting(self):
+        rows = range(200)
+        for part in ("<ul>" + "".join("<li><a href=/a>%d</a>" % i for i in rows) + "</ul>",
+                     "<table><thead><tr><th>a<th>b<tbody>" + "".join("<tr><td>%d<td><b>x</b>" % i for i in rows) + "</table>",
+                     "".join("<p>%d<h2>Part</h2>" % i for i in rows), "<dl>" + "<dt>a<dd>b" * 200 + "</dl>",
+                     "<select>" + "<optgroup label=a><option>a<option>b" * 100 + "</select>",
+                     "<ruby>" + "<rt>a<rp>b" * 100 + "</ruby>"):
+            with self.subTest(part[:12]):
+                self.assertFalse(self.run_check(PAGE.replace("</body>", part + "</body>"))["attention"])
+        for part in ("<div>" * 130, "<ul><li>" * 65, "<table><tr><td>" * 43, "<dl><dd><p>" * 43):
+            with self.subTest(part[:12]), self.assertRaisesRegex(ValueError, "Check local files"):
+                self.run_check(PAGE.replace("</body>", part + "</body>"))
+
+    def test_an_implied_end_never_shows_hidden_text(self):
+        for hidden in ("<div hidden><p>a<p>b</div>", "<ul hidden><li><p>a<li><p>b</ul>",
+                       "<table hidden><tr><td><p>a<tr><td><p>b</table>", "<ul><li hidden><div><p>a<p>b</div></ul>",
+                       "<template><p>a<p>b</template>"):
+            result = self.run_check(PAGE.replace("<p><strong>Тут.</strong></p>", hidden))
+            self.assertFalse(result["checks"]["paragraph_after_heading"], hidden)
+        for shown in ("<p hidden>a<p>b", "<ul><li hidden>a<li><p>b</ul>"):
+            result = self.run_check(PAGE.replace("<p><strong>Тут.</strong></p>", shown))
+            self.assertTrue(result["checks"]["paragraph_after_heading"], shown)

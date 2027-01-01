@@ -50,3 +50,15 @@ class Timeline(unittest.TestCase):
         self.assertEqual(result["gap_count"], 1)
         self.cli(text, "--gap", "0", "--kind", "captions", code=2)
         self.cli(text, "--gap", "2", code=2)
+
+    def test_a_caption_after_the_end_is_a_finding_with_its_number(self):
+        text = ("3\n00:00:50,000 --> 00:00:59,000\nsecret\n\n"
+                "7\n00:00:59,500 --> 00:01:00,{}\nsecret\n")
+        self.assertEqual(self.cli(text.format("000"), "--kind", "captions")["issues"], [])
+        result = self.cli(text.format("001"), "--kind", "captions", code=1)
+        self.assertEqual(result["issues"], [dict(cue=7, issue="end-out-of-bounds", overrun_ms=1.0)])
+        late = text.format("040") + "\n9\n00:01:10,000 --> 00:01:11,000\nsecret\n"
+        result = self.cli(late, "--kind", "captions", code=1)
+        self.assertEqual([(row["cue"], row["overrun_ms"]) for row in result["issues"]], [(7, 40.0), (9, 11000.0)])
+        self.assertEqual((result["issue_count"], result["gap_count"]), (2, 0))
+        self.cli(text.format("040").replace("00:00:59,500", "00:01:01,000"), "--kind", "captions", code=2)
