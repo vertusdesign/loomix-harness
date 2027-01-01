@@ -378,11 +378,48 @@ class Plan:
             self.proofs[name] = dict(proof, key=self.keys[name])
             self.sources[name] = "resumed" if exact else "inherited"
 
+    def rationale(self, names):
+        """Show why each adapter appears without claiming that a broad mapping is necessary."""
+        p, cfg = self.p, self.cfg
+        scope = p.get("final_scope", {})
+        impact = scope.get("impact", {})
+        spec = cfg.get("preflight", {})
+        requirements = p.get("task", {}).get("requirements", {})
+        mutations = scope.get("mutations", {})
+        covers = {c["id"]: c["covers"] for c in cfg["checks"]}
+        reasons = {}
+        for name in sorted(names):
+            basis = {}
+            links = [r for r, check in requirements.items() if check == name]
+            if links:
+                basis["requirements"] = sorted(links)
+            areas = {a["id"]: impact["inputs"][a["id"]] for a in spec.get("areas", [])
+                     if name in a["tests"] and a["id"] in impact.get("inputs", {})}
+            if areas:
+                basis["areas"] = areas
+            if name in mutations:
+                basis["detectors"] = mutations[name]
+            detected = sorted(m for m, tests in mutations.items() if name in tests)
+            if detected:
+                basis["mutations"] = detected
+            if name in p["models"]:
+                basis["model"] = name
+            if name in cfg.get("admission", {}).get("probes", []):
+                basis["readiness"] = "stop before qualification if the adapter is unavailable"
+            if name in spec.get("always", []):
+                basis["policy"] = "preflight.always"
+            if name in covers:
+                basis["obligations"] = sorted(set(covers[name]).intersection(p["obligations"]))
+            if not any(basis.values()):
+                basis["review"] = "Identify the risk and affected consumer before running this adapter"
+            reasons[name] = basis
+        return reasons
+
     def describe(self):
         early = set(self.cfg.get("preflight", {}).get("always", []))
         final = set(self.p["checks"]) | set(self.p["models"])
         probes = set(self.cfg.get("admission", {}).get("probes", []))
-        extra = {}
+        extra = dict(justifications=self.rationale(early | final | probes))
         if "final_scope" in self.p:
             extra["final_scope"] = self.p["final_scope"]
         if self.test_edits:

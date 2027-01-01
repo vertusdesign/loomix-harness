@@ -40,8 +40,9 @@ CORE = (
 ATTENTION = ("patterns", "signals", "media-check", "render-audit", "ui-stress", "voice", "ads", "outreach", "business", "timeline", "bulk", "watch",
              "intake", "presence", "prose", "localization", "study", "impact", "capacity", "architecture",
              "assurance", "model-trials")
-LOCAL = (*ATTENTION, "motion", "incremental", "outliers", "retention", "actions", "bills", "route", "system", "parallel", "coordinate", "performance")
+LOCAL = (*ATTENTION, "need", "motion", "incremental", "outliers", "retention", "actions", "bills", "route", "system", "parallel", "coordinate", "performance")
 MODULES = {
+    "need": "necessity",
     "target": "targets",
     "patterns": "agent_patterns",
     "signals": "signals",

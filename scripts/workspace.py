@@ -42,11 +42,21 @@ nested rules first. Inspect new modules before adapting. Preserve stronger
 native checks. Run only reviewed offline checks in an isolated copy.
 Missing evidence blocks acceptance. Never infer permission for live effects.
 <!-- loomix-harness:end -->"""
-NOTICE = PRIOR_NOTICE.replace("Missing evidence", """Check each costly rule's scope, trigger and purpose. Challenge assumptions
+ITERATION_NOTICE = PRIOR_NOTICE.replace("Missing evidence", """Check each costly rule's scope, trigger and purpose. Challenge assumptions
 with the smallest useful test. Batch related fixes and counterexamples before
 review. FULL sets acceptance depth. Reserve full runs for the stable candidate
 and explicit checkpoints. Before repeating, identify what changed or failed.
 Missing evidence""")
+NOTICE = """<!-- loomix-harness:start -->
+## Loomix Harness
+Apply the trusted loomix-harness skill and applicable local and nested rules.
+First decide whether acceptance is needed. Advice and inert prose can require
+no checks or reviews. Before each check identify its trigger, risk and decision.
+Only for applicable work inspect .loom/project.json and the installed
+scripts/loomix.py plan. Batch related fixes. Justify broad runs and repeats.
+Preserve binding native gates. Run reviewed offline checks in isolation.
+Missing evidence blocks acceptance. Never infer permission for live effects.
+<!-- loomix-harness:end -->"""
 LEGACY_NOTICE = """<!-- loom-lite:start -->
 ## Loom Lite
 Apply the trusted loom-lite skill automatically to this project. Start with
@@ -66,7 +76,7 @@ def has_notice(data):
     """Accept exactly one generated block, preserving the project's original bytes."""
     normalized = data.replace(b"\r\n", b"\n")
     return binding_markers(normalized) == 2 and any(
-        block.encode() in normalized for block in (NOTICE, PRIOR_NOTICE, LEGACY_NOTICE)
+        block.encode() in normalized for block in (NOTICE, ITERATION_NOTICE, PRIOR_NOTICE, LEGACY_NOTICE)
     )
 
 

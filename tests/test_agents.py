@@ -548,7 +548,12 @@ class Agents(unittest.TestCase):
         self.assertNotIn(b"\n", local.read_bytes().replace(b"\r\n", b""))
         for name in dry["changed"]:
             self.assertIn(b"AGENTS.override.md", (self.root / name).read_bytes())
+        self.assertIn(b"Decide whether acceptance", local.read_bytes())
         self.assertFalse(self.run_agents(*args, "--apply")["applied"])
+        prior = local.read_bytes().replace(b"Decide whether acceptance applies first. Only for applicable work check", b"Before editing, check")
+        local.write_bytes(prior)
+        self.assertFalse(self.run_agents(*args, "--apply")["applied"])
+        self.assertEqual(local.read_bytes(), prior)
         self.assertEqual((self.root / ws.LOCK).read_bytes(), lock)
         with self.assertRaises(ValueError):
             ws.plan(self.root)

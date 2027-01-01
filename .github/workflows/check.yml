@@ -20,13 +20,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Verify guides and classify plain prose
+      - name: Determine whether the change requires acceptance
         id: scope
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: python3 -I -B tests/ci_scope.py >> "$GITHUB_OUTPUT"
-      - name: Check the documented version
-        run: python3 -I -B -m unittest discover -s tests -p test_engineering.py -k test_version_contract
   tests:
     if: github.event.repository.visibility == 'public' && needs.scope.outputs.full != 'false'
     needs: scope

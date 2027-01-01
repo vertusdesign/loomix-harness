@@ -93,6 +93,13 @@ class ActionsPolicy(unittest.TestCase):
         from unittest.mock import patch
 
         self.assertTrue(ci_scope.prose_only("Old guide.", "New guide."))
+        self.assertTrue(ci_scope.prose_only("A bird.\n\nA bird.\n", "A bird.\n"))
+        self.assertFalse(ci_scope.prose_only("Old title\n---", "New title\n---"))
+        self.assertFalse(ci_scope.prose_only("Text\n\n    code", "Text\n\nplain\n    code"))
+        for adjacent in ("---", "    example"):
+            self.assertFalse(ci_scope.prose_only("Words.\n\n" + adjacent, "Words.\n" + adjacent))
+        self.assertFalse(ci_scope.prose_only("Only paragraph.", ""))
+        self.assertFalse(ci_scope.prose_only("Old guide.", "Old guide."))
         for text in ("# New", "    shell", "~~~\nchange\n~~~", "`cmd`", "[link](src)", "A: true"):
             self.assertFalse(ci_scope.prose_only("Old", text))
         self.assertFalse(ci_scope.prose_only("~~~sh\nold\n~~~", "~~~sh\nnew\n~~~"))

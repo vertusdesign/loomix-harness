@@ -52,7 +52,12 @@ class FinalScope(Fixture):
             self.cli("preflight", "--focused", "--reason", "environment", "--trust", plan["candidate"])
             calls.reset_mock()
             self.assertEqual(scope["excluded"], ["kill", "other", "peer"])
-            self.assertEqual(self.cli("admit", "plan")["final_scope"], scope)
+            decision = self.cli("admit", "plan")
+            self.assertEqual(decision["final_scope"], scope)
+            reasons = decision["justifications"]
+            self.assertEqual(set(reasons), {"lint", "save", "dep"})
+            self.assertIn("lib", reasons["dep"]["areas"])
+            self.assertEqual(reasons["lint"]["policy"], "preflight.always")
             self.assertEqual(self.cli("plan", "--brief")["final_scope"]["mode"], "impact")
             self.assertIn("full run", self.cli("qualify", "--trust", plan["candidate"],
                                                "--reason", "regression", fail=True))

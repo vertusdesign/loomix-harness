@@ -61,7 +61,7 @@ FILES.update(
     f"scripts/{stem}.py"
     for stem in (
         "agent_patterns signals media_check worker check_inputs ui_review voice ads outreach business motion motion_render motion_figma lite lite_stop edits catalogs "
-        "turns workarea incremental dependency_graph evidence_store retention outliers timeline actions_policy bills completion bulk watch architecture capacity assurance escalation trials delivery lanes admission precision calibration observation partitions final_scope resources combine "
+        "turns workarea incremental dependency_graph evidence_store retention outliers timeline actions_policy bills completion bulk watch architecture capacity assurance escalation trials delivery lanes admission precision calibration observation partitions final_scope necessity resources combine "
         "targets adapter agents benchmark bridges dashboard design execution flow gate github_read journal loom models orca profiles "
         "relay tokens workspace yamleer intake presence prose routing preflight timing receipts "
         "design_system localization study loomix model_policy spend harness escort parallel coordination performance impact"
@@ -238,7 +238,7 @@ def _bind(root, selected, apply):
         )
         before = _rules(root, name)
         original = before or b""
-        block = (
+        previous = (
             "<!-- loomix-harness:agent-start -->\n"
             f"Read {primary} and follow local and nested rules. "
             "Use the trusted installed loomix-harness skill. Before editing, check "
@@ -246,12 +246,14 @@ def _bind(root, selected, apply):
             "Preserve stronger project checks. Verify authority for external actions separately.\n"
             "<!-- loomix-harness:agent-end -->"
         ).encode()
+        block = previous.replace(b"Before editing, check",
+                                 b"Decide whether acceptance applies first. Only for applicable work check")
         normalized = original.replace(b"\r\n", b"\n")
         markers = ws.binding_markers(normalized)
         if markers:
             need(
                 markers == 2 and (
-                    block in normalized or any(
+                    block in normalized or previous in normalized or any(
                         hashlib.sha256(match).hexdigest() in LEGACY_BINDINGS[primary]
                         for match in re.findall(
                             rb"<!-- loom-lite:agent-start -->.*?<!-- loom-lite:agent-end -->",

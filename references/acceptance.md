@@ -1,5 +1,7 @@
 # Acceptance
 
+Start with [whether acceptance applies](plan.md#does-this-work-need-acceptance). Use this procedure only for a concrete effect or an applicable requirement. A simple edit can end with no tests, reviews, task or receipt. Explain the failure each proposed check can detect and how the result changes the decision.
+
 See [delivery](delivery.md) for feedback budgets, branch queues and retry rules.
 
 Identify the deliverable first. For an independently shipped component use its [target contract](targets.md) where available. Record the dependency or policy behind each blocker, including checks added in wrappers. Keep package results separate from full integration and classify an unavailable environment separately from a product failure.

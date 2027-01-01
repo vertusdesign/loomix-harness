@@ -1,5 +1,7 @@
 # Managed tasks
 
+Start with [whether acceptance applies](plan.md#does-this-work-need-acceptance). Use this procedure only for a concrete effect or an applicable requirement. A simple edit can end with no tests, reviews, task or receipt. Explain the failure each proposed check can detect and how the result changes the decision.
+
 Adapted from Design Harness by [Denys Osadchyi](https://denys-make-design.dev/). See [sources](../SOURCES.md). In [Orca](orca.md) include `--session ID` before commands. Start a continuing session with `loomix --session ID route resume --read`. Use one task per isolated tree.
 
 ## Measure the work
