@@ -97,6 +97,73 @@ class Lifecycle(test_preflight.Fixture):
         self.assertEqual(self.cli("admit", "status")["next"], "stop")
 
 
+class Standalone(test_preflight.Fixture):
+    """Work outside a managed task, one ordinary change after another."""
+
+    def setUp(self):
+        super().setUp()
+        self.cfg["admission"] = {}
+        self.store()
+        self.source.write_bytes(b"state=1")
+
+    def seal(self):
+        plan = self.cli("plan")
+        freeze(self.cli, plan)
+        self.cli("qualify", "--trust", plan["candidate"])
+        if plan["review"]:
+            self.cli("review", "--candidate", plan["candidate"], "--reviewer", "peer", "--finding", "Retried after loss")
+        self.cli("seal")
+        return self.cli("verify")["seal"]
+
+    def test_a_finished_change_does_not_hold_the_next_one(self):
+        first = self.seal()
+        self.source.write_bytes(b"state=2")
+        self.assertEqual(self.cli("admit", "status")["next"], "admit review")
+        self.assertEqual(self.cli("admit", "status")["pending"], ["product"])
+        self.cli("qualify", "--trust", self.key(), fail=True)
+        second = self.seal()
+        self.assertNotEqual(first, second)
+        # The evidence of each result stays valid for exactly its own files.
+        self.source.write_bytes(b"state=1")
+        self.assertEqual(self.cli("verify")["seal"], first)
+        self.cli("admit", "reopen", "--cause", "defect", "--reason", "The first result lost a draft")
+        self.cli("verify", fail=True)
+        # Reopening one result takes back that result only.
+        self.source.write_bytes(b"state=2")
+        self.assertEqual(self.cli("verify")["seal"], second)
+        self.cli("admit", "reopen", "--cause", "defect", "--reason", "The second result lost a draft too")
+        self.cli("verify", fail=True)
+
+    def test_a_finished_result_can_reopen_beside_an_approved_change(self):
+        first = self.seal()
+        self.source.write_bytes(b"state=2")
+        freeze(self.cli, self.cli("plan"))
+        self.assertEqual(self.cli("admit", "status")["pending"], [])
+        self.source.write_bytes(b"state=1")
+        self.cli("admit", "reopen", "--cause", "defect", "--reason", "The first result lost a draft")
+        self.assertEqual(self.cli("admit", "status")["pending"], ["product"])
+        self.source.write_bytes(b"state=2")
+        self.assertEqual(self.cli("admit", "status")["pending"], [])
+        # Both can finish on their own.
+        self.source.write_bytes(b"state=1")
+        self.assertNotEqual(self.seal(), first)
+        self.source.write_bytes(b"state=2")
+        self.cli("qualify", "--trust", self.key())
+
+    def test_an_unfinished_change_still_needs_a_cause(self):
+        plan = self.cli("plan")
+        freeze(self.cli, plan)
+        for finish in ((), ("qualify", "--trust", plan["candidate"])):
+            if finish:
+                self.cli(*finish)
+            self.source.write_bytes(b"state=2")
+            self.assertEqual(self.cli("admit", "status")["next"], "admit reopen")
+            self.assertIn("Reopen with a cause", self.cli(
+                "admit", "review", "--candidate", self.key(), "--role", "product", "--reviewer", "peer", "--author",
+                "builder", "--finding", "Checked a stale save and its recovery.", fail=True))
+            self.source.write_bytes(b"state=1")
+
+
 class Readiness(test_preflight.Fixture):
     def setUp(self):
         super().setUp()

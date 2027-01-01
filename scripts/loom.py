@@ -9,6 +9,8 @@ import sys
 from importlib import import_module
 from pathlib import Path
 
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # As in loomix.py, before the first import from this folder.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from profiles import CATALOG, LEVELS, discover
 from workspace import (
@@ -126,6 +128,7 @@ def sync(root, command, apply, github=None, branch=None):
     now = view(project_names(inventory(root, False)))
     backup = CACHE + "previous.json"
     if command == "rollback":
+        need((root / backup).is_file(), "Nothing to roll back. This folder has no record of an earlier upgrade")
         after = read(root, backup)
         same = dict(now, version=after["version"], engine=after["engine"])
         need(after["paths"] == now["paths"] or compatible(after, same), "Restore original source paths first")
@@ -164,7 +167,8 @@ def execute(a):
                 (cmd == "motion" and a.output)) and (root / ".loom").exists():
             import relay
             with lease(root), relay.guard(root, a):
-                plan(root)
+                if cmd == "system":  # A motion output is a new file. An earlier one must not block the next.
+                    plan(root)
                 return import_module(MODULES[cmd]).command(root, a)
         return import_module(MODULES[cmd]).command(root, a)
     if cmd == "inspect":
@@ -397,7 +401,7 @@ def locked(root, a):
     """Run one command while no other command changes this project or its shared task."""
     import relay
     from contextlib import nullcontext
-    with lease(root):
+    with lease(root) if reads(a) else lease(root, 2):  # Another short command may end in a moment.
         shared_plan = a.command == "relay" and a.action == "open"
         if a.command == "w1":
             import flow
@@ -489,7 +493,7 @@ def main():
                 print(json.dumps(result, separators=(",", ":"), ensure_ascii=False))
             else:
                 print(json.dumps(result, indent=2, ensure_ascii=False))
-            if a.command in (*ATTENTION, "motion") and result.get("attention"):
+            if a.command in (*ATTENTION, "motion", "retention") and result.get("attention"):
                 return 1
             if a.command == "lite" and result["status"] in ("failed", "missing", "escalate", "review"):
                 return 1
@@ -516,9 +520,9 @@ def main():
         import worker
         known = told(err) or isinstance(err, (worker.Pending, lanes.Denied))
         text = str(err) if known else "Check root, files, schema and evidence"
-        if a.command in LOCAL and a.command != "system" and not isinstance(err, (Stated, Named)):
+        if a.command in LOCAL and a.command != "system" and not isinstance(err, (Stated, Named, Busy)):
             text = reason(err) or "Check local files, format, size and required parameters."
-        if a.command == "route" and not isinstance(err, (Busy, Named)):
+        if a.command == "route" and not known:
             text = (
                 "Stop. Check the root, binding via plan, version and active task. "
                 "For shared sessions check relay show and status --brief."

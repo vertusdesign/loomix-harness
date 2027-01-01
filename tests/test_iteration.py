@@ -120,6 +120,20 @@ class Iteration(Fixture):
             self.store()
             self.assertIn(said, self.cli("plan", fail=True))
 
+    def test_an_interrupted_run_can_simply_run_again(self):
+        self.snapshot()
+        self.source.write_bytes(b"state=1")
+        key = self.key()
+        with patch.object(gate, "invoke", side_effect=KeyboardInterrupt):
+            self.assertIn("Interrupted", self.focused(key, fail=True))
+        rows = timing.history(self.root)
+        self.assertTrue(timing.interrupted(rows[-1]))
+        self.assertTrue(self.cli("preflight")["feedback"]["focused"])
+        # Without an end nobody knows whether the job still works.
+        del rows[-1]["end"], rows[-1]["ms"]
+        ws.save(self.root, timing.LOG, rows)
+        self.assertEqual(self.cli("preflight")["feedback"]["reason"], "unfinished")
+
     def test_failure_needs_diagnosis_and_drift_still_needs_trust(self):
         self.snapshot()
         self.source.write_bytes(b"state=-1")
@@ -175,6 +189,7 @@ class Iteration(Fixture):
             ws.save(self.root, timing.LOG, rows)
             self.assertTrue(self.cli("plan")["feedback"]["focused"])
             rows[-1]["status"] = "running"
+            del rows[-1]["end"], rows[-1]["ms"]  # As in the history of a job that still works.
             ws.save(self.root, timing.LOG, rows)
             self.assertIn("unfinished", self.focused(key, fail=True))
             calls.assert_not_called()

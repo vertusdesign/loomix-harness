@@ -13,7 +13,7 @@ import worker
 from execution import qualify as verify_checkout
 
 from models import generate
-from workspace import CACHE, HOME, Stated, digest, need, parse, plan, read, safe, save, written
+from workspace import CACHE, HOME, Stated, digest, inventory, need, parse, plan, read, safe, save, written
 
 LIMIT = worker.PIPE_LIMIT
 
@@ -49,6 +49,10 @@ def failure(argv, code, packet=None):
 def invoke(c, root, packet, *, isolated=False, owner=None):
     argv = [a.replace("{loom}", str(HOME)) for a in c["argv"]]
     argv[0] = check_inputs.launcher(root, argv[0])
+    # The adapter starts the program after the first separator. Its interpreter has another name on each system.
+    inner = argv.index("--") + 1 if "--" in argv else len(argv)
+    if argv[inner:inner + 1] == ["{python}"]:
+        argv[inner] = check_inputs.launcher(root, "{python}")
     try:
         wire = json.dumps(packet, ensure_ascii=True).encode("ascii")
         with worker.scratch(prefix="loom-cache-") as cache:
@@ -173,6 +177,8 @@ def run(root, p, cfg, trust, qualify, *, selected=None, reason="auto", source=No
     if protected:
         need(previous.get("status") not in precheck.DONE, "Evidence already complete. Finish or admit reopen")
         if qualify or (selected is None and not p.get("task", {}).get("two_pass")):
+            other = precheck.elsewhere(root, p, cfg, files) if files else None
+            need(not other, other and other[0])
             stamp = precheck.frozen(root, p, cfg, starting=True)
     if qualify:
         need(not p["missing"], "Complete missing obligations in plan")
@@ -196,8 +202,8 @@ def run(root, p, cfg, trust, qualify, *, selected=None, reason="auto", source=No
             with attempt.waiting("delivery", manager) as ticket:
                 return _run(root, p, cfg, qualify, selected, reason, source, files, mapped,
                             ticket, stamp, attempt, shadow)
-        except BaseException:
-            attempt.finish("failed")
+        except BaseException as error:
+            attempt.finish("running" if isinstance(error, KeyboardInterrupt) else "failed")
             raise
 
 
@@ -303,8 +309,7 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket,
                     if name in checks or selected is not None:
                         record["checks"][name] = result
         with attempt.stage("recheck"):
-            if plan(root, p["level"])[0] != p:
-                raise ValueError("Project changed while testing" + written(root, since))
+            precheck.unchanged(root, p, since, "Project changed while testing")
             if selected is None:
                 need(p["checks"] or p["models"], "No tests configured")
                 validate(record, p, cfg)
@@ -360,8 +365,9 @@ def evidence(root, p, cfg, command, candidate=None, reviewer=None, finding=None,
     key = p["candidate"]
     path = CACHE + key + ".json"
     if p["missing"] or not safe(root, path).is_file():
-        other = check_inputs.explain(check_inputs.drift(root, cfg))
-        raise ValueError("No complete evidence. " + (other or "Run qualify"))
+        other = precheck.elsewhere(root, p, cfg, inventory(root))
+        raise ValueError("No complete evidence. " + (
+            other[0] if other else check_inputs.explain(check_inputs.drift(root, cfg)) or "Run qualify"))
     obj = read(root, path)
     if command == "review":
         finding = " ".join(finding.split())

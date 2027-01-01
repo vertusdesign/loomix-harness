@@ -2,8 +2,12 @@
 
 import os
 from pathlib import Path
+import re
+import shlex
 import subprocess
 import sys
+import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -41,6 +45,20 @@ class Daily(test_flow.Work):
         t = ws.read(self.root, flow.TASK)
         t["packages"] = [dict(worker="maker", paths=list(paths), components=["draft"])]
         ws.save(self.root, flow.TASK, t)
+
+    def follow(self, text):
+        """Run the commands of a refusal literally, then bring the work back as it says."""
+        steps = re.search(r"Run (git .*?), then e1 and w1\. Then find (\S+) in (.*) and pop that entry", text)
+        self.assertTrue(steps, text)
+        for command in steps[1].split(", then "):
+            self.git(*shlex.split(command)[1:])
+        self.cli("e1")
+        done = self.cli("w1")
+        for command in steps[3].split(" and "):
+            command = shlex.split(command)[1:]
+            entry = next(row for row in self.git(*command).splitlines() if row.endswith(": " + steps[2]))
+            self.git(*command[:-1], "pop", entry.partition(":")[0])
+        return done
 
     # A failing check
 
@@ -361,7 +379,358 @@ class Daily(test_flow.Work):
         self.assertNotEqual(self.cli("plan")["candidate"], old)
         self.cli("seal", fail=True)
 
+    # What the reviewers see
+
+    def test_changed_rules_are_named_and_a_task_without_the_record_claims_nothing(self):
+        self.setup_task()
+        for command in (("plan",), ("status",), ("admit", "status")):
+            self.assertNotIn("rules_changed", str(self.cli(*command)))
+        cfg = ws.read(self.root, ws.CONFIG)
+        cfg["checks"][0]["argv"] = ["{python}", "-I", "-c", "print('{\"passed\":1,\"failed\":0,\"skipped\":0}')"]
+        ws.save(self.root, ws.CONFIG, cfg)
+        self.doc.write_bytes(b"Save somehow")
+        names = ["checks/save", "request.txt"]
+        self.assertEqual(self.cli("status")["rules_changed"], names)
+        self.cli("plan", fail=True)  # The new rules still need E1 and W1.
+        self.cli("e1")
+        self.cli("w1")
+        self.assertEqual(self.cli("plan")["task"]["rules_changed"], names)
+        self.assertEqual(self.cli("plan")["task"]["changed"], ["app.py"])
+        for command in (("status",), ("status", "--brief"), ("admit", "status")):
+            self.assertEqual(self.cli(*command)["rules_changed"], names)
+        self.cli("report")
+        self.assertIn("Rules changed since the first E1", (self.root / ws.CACHE / "report.html").read_text("utf8"))
+        book = ws.read(self.root, flow.BOOK)
+        self.assertNotIn("somehow", str(book["rules"]))
+        del book["rules"]
+        ws.save(self.root, flow.BOOK, book)
+        self.assertNotIn("rules_changed", self.cli("status"))
+        self.cli("plan")
+
+    def test_work_from_before_the_task_cannot_become_its_starting_point(self):
+        self.repository()
+        self.source.write_bytes(b"state=1")
+        (self.root / "notes.txt").write_bytes(b"own notes")
+        (self.root / "draft.txt").write_bytes(b"untracked")
+        (self.root / ".git/info/exclude").write_bytes(b"cache.txt\n")
+        (self.root / "cache.txt").write_bytes(b"ignored by Git")
+        self.setup_task(begin=False)
+        self.packages("app.py", "draft.txt", "cache.txt")
+        self.cli("e1")
+        text = self.cli("w1", fail=True)
+        self.assertIn("git stash push -u -m loomix-D1 -- app.py draft.txt, then e1 and w1", text)
+        self.assertNotIn("notes.txt", text)
+        # Repeating the steps without setting the work aside changes nothing.
+        self.cli("e1")
+        self.assertEqual(self.cli("w1", fail=True), text)
+        # Another worktree of this project uses the same list of stashes.
+        self.git("stash", "push", "-m", "loomix-D2", "--", "notes.txt")
+        self.git("stash", "apply", "-q")
+        done = self.follow(text)
+        self.assertEqual(done["before_start"]["files"], ["notes.txt"])
+        self.assertIn("does not review", done["before_start"]["note"])
+        task = self.cli("plan")["task"]
+        self.assertEqual(task["changed"], ["app.py", "draft.txt"])
+        self.assertEqual(task["before_start"], done["before_start"])
+        self.cli("report")
+        self.assertIn("notes.txt", (self.root / ws.CACHE / "report.html").read_text("utf8"))
+        self.finish()
+        self.assertIs(self.cli("archive", "--task", "D1", "--reason", "Done")["accepted"], True)
+
+    def test_repeating_e1_does_not_hide_an_edit_before_w1(self):
+        self.repository()
+        (self.root / "notes.txt").write_bytes(b"own notes")
+        self.setup_task(begin=False)
+        self.packages("app.py", "notes.txt")
+        self.cli("e1")
+        self.source.write_bytes(b"state=1")
+        (self.root / "notes.txt").write_bytes(b"more notes")
+        for committed in (False, True):
+            with self.subTest(committed=committed):
+                if committed:
+                    self.git("commit", "-qam", "Too early")
+                self.cli("e1")
+                self.assertIn("A commit changed files between E1 and the first W1: app.py, notes.txt" if committed else
+                              "early changes before first W1: app.py, notes.txt", self.cli("w1", fail=True))
+
+    def test_edits_after_e1_can_follow_the_advice(self):
+        self.repository()
+        self.setup_task(begin=False)
+        self.cli("e1")
+        self.source.write_bytes(b"state=1")
+        self.git("update-index", "--assume-unchanged", "app.py")
+        self.follow(self.cli("w1", fail=True))
+        self.assertEqual(self.cli("plan")["task"]["changed"], ["app.py"])
+
+    def test_no_state_of_git_hides_earlier_work(self):
+        def edit():
+            self.source.write_bytes(b"state=1")
+
+        def personal():
+            (self.root / ".git/personal").write_bytes(b"scratch.py\n")
+            self.git("config", "core.excludesFile", str(self.root / ".git/personal"))
+            (self.root / "scratch.py").write_bytes(b"x = 1")
+
+        def marked(option):
+            edit()
+            self.git("update-index", option, "app.py")
+
+        def removed():
+            self.git("update-index", "--assume-unchanged", "old.py")
+            (self.root / "old.py").unlink()
+
+        def intent():
+            (self.root / "new.py").write_bytes(b"x = 1")
+            self.git("add", "-N", "new.py")
+
+        self.repository()
+        (self.root / "old.py").write_bytes(b"x = 0")
+        self.git("add", "old.py")
+        self.git("commit", "-qm", "Old")
+        self.setup_task(begin=False)
+        task = ws.read(self.root, flow.TASK)
+        for label, change, names in (
+                ("assumed unchanged", lambda: marked("--assume-unchanged"), ["app.py"]),
+                ("out of the worktree", lambda: marked("--skip-worktree"), ["app.py"]),
+                ("deleted and assumed unchanged", removed, ["old.py"]),
+                ("personal exclusion", personal, ["scratch.py"]),
+                ("staged", lambda: (edit(), self.git("add", "app.py")), ["app.py"]),
+                ("staged deletion", lambda: self.git("rm", "-q", "old.py"), ["old.py"]),
+                ("staged rename", lambda: self.git("mv", "old.py", "new.py"), ["new.py", "old.py"]),
+                ("intent to add", intent, ["new.py"])):
+            with self.subTest(label):
+                change()
+                self.packages("app.py", "old.py", "new.py", "scratch.py")
+                self.cli("e1")
+                text = self.cli("w1", fail=True)
+                self.assertIn("Changed before the first E1: %s. " % ", ".join(names), text)
+                self.assertNotIn("before_start", self.follow(text))
+                self.assertEqual(self.cli("plan")["task"]["changed"], names)
+                self.cli("archive", "--task", task["id"], "--reason", "Next case")
+                task["id"] += "x"
+                ws.save(self.root, flow.TASK, task)
+                self.git("reset", "-q", "--hard")
+                for name in ("new.py", "scratch.py"):
+                    (self.root / name).unlink(missing_ok=True)
+        # A mark without an edit is no work.
+        self.git("update-index", "--assume-unchanged", "app.py")
+        self.cli("e1")
+        self.assertNotIn("before_start", self.cli("w1"))
+
+    def test_repositories_inside_the_project(self):
+        self.repository()
+        inner = self.root / "lib"
+        inner.mkdir()
+        (inner / "code.py").write_bytes(b"x = 0")
+        for args in (("init", "-q", "-b", "main"), ("add", "."), ("commit", "-qm", "Library")):
+            self.git("-C", "lib", *args)
+        task = self.setup_task(begin=False)
+        self.packages("app.py", "lib/code.py")
+        self.cli("e1")
+        self.assertIn("does not track the Git repository in lib", self.cli("w1", fail=True))
+        # The index alone records no starting point.
+        (inner / "code.py").write_bytes(b"x = 2")
+        self.git("add", "lib")
+        self.cli("e1")
+        self.assertIn("does not track the Git repository in lib", self.cli("w1", fail=True))
+        self.git("-C", "lib", "checkout", "-q", "--", ".")
+        self.git("commit", "-qm", "Track it")
+        self.cli("archive", "--task", "D1", "--reason", "Track it first")
+        self.git("config", "diff.ignoreSubmodules", "all")
+        (inner / "code.py").write_bytes(b"x = 1")
+        (inner / "more.py").write_bytes(b"y = 1")
+        ws.save(self.root, flow.TASK, dict(task, id="D2"))
+        self.packages("app.py", "lib/code.py")
+        self.cli("e1")
+        text = self.cli("w1", fail=True)
+        self.assertIn("git -C lib stash push -u -m loomix-D2 -- code.py", text)
+        self.assertEqual(self.follow(text)["before_start"]["files"], ["lib/more.py"])
+        self.assertEqual(self.cli("plan")["task"]["changed"], ["lib/code.py"])
+        # A new commit inside belongs into a commit of the project.
+        self.cli("archive", "--task", "D2", "--reason", "Commit inside")
+        self.git("-C", "lib", "commit", "-qam", "Inside")
+        ws.save(self.root, flow.TASK, dict(task, id="D3", packages=[dict(worker="maker", paths=["lib/code.py"], components=["draft"])]))
+        self.cli("e1")
+        self.assertIn("The submodule lib is at another commit", self.cli("w1", fail=True))
+        self.cli("archive", "--task", "D3", "--reason", "Commit it here")
+        # Another worktree can lack the recorded commit. Work elsewhere goes on.
+        self.git("update-index", "--cacheinfo", "160000," + "1" * 40 + ",lib")
+        self.git("commit", "-qm", "From another worktree")
+        ws.save(self.root, flow.TASK, dict(task, id="D4"))
+        self.cli("e1")
+        self.assertIn("lib/code.py", self.cli("w1")["before_start"]["files"])
+
+    def test_files_back_at_the_start_only_need_e1(self):
+        self.repository()
+        scratch = self.root / "scratch.txt"
+        scratch.write_bytes(b"x")
+        self.source.write_bytes(b"state=1")
+        self.setup_task(begin=False)
+        self.cli("e1")
+        scratch.unlink()
+        self.git("checkout", "-q", "--", "app.py")
+        self.assertIn("back at the starting commit: app.py, scratch.txt. Run e1 again", self.cli("w1", fail=True))
+        self.cli("e1")
+        self.assertNotIn("before_start", self.cli("w1"))
+
+    def test_new_line_endings_only_need_e1(self):
+        self.repository()
+        self.git("config", "core.autocrlf", "true")
+        self.source.write_bytes(b"state=0\n")
+        self.git("commit", "-qam", "Line feed")
+        self.setup_task(begin=False)
+        self.cli("e1")
+        self.source.write_bytes(b"state=0\r\n")
+        self.assertIn("Run e1 again", self.cli("w1", fail=True))
+        self.cli("e1")
+        self.cli("w1")
+
+    def test_a_sparse_checkout_reads_its_setting_once(self):
+        self.repository()
+        (self.root / "far").mkdir()
+        for number in range(20):
+            (self.root / "far" / ("%d.txt" % number)).write_bytes(b"x")
+        self.git("add", "far")
+        self.git("commit", "-qm", "Far")
+        self.git("sparse-checkout", "set", "--no-cone", "/*", "!/far/")
+        self.assertFalse((self.root / "far/1.txt").exists())
+        with patch.object(flow, "git_names", wraps=flow.git_names) as calls:
+            self.assertEqual(flow.differing(self.root, "HEAD", ws.inventory(self.root)), set())
+        self.assertLess(calls.call_count, 8)
+
+    def test_a_package_cannot_take_earlier_work_later(self):
+        self.repository()
+        (self.root / "notes.txt").write_bytes(b"own notes")
+        self.setup_task(begin=False)
+        self.cli("e1")
+        self.assertEqual(self.cli("w1")["before_start"]["files"], ["notes.txt"])
+        self.packages("app.py", "notes.txt")
+        self.cli("e1")
+        self.assertNotIn("before_start", self.follow(self.cli("w1", fail=True)))
+        self.assertEqual(self.cli("plan")["task"]["changed"], ["notes.txt"])
+
+    def test_changed_checks_count_as_earlier_work(self):
+        self.repository()
+        cfg = ws.read(self.root, ws.CONFIG)
+        cfg["checks"][0]["argv"] = ["{python}", "-I", "-c", "print('{\"passed\": 1, \"failed\": 0, \"skipped\": 0}')"]
+        ws.save(self.root, ws.CONFIG, cfg)
+        self.setup_task("MICRO", begin=False)
+        self.cli("e1")
+        self.assertEqual(self.cli("w1")["before_start"]["files"], [ws.CONFIG])
+
+    def test_a_merge_between_e1_and_w1_names_a_way_out(self):
+        self.repository()
+        self.git("switch", "-q", "main")
+        self.source.write_bytes(b"state=0  # upstream")
+        self.git("commit", "-qam", "Upstream")
+        self.git("switch", "-q", "feature")
+        self.setup_task("MICRO", begin=False)
+        self.cli("e1")
+        self.git("merge", "-q", "main")
+        self.assertIn("archive this task and start one with another ID", self.cli("w1", fail=True))
+
+    def test_a_commit_on_a_detached_head_keeps_the_result(self):
+        self.repository()
+        self.git("checkout", "-q", "--detach")
+        self.setup_task("MICRO")
+        self.finish(True)
+        self.assertEqual(self.cli("status")["next"], "commit if needed, then archive")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "Accepted")
+        self.assertEqual(self.cli("status")["state"], "READY")
+        self.assertIs(self.cli("archive", "--task", "D1", "--reason", "Done")["accepted"], True)
+
+    def test_earlier_work_that_was_committed_needs_a_new_task(self):
+        self.repository()
+        self.source.write_bytes(b"state=1")
+        self.setup_task("MICRO", begin=False)
+        self.cli("e1")
+        self.git("commit", "-qam", "Earlier work")
+        self.cli("e1")
+        self.assertIn("another ID", self.cli("w1", fail=True))
+        task = ws.read(self.root, flow.TASK)
+        self.cli("archive", "--task", "D1", "--reason", "Start from the commit")
+        self.cli("start", "--task", "D2", "--mode", "MICRO")
+        ws.save(self.root, flow.TASK, dict(task, id="D2"))
+        self.cli("e1")
+        self.assertNotIn("before_start", self.cli("w1"))
+
+    def test_line_endings_of_this_computer_are_no_earlier_work(self):
+        self.repository()
+        self.git("config", "core.autocrlf", "true")
+        self.source.write_bytes(b"state=0\n")
+        self.git("commit", "-qam", "Line feed")
+        self.source.write_bytes(b"state=0\r\n")
+        self.setup_task("MICRO", begin=False)
+        self.cli("e1")
+        self.assertNotIn("before_start", self.cli("w1"))
+
+    # Two passes
+
+    def test_a_behavior_fix_renews_the_first_pass(self):
+        self.setup_task(more=["--two-pass"], begin=False)
+        t = ws.read(self.root, flow.TASK)
+        t["packages"][0]["paths"] = ["app.py", "look.txt"]
+        t["presentation"] = ["look.txt"]
+        ws.save(self.root, flow.TASK, t)
+        self.cli("e1")
+        self.cli("w1")
+        self.source.write_bytes(b"state=1")
+
+        def first_pass():
+            self.assertEqual(self.cli("status")["next"], "test then checkpoint")
+            key = self.cli("plan")["candidate"]
+            self.cli("test", "--trust", key)
+            self.cli("checkpoint", "--candidate", key)
+            self.assertEqual(self.cli("plan")["missing"], ["presentation change"])
+
+        first_pass()
+        # An unchanged plan keeps the checkpoint, also while only the presentation moves.
+        look = self.root / "look.txt"
+        look.write_bytes(b"blue")
+        self.assertNotIn("checkpoint", self.cli("w1"))
+        self.assertEqual(self.cli("plan")["missing"], [])
+        self.source.write_bytes(b"state=2")
+        status = self.cli("status")
+        self.assertEqual((status["state"], status["next"]), ("BLOCKED", "w1"))
+        for word in ("look.txt", "w1, test and checkpoint"):
+            self.assertIn(word, status["reason"])
+        self.assertIn("non-presentation", self.cli("plan", fail=True))
+        look.unlink()
+        self.assertIn("first pass starts again", self.cli("w1")["checkpoint"])
+        first_pass()
+        look.write_bytes(b"blue")
+        self.finish()
+
     # A running check
+
+    def test_a_short_wait_covers_another_short_command(self):
+        with ws.lease(self.root):
+            start = time.monotonic()
+            with self.assertRaises(ws.Busy), ws.lease(self.root):
+                self.fail()
+            self.assertLess(time.monotonic() - start, 0.5)
+            with self.assertRaises(ws.Busy), ws.lease(self.root, 0.3):
+                self.fail()
+        held = ws.lease(self.root)
+        held.__enter__()
+        timer = threading.Timer(0.3, held.__exit__, (None, None, None))
+        timer.start()
+        self.addCleanup(timer.join)
+        with ws.lease(self.root, 5):
+            self.assertLess(time.monotonic() - start, 5)
+
+    def test_a_writing_command_waits_for_another_short_one(self):
+        self.setup_task()
+        for name, command in (("question", ("status", "--brief")), ("step", ("w1",))):
+            with self.subTest(name=name):
+                held = ws.lease(self.root)
+                held.__enter__()
+                timer = threading.Timer(0.5, held.__exit__, (None, None, None))
+                timer.start()
+                result = self.cli(*command)
+                timer.join()
+                self.assertEqual("busy" in result, name == "question")
 
     def test_questions_are_answered_while_a_check_runs(self):
         self.setup_task()

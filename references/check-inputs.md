@@ -22,7 +22,7 @@ Add a top-level `check_inputs` object to `.loom/project.json` for inputs that ma
 
 Use distinct names for clarity. If a local command and a preflight adapter share an ID, each measures its own runner and both use that ID’s declarations. Use existing IDs, up to 32 distinct entries per list, simple tool names on the trusted host path, required non-secret environment names, and regular project-relative files. Explicit inputs must exist. Keep dependency locks and configuration in the source inventory. Never put credentials, personal data or sensitive values in this contract. Digests can identify low-entropy data. Keep evidence private. This field neither changes a check's environment nor adds files to its isolated copy.
 
-Use `{python}` for the current interpreter. Give a local script argument to its trusted interpreter. For direct launch use an executable on the host path or an explicit local path. Keep the executable directory, working host and adapters trusted. The project configuration is reviewed before running a check. The plan contains digests, with no captured environment or resolved host paths in the input map.
+Use `{python}` as the first argument for the current interpreter. The [JUnit adapter](test-adapters.md#generic-junit-xml) also accepts it directly after `--`. Give a local script argument to its trusted interpreter. For direct launch use an executable on the host path or an explicit local path. Keep the executable directory, working host and adapters trusted. The project configuration is reviewed before running a check. The plan contains digests, with no captured environment or resolved host paths in the input map.
 
 ## Verify and recover
 

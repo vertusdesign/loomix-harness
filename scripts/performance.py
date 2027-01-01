@@ -190,7 +190,9 @@ def attempts(root, cursor):
     result = []
     for row in rows:
         stages = row["stages"]
-        if (row["status"] == "running" or "ms" not in row
+        # The measurement format knows no interruption. It counts the lost time like a failed attempt.
+        status = "failed" if timing.interrupted(row) else row["status"]
+        if (status == "running" or "ms" not in row
                 or any("ms" not in stage for stage in stages)):
             intact = False
         ms = row.get("ms", 0)
@@ -198,7 +200,7 @@ def attempts(root, cursor):
         # Rounded stage intervals can add up to slightly more than their rounded parent.
         if adapters > ms + len(stages):
             intact = False
-        item = dict(action=row["action"], reason=row["reason"], status=row["status"],
+        item = dict(action=row["action"], reason=row["reason"], status=status,
                     ms=ms, adapter_ms=min(ms, adapters))
         waits = [s for s in stages if s["stage"].startswith("queue/")]
         if waits:

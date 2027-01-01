@@ -14,6 +14,7 @@ from workspace import need
 
 CAUSES = ("defect", "requirement", "evidence", "integration", "environment")
 DONE = ("qualified", "reviewing", "reviewed", "sealed")
+INTERRUPTED = "the last run was interrupted and no check failed. Repeat it with --reason retry"
 BEFORE_REVIEW = "Batch related fixes, check counterexamples and challenge the combined diff before freezing"
 REFUSAL = re.compile(r"\W*(?:I\s+)?(?:(?:do not|don't|cannot|can't)\s+approve\b|not approved\b|"
                      r"reject\s+the\s+(?:change|candidate|work|patch|PR)\b|(?:reject(?:ed)?|changes (?:requested|required))"
@@ -40,9 +41,9 @@ def roles(p, cfg):
     return ["product"] if {"delivery", "reports", "admission"} & set(cfg) else []
 
 
-def location(p):
+def location(p, candidate=None):
     task = p.get("task", {}).get("id")
-    return ws.CACHE + "freeze/" + ws.digest(task) + ".json"
+    return ws.CACHE + "freeze/" + (candidate or ws.digest(task)) + ".json"
 
 
 def revisions(root, cfg):
@@ -73,7 +74,7 @@ def covered_revision(root, cfg, before):
     import lanes
     now = revisions(root, cfg)
     if ({"delivery", "reports"} & set(cfg) or now == before or not now or not before
-            or now[1] != before[1] or now[1] == "# branch.head (detached)"):
+            or now[1] != before[1]):
         return now
     old, new = (row[0].rpartition(" ")[2] for row in (before, now))
     rows = lanes.git(root, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all",
@@ -105,8 +106,7 @@ def covered_revision(root, cfg, before):
     return before
 
 
-def read(root, p):
-    path = location(p)
+def stored(root, path):
     if not ws.safe(root, path).exists():
         return {}
     data = ws.read(root, path)
@@ -114,8 +114,42 @@ def read(root, p):
     return data["body"]
 
 
+def finished(root, p, data):
+    """Outside a task every change uses the same record. A sealed and delivered result ends its piece of work."""
+    if "task" in p or data.get("status") != "frozen" or current(root, data).get("status") != "sealed":
+        return False
+    branch = ws.config(root).get("delivery")
+    if not branch:
+        return True
+    import lanes
+    try:
+        return lanes.contains(root, "refs/heads/" + branch, data["git"][0])
+    except ValueError:
+        return False
+
+
+def read(root, p):
+    data = stored(root, location(p))
+    if "task" in p or data.get("candidate") == p["candidate"]:
+        return data
+    # The reviews of a finished result hold no other change, and its evidence stays valid for its own files.
+    return stored(root, location(p, p["candidate"])) or ({} if finished(root, p, data) else data)
+
+
 def write(root, p, body):
-    ws.save(root, location(p), dict(body=body, digest=ws.digest(body)))
+    try:
+        prior = stored(root, location(p))
+    except (ValueError, KeyError, TypeError):
+        prior = {}  # Reopening is the way out of a damaged record.
+    place, own = location(p), location(p, p["candidate"])
+    if "task" not in p and prior.get("candidate") not in (None, p["candidate"]):
+        if finished(root, p, prior):
+            ws.save(root, location(p, prior["candidate"]), dict(body=prior, digest=ws.digest(prior)))
+        elif ws.safe(root, own).exists():
+            place = own  # A return to a finished result must not take the reviews of the next change.
+    ws.save(root, place, dict(body=body, digest=ws.digest(body)))
+    if "task" not in p and place != own:
+        ws.safe(root, own).unlink(missing_ok=True)
 
 
 def current(root, p):
@@ -163,6 +197,61 @@ def progress(root, p, cfg):
     return "IMPLEMENTING", "qualify"
 
 
+def work(p, files):
+    """What the reviewers looked at, without the terminal and the level."""
+    return ws.digest([files, p["engine"], {k: v for k, v in p.get("task", {}).items() if k != "design"}])
+
+
+def elsewhere(root, p, cfg, files):
+    """Reviews of exactly this work can belong to another level or terminal. Reopening would discard them."""
+    if not roles(p, cfg):
+        names = [] if current(root, p) else check_inputs.drift(root, cfg)
+        return (check_inputs.explain(names), "inspect-environment") if names else None
+    data = stored(root, location(p))
+    if (data.get("candidate") in (None, p["candidate"]) or data["status"] == "changes"
+            or data.get("work") != work(p, files)):
+        return None
+    if data["level"] != p["level"]:
+        return ("The recorded reviews belong to --level %s. Repeat this command with that level first. Use admit reopen "
+                "only for new reviews at --level %s" % (data["level"], p["level"]),
+                "repeat with --level " + data["level"])
+    if data["inputs"] == ws.digest(p["inputs"]):
+        return None
+    names = check_inputs.drift(root, cfg)
+    return ("The recorded reviews belong to another terminal or system version"
+            + (". Different here: " + ", ".join(names[:5]) if names else "")
+            + ". Continue in the original terminal. If it no longer exists, use admit reopen --cause environment",
+            "inspect-environment")
+
+
+def integrable(root, cfg):
+    """With delivery a review covers one exact commit. Refuse a state that qualification could never accept."""
+    import lanes
+    branch = cfg["delivery"]
+    lanes.committed(root, "Commit the change before the first review. This project qualifies exact commits")
+    head, base = lanes.Queue(root, branch).revisions()
+    need(head != base, "Commit the change on a branch of its own before the first review. This revision has no commit "
+         "beyond " + branch)
+    need(lanes.contains(root, head, base), "Merge or rebase onto %s before the first review. This revision does not "
+         "contain it. In a task run w1 --base %s afterwards" % (branch, branch))
+
+
+def advise(root, p, cfg, files, state, step):
+    """One explanation for status and admit status. It changes neither eligibility nor evidence."""
+    other = elsewhere(root, p, cfg, files)
+    if other:
+        return other
+    if step == "admit review" and "delivery" in cfg:
+        try:
+            integrable(root, cfg)
+        except ValueError as error:
+            return str(error), "commit and integrate, then admit review"
+    advice = recovery(root, p, cfg, state, step)
+    if advice and step == "qualify":
+        step = "qualify --reason retry" if advice == INTERRUPTED else "inspect-attempt"
+    return advice, step
+
+
 def recovery(root, p, cfg, state, step):
     """Suggest the next action. A suggestion never changes eligibility or evidence."""
     if state == "REOPEN":
@@ -172,11 +261,13 @@ def recovery(root, p, cfg, state, step):
         return "inspect candidate drift, reopen for the actual cause and repeat reviews"
     if step != "qualify" or current(root, p).get("status") in DONE:
         return
-    from timing import history
+    from timing import history, interrupted
     rows = history(root)
     if not rows or rows[-1]["candidate"] != p["candidate"]:
         return
     run = rows[-1]
+    if interrupted(run):
+        return INTERRUPTED
     if run["status"] == "running":
         return "check the original process and receipts before resuming"
     if run["status"] == "failed":
@@ -225,10 +316,11 @@ def revision(root, p, cfg, role):
     return ws.digest([p["candidate"], carried(root, p, cfg, data), data.get("epoch")])
 
 
-def review(root, p, cfg, a):
+def review(root, p, cfg, a, files):
     required = roles(p, cfg)
+    other = elsewhere(root, p, cfg, files)
     need(not p["missing"] and a.candidate == p["candidate"] and a.role in required,
-         "Check candidate, obligations and required roles")
+         "Check candidate, obligations and required roles" + (". " + other[0] if other else ""))
     who = flow.identifier(a.reviewer).casefold()
     task = ws.read(root, flow.TASK) if "task" in p else None
     if task:
@@ -242,10 +334,14 @@ def review(root, p, cfg, a):
     else:
         authors = {flow.identifier(a.author).casefold()}
     old = read(root, p)
-    need(old.get("status") not in ("frozen", "changes"), "Already decided. Reopen with a cause")
+    need(old.get("status") not in ("frozen", "changes"),
+         "Already decided. " + (other[0] if other else "Reopen with a cause"))
+    if "delivery" in cfg:
+        integrable(root, cfg)
     rev = carried(root, p, cfg, old)
     if old.get("candidate") != a.candidate or old.get("git") != rev:
-        old = dict(candidate=a.candidate, git=rev, level=p["level"], authors=sorted(authors),
+        old = dict(candidate=a.candidate, git=rev, level=p["level"], work=work(p, files),
+                   inputs=ws.digest(p["inputs"]), authors=sorted(authors),
                    reviews={}, nonce=secrets.token_hex(16), epoch=old.get("epoch"), cause=old.get("cause"))
     entries = old["reviews"]
     need(old["authors"] == sorted(authors), "The authors of this work changed. Use the same author as in the first review")
@@ -263,6 +359,19 @@ def review(root, p, cfg, a):
     write(root, p, old)
     check_inputs.remember(root, cfg)
     return dict(status=old["status"], candidate=a.candidate, pending=pending, admission=False)
+
+
+def unchanged(root, p, since, text):
+    """A check that writes into the project can also break the plan itself. Name what it wrote in both cases."""
+    reason = ""
+    try:
+        if ws.plan(root, p["level"])[0] == p:
+            return
+    except ValueError as error:
+        reason = ". " + str(error) if ws.told(error) else ""
+    names = ws.written(root, since)
+    raise ValueError(text + names + (". If a check wrote them, let it write to a temporary folder or let Git ignore them"
+                                     if names else reason))
 
 
 @contextmanager
@@ -289,9 +398,11 @@ def slots(root, p, cfg, names, attempt=None, *, isolated=False, probe=False):
         need(current(), "Project or adapter inputs changed while waiting. Review the new plan")
         since = time.time()
         yield grant
-        if not current():
-            raise ValueError(("Project changed during readiness" if probe else "Project changed while testing")
-                             + ws.written(root, since))
+        text = "Project changed during readiness" if probe else "Project changed while testing"
+        if pooled and not isolated:
+            unchanged(root, p, since, text)
+        elif not current():
+            raise ValueError(text + ws.written(root, since))
 
 
 def readiness(root, p, cfg, attempt=None):
@@ -331,7 +442,7 @@ def command(root, a):
     files = {}
     p, cfg = ws.plan(root, a.level, snapshot=files)
     if a.action == "review":
-        return review(root, p, cfg, a)
+        return review(root, p, cfg, a, files)
     if a.action == "ready":
         status = current(root, p).get("status")
         need(status != "rejected", "The final review requested changes. Use admit reopen with the cause")
@@ -400,16 +511,11 @@ def command(root, a):
     if data.get("candidate") != p["candidate"] or (reviewed and state != "verified"
                                                   and data.get("git") != carried(root, p, cfg, data)):
         reviewed = {}
-    advice = recovery(root, p, cfg, state, step)
-    if data.get("candidate") != p["candidate"] and state != "INCOMPLETE":
-        other = check_inputs.explain(check_inputs.drift(root, cfg))
-        if other:
-            advice, step = other, "inspect-environment"
-    level = data.get("level")
-    if data.get("candidate") != p["candidate"] and level in ws.LEVELS and level != p["level"] and a.level is None:
-        advice = "the recorded reviews belong to --level %s. Repeat this command with that level first" % level
-    if advice and step == "qualify":
-        step = "inspect-attempt"
+    advice = None
+    if state != "INCOMPLETE":
+        advice, step = advise(root, p, cfg, files, state, step)
+    rules = p.get("task", {}).get("rules_changed")
     return dict(state=state, next=step, recovery=advice, candidate=p["candidate"], missing=p["missing"],
+                **({"rules_changed": rules} if rules else {}),
                 **({"before_review": BEFORE_REVIEW} if step == "admit review" else {}),
                 pending=sorted(set(roles(p, cfg)) - set(reviewed)), final_pending=final_pending, admission=False)

@@ -72,6 +72,11 @@ def history(root):
     raise ValueError("Preserve malformed timing history separately")
 
 
+def interrupted(row):
+    """Ctrl-C ends a run without a result. Earlier versions read the same record as an unfinished run."""
+    return row["status"] == "running" and "end" in row
+
+
 class Attempt:
     def __init__(self, root, p, cfg, action, reason, run):
         self.root, self.rows = root, history(root)

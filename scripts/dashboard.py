@@ -23,6 +23,7 @@ NEXT = {
     "review": "Get independent reviews for this candidate.",
     "seal": "Seal the verified result.",
     "handoff": "Prepare the handoff package.",
+    "commit if needed, then archive": "Commit the accepted files if the project uses Git, then archive the task.",
     "resume": "Resolve the reason for the pause and resume work.",
     "orca reconcile": "Check the launch outcome in Orca. Do not repeat the request.",
 }
@@ -146,6 +147,23 @@ def stages(task, wf, proof):
             key = "skip"
         blocks += f'<li><b>{name}</b>{label}<div>{badge(key)}</div></li>'
     return f'<ol aria-label="Stages">{blocks}</ol>'
+
+
+def scope(task, wf):
+    """Two facts that the list of changed files cannot show."""
+    def listed(names):
+        return " · ".join(f"<code>{esc(name)}</code>" for name in names)
+
+    out = ""
+    rules = items(task.get("rules_changed")) or items(wf.get("rules_changed"))
+    if rules:
+        out += section("Rules changed since the first E1", f"<p>{listed(rules)}</p><p>These checks, settings or sources "
+                       "differ from the ones at the start of the task. Review why.</p>")
+    earlier = obj(task.get("before_start"))
+    if earlier:
+        out += section("Not part of this task", f"<p>{listed(items(earlier.get('files')))}</p>"
+                       f"<p>{esc(earlier.get('note'))}.</p>")
+    return out
 
 
 def evidence(p, task, wf, proof):
@@ -383,7 +401,7 @@ def render(data):
     if missing:
         note += "<p>Missing · " + ", ".join(esc(g) for g in items(missing)) + "</p>"
     design_data = obj(task.get("design")) or obj(p.get("design")) or obj(wf.get("design"))
-    command = f'<code>loomix {esc(step)}</code>' if step in NEXT and step not in ("test then checkpoint", "implement") else ""
+    command = f'<code>loomix {esc(step)}</code>' if step in NEXT and " then " not in step and step != "implement" else ""
     if step == "test then checkpoint":
         command = "<code>loomix test → loomix checkpoint</code>"
     return f"""<!doctype html>
@@ -397,6 +415,6 @@ Acceptance report</header>
 <main><div class="hero"><div class="bar"><b>{esc(label)}</b>
 <code>{" · ".join(esc(s) for s in badges if s)}</code></div>
 <h1>{title}</h1>{note}<p>{action} {command}</p>{stages(task,wf,proof)}</div>
-{sessions(wf)}{requirements(p,wf,proof)}{design(design_data)}{evidence(p,task,wf,proof)}
+{scope(task,wf)}{sessions(wf)}{requirements(p,wf,proof)}{design(design_data)}{evidence(p,task,wf,proof)}
 <footer>Local report · Regenerate after any changes to the candidate.</footer>
 </main><script>{SCRIPT}</script></body></html>"""

@@ -2,12 +2,15 @@
 
 import os
 import re
+import shlex
+import subprocess
 from datetime import datetime, timezone
 from pathlib import PurePosixPath
 
 from workspace import (
     CACHE,
     LOCK,
+    Stuck,
     checkout,
     config,
     digest,
@@ -49,6 +52,8 @@ PHASES = (
     "motion",
     "handoff",
 )
+FIRST_PASS, SECOND_PASS = "TWO_PASS checkpoint and presentation change", "presentation change"
+EARLIER = "Changed before the first E1. This task does not review these changes"
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 
 
@@ -81,7 +86,7 @@ def lost(root, a):
         save(root, path, dict(task=None, ledger=b, reason=a.reason))
     safe(root, ACCEPTED).unlink(missing_ok=True)
     safe(root, BOOK).unlink()
-    return dict(archived=b["id"], unresolved=sorted(k for k, v in b["issues"].items() if v["status"] == "open"))
+    return dict(archived=b["id"], accepted=False, unresolved=sorted(k for k, v in b["issues"].items() if v["status"] == "open"))
 
 
 def book(root, t, moved=False):
@@ -118,33 +123,37 @@ def ledger(b):
 
 
 def settle(root, t, b, files, cfg, a):
-    """Check open findings before the journal leaves the active checkout."""
+    """Check open findings before the journal leaves the active checkout. Were these files accepted?"""
     b["issues"] = current_issues(b, files)
     left = sorted(k for k, v in b["issues"].items() if v["status"] == "open")
     need(not left or a.unresolved, "Open findings " + ", ".join(left[:8]) + ". Resolve or withdraw them. "
          "To close the task without acceptance add --unresolved")
     safe(root, ACCEPTED).unlink(missing_ok=True)
-    if left or "lite" not in cfg or "relay" not in t and not same(b.get("tree", checkout(root)), root):
-        return left
-    # A later lite --advance has no task to check. Keep which files this seal accepted.
-    from admission import revisions
+    if left or "relay" not in t and not same(b.get("tree", checkout(root)), root):
+        return left, False
+    from admission import location, revisions, stored
     from gate import evidence
-    from workspace import LEVELS, plan
-    for level in dict.fromkeys((a.level, *LEVELS)):
-        try:
-            snapshot = {}
-            p, current = plan(root, level, snapshot=snapshot)
-            revision = revisions(root, current)
-            proof = evidence(root, p, current, "verify")
-        except (ValueError, OSError, KeyError, TypeError):
-            continue
-        need(snapshot == files and current == cfg, "Files changed during archive. Inspect the task and retry")
+    from workspace import plan
+    try:
+        # A task is sealed only at the level of its recorded reviews.
+        level = stored(root, location(dict(task=t)))["level"]
+        snapshot = {}
+        p, current = plan(root, level, snapshot=snapshot)
+        revision = revisions(root, current)
+        proof = evidence(root, p, current, "verify")
+    except (ValueError, OSError, KeyError, TypeError):
+        return left, False
+    need(snapshot == files and current == cfg, "Files changed during archive. Inspect the task and retry")
+    if "lite" in cfg:
+        # A later lite --advance has no task to check. Keep which files this seal accepted.
         record = dict(task=t["id"], candidate=p["candidate"], seal=proof["seal"], level=p["level"],
                       checkout=checkout(root), source=source(snapshot), engine=engine(), config=digest(current),
                       inputs=digest(p["inputs"]), revision=revision)
+        # Sources of the requirements were read with the plan. Nobody read other files from before the task.
+        record.update(start=b.get("start_commit"), before_start=sorted(
+            set(b.get("before_start", ())) - {r["source"] for r in t["requirements"]}))
         save(root, ACCEPTED, dict(record=record, checksum=digest(record)))
-        break
-    return left
+    return left, True
 
 
 def source(files):
@@ -177,6 +186,12 @@ def accepted(root, files, cfg, plan):
     gate.verify_reports(root, cfg, saved["record"])
     recheck(root, cfg, saved["record"], "verify")
     return True
+
+
+def left_out(root):
+    """The commit at which the accepted task began, and the files that differed from it then. Its reviewers judged neither."""
+    record = read(root, ACCEPTED)["record"]
+    return record.get("start"), record.get("before_start", [])
 
 
 def start(root, a):
@@ -426,6 +441,23 @@ def plan_stamp(e, t, baseline):
     return digest([e, {k: v for k, v in t.items() if k != "relay"}, baseline])
 
 
+def rules(cfg, sources):
+    """Digests of what E1 binds besides the task. A later reader sees which of it changed, but not how."""
+    config = {key: digest(value) for key, value in cfg.items() if key not in ("checks", "models")}
+    config.update({"%s/%s" % (key, c["id"]): digest(c) for key in ("checks", "models") for c in cfg[key]})
+    return dict(config=config, sources={name: digest(value) for name, value in sources.items()})
+
+
+def rules_changed(b, cfg, sources):
+    """Names that differ from the first E1. A task of an earlier version has no such record."""
+    if "rules" not in b:
+        return {}
+    old, now = b["rules"], rules(cfg, sources)
+    names = sorted({k for part in now for k in old[part].keys() | now[part].keys()
+                    if old[part].get(k) != now[part].get(k)})
+    return {"rules_changed": names} if names else {}
+
+
 def revision(root, t, b, files, cfg):
     e, ids, protected = facts(root, t, files, cfg)
     need(e == b.get("E1"), "STALE E1. Recheck facts")
@@ -444,7 +476,7 @@ def revision(root, t, b, files, cfg):
     need(not outside, "Changes outside approved package: " + ", ".join(outside[:3])
          + (" and %d more" % (len(outside) - 3) if len(outside) > 3 else "")
          + ". Restore them or add them to a package. If they came with another branch, run w1 --base BRANCH")
-    return changed
+    return changed, protected
 
 
 def start_commit(root):
@@ -456,6 +488,138 @@ def start_commit(root):
         except ValueError:
             pass
     return None
+
+
+def git_names(root, *args, place="", personal=False):
+    """NUL-delimited rows of one Git command in this project or in a repository inside it."""
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+    env.update(GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1")
+    pins = ["core.fsmonitor=false", "core.hooksPath=" + os.devnull]
+    if not personal:  # The inventory also reads files that only this person lets Git ignore.
+        pins.append("core.excludesFile=" + os.devnull)
+    try:
+        rows = subprocess.check_output(
+            ["git", *(part for pin in pins for part in ("-c", pin)), *args], cwd=root / place, env=env,
+            stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        return [portable(row) for row in rows.decode("utf8").split("\0") if row]
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        raise ValueError("Git could not compare the files with the starting commit. Check git status") from None
+
+
+def differing(root, commit, files, place=""):
+    """Files that differ from a commit. Git compares with the settings of this computer, such as its line endings."""
+    from lite import _blob_ids
+
+    def git(*args):
+        return git_names(root, *args, place=place)
+
+    found = set(git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-submodules=none",
+                    "--name-only", "-z", commit, "--"))
+    others = set(git("ls-files", "--others", "--exclude-standard", "-z"))
+    # Git shows a repository that it does not track as one folder.
+    foreign = tuple(name for name in others if name.endswith("/"))
+    found |= {n for n in files if n in others or foreign and n.startswith(foreign)}
+    flagged = {row[2:]: row[0] for row in git("ls-files", "-v", "-z") if row[:2] not in ("H ", "M ")}
+    modules = {}
+    if flagged or found - files.keys():
+        sparse = git("config", "--type=bool", "--default", "false", "--get", "-z", "core.sparseCheckout") == ["true"]
+        for row in git("ls-tree", "-rz", commit):
+            facts, _, name = row.partition("\t")
+            mode, _, oid = facts.split()
+            if mode == "160000":
+                modules[name] = oid
+            # These marks tell Git not to look, so only the content counts.
+            elif name in flagged and not (sparse and name not in files and flagged[name] in "Ss") and (
+                    oid not in _blob_ids(root, place + name, oid)):
+                found.add(name)
+    # Git reports a repository inside this one by its folder only. Reviewers and packages name files.
+    for name in found - files.keys():
+        inside = {n[len(name) + 1:]: v for n, v in files.items() if n.startswith(name + "/")}
+        own = os.path.lexists(root / place / name / ".git")
+        if not inside or name not in modules and not own:
+            continue
+        found.remove(name)
+        changed = inside.keys()
+        if name in modules and own:
+            try:
+                changed = differing(root, modules[name], inside, place + name + "/")
+            except ValueError:
+                pass  # This copy does not have the recorded commit, so nobody can tell what changed.
+        found |= {name + "/" + n for n in changed}
+    # Loomix writes these files itself. Finder files and other exclusions of the inventory belong to no task.
+    return {n for n in found if n not in (TASK, INCOMING, LOCK) and not n.startswith(CACHE)}
+
+
+def renew(root, b, files):
+    """Take over files that are back at the starting commit. Every later edit then stays visible to W1."""
+    known = b.get("before_start", [])
+    now, base = scope(files), b.get("baseline", {})
+    # Before the first W1 a file can also differ in its bytes only, for example in its line endings.
+    other = set() if b.get("started") else {n for n in now.keys() | base.keys() if now.get(n) != base.get(n)}
+    if not b.get("start_commit") or not known and not other:
+        return False
+    edited = differing(root, b["start_commit"], files)
+    back = (set(known) | other) - edited
+    for name in scope(dict.fromkeys(back)):
+        base.pop(name, None)
+        if name in files:
+            base[name] = files[name]
+    b["before_start"] = sorted(set(known) & edited)
+    return bool(back)
+
+
+def enclosing(root, name):
+    """The innermost repository inside the project that holds this file, as a path that ends in a slash."""
+    return next((str(p) + "/" for p in PurePosixPath(name).parents
+                 if str(p) != "." and os.path.lexists(root / p / ".git")), "")
+
+
+def aside(root, names, files, task):
+    """Commands that set exactly these files aside and bring them back."""
+    places = {}
+    for name in names:
+        place = enclosing(root, name)
+        places.setdefault(place, []).append(name[len(place):])
+    steps, back = [], []
+    for place, own in sorted(places.items()):
+        git = "git " + ("-C %s " % shlex.quote(place.rstrip("/")) if place else "")
+        if place:
+            outer = enclosing(root, place.rstrip("/"))
+            linked = git_names(root, "ls-tree", "-z", "HEAD", "--", place[len(outer):-1], place=outer)
+            need(linked and linked[0].startswith("160000 "), "The last commit of this project does not track the Git "
+                 "repository in " + place[:-1] + ", so nobody would see what changed there. Start the task in that repository, "
+                 "or add it as a submodule, commit that and start a task with another ID")
+            inside = {n[len(place):]: v for n, v in files.items() if n.startswith(place)}
+            need(set(own) & differing(root, "HEAD", inside, place), "The submodule " + place[:-1] + " is at another commit "
+                 "than this project records. Commit that in this project, archive this task and start one with another ID")
+        listed = shlex.join(own) if len(own) <= 10 else "FILES"
+        marks = {row[2:]: row[0] for row in git_names(root, "ls-files", "-v", "-z", place=place) if row[2:] in own}
+        for option, hidden in (("--no-assume-unchanged", [n for n in marks if marks[n].islower()]),
+                               ("--no-skip-worktree", [n for n in marks if marks[n] in "Ss"])):
+            if hidden:
+                steps.append("%supdate-index %s -- %s" % (git, option, shlex.join(hidden) if len(hidden) <= 10 else "FILES"))
+        # A stash fails on a path that only the index or only the commit contains.
+        if marks.keys() != set(own) & set(git_names(root, "ls-tree", "-rz", "--name-only", "HEAD", place=place)):
+            steps.append("%sreset -q -- %s" % (git, listed))
+        ignored = git_names(root, "--literal-pathspecs", "ls-files", "--others", "--ignored", "--exclude-standard", "-z",
+                            "--", *own[:100], place=place, personal=True)
+        # Worktrees share one list of stashes. The name keeps them apart.
+        steps.append("%sstash push -%s -m loomix-%s -- %s" % (git, "a" if ignored else "u", task, listed))
+        back.append(git + "stash list")
+    return "Run %s, then e1 and w1. Then find loomix-%s in %s and pop that entry" % (", then ".join(steps), task, " and ".join(back))
+
+
+def unreviewed(root, b, t, files):
+    """Work in a package from before the first E1 would look like the starting point. Nobody would review it."""
+    own = sorted({name for job in t["packages"] for name in job["paths"]} & set(b.get("before_start", ())))
+    if not own:
+        return
+    named = ", ".join(own[:3]) + (" and %d more" % (len(own) - 3) if len(own) > 3 else "")
+    still = sorted(set(own) & differing(root, "HEAD", files))
+    need(still, "Changed before the first E1 and committed since: " + named + ". Archive this task and start one "
+         "with another ID from this commit")
+    raise ValueError("Changed before the first E1: %s. This task would not review these changes. %s"
+                     % (named, aside(root, still, files, t["id"])))
 
 
 def merged(root, cfg, book, t, files, name):
@@ -570,6 +734,25 @@ def current_issues(b, files):
     }
 
 
+def earlier(b):
+    """Say which files the reviewers cannot judge from this task alone."""
+    files = b.get("before_start")
+    if not files or not b.get("started"):
+        return {}
+    return {"before_start": dict(files=files[:20], note=EARLIER, **({"count": len(files)} if len(files) > 20 else {}))}
+
+
+def outdated(root, t, b, files, cfg):
+    """Does a checkpoint still cover the protected files as they are now?"""
+    base = b.get("behavior")
+    return bool(base) and (base.get("tree") != checkout(root) or guard(files, t, cfg) != base["guard"])
+
+
+def renewal(t):
+    return ("Set the changes in %s aside, for example with git stash, run w1, test and checkpoint, then bring them back"
+            % ", ".join(t["presentation"][:3]))
+
+
 def attach(root, p, files, cfg):
     if not active(root):
         need(INCOMING not in files, "Incoming handoff requires start --recipient")
@@ -581,7 +764,7 @@ def attach(root, p, files, cfg):
         return
     t = read(root, TASK)
     b = book(root, t)
-    changed = revision(root, t, b, files, cfg)
+    changed, sources = revision(root, t, b, files, cfg)
     if "relay" in t:
         import relay
 
@@ -600,6 +783,8 @@ def attach(root, p, files, cfg):
         requirements={r["id"]: r["check"] for r in t["requirements"]},
         ledger=ledger(b),
         issues={k: v["status"] for k, v in current_issues(b, files).items()},
+        **rules_changed(b, cfg, sources),
+        **earlier(b),
     )
     if t["mode"] != "FULL":
         from escalation import assess
@@ -612,13 +797,14 @@ def attach(root, p, files, cfg):
         p["missing"].append("open findings")
     if t["two_pass"]:
         base = b.get("behavior")
-        if not base or base["w1"] != b["W1"] or base["source"] == digest(scope(files)):
-            p["missing"].append("TWO_PASS checkpoint and presentation change")
+        if not base or base["w1"] != b["W1"]:
+            p["missing"].append(FIRST_PASS)
+        elif base["source"] == digest(scope(files)):
+            p["missing"].append(SECOND_PASS)
+        elif outdated(root, t, b, files, cfg):
+            raise Stuck("TWO_PASS changed tests or non-presentation inputs after the checkpoint. Restore them, or renew "
+                        "the first pass. " + renewal(t), "w1")
         else:
-            need(
-                base.get("tree") == checkout(root) and guard(files, t, cfg) == base["guard"],
-                "TWO_PASS changed tests or non-presentation inputs",
-            )
             info["behavior"] = base
     if (t["design"] or ".loom/design.json" in files) and (not t["two_pass"] or "behavior" in info):
         from bridges import confirmed
@@ -706,7 +892,8 @@ def brief(t, b, result, a, shared=None, unknown=()):
         if state != "current" and not unknown:
             return dict(out, state="BLOCKED", next="relay show, confirm --session")
     return dict(out, **{k: result[k] for k in ("candidate", "pending", "W2", "escalation", "engineering",
-                                              "recovery", "before_review") if k in result})
+                                              "recovery", "before_review") if k in result},
+                **{k: result[k][:limit] for k in ("rules_changed",) if k in result})
 
 
 def command(root, a):
@@ -759,22 +946,26 @@ def command(root, a):
             if data["task"] == t and data["ledger"]["history"]:
                 safe(root, TASK).unlink()
                 left = sorted(k for k, v in data["ledger"]["issues"].items() if v["status"] == "open")
-                return dict(archived=t["id"], **({"unresolved": left} if left else {}))
+                return dict(archived=t["id"], **{k: data[k] for k in ("accepted",) if k in data},
+                            **({"unresolved": left} if left else {}))
         data = dict(task=t, ledger=b, reason=a.reason)
-        left = settle(root, t, b, files, cfg, a)
+        left, passed = settle(root, t, b, files, cfg, a)
         if safe(root, path).exists():
-            need(read(root, path) == data, "Archive exists")
+            saved = read(root, path)
+            need({k: saved.get(k) for k in data} == data, "Archive exists")
+            passed = saved.get("accepted", passed)
         if "relay" in t:
             import relay
 
             relay.close(root, t, a.reason, b)
         if not safe(root, path).exists():
-            save(root, path, data)
+            # The shared ledger restores and compares its own archive without this field.
+            save(root, path, data if "relay" in t else dict(data, accepted=passed))
         safe(root, BOOK).unlink(missing_ok=True)
         safe(root, TASK).unlink()
         if "relay" in t:
             safe(root, relay.REF).unlink(missing_ok=True)
-        return dict(archived=t["id"], **({"unresolved": left} if left else {}))
+        return dict(archived=t["id"], accepted=passed, **({"unresolved": left} if left else {}))
     if cmd == "pause":
         need(string(a.reason) and not b.get("pause"), "Record one reason")
         b["pause"] = a.reason
@@ -794,8 +985,11 @@ def command(root, a):
             if "completion" in cfg or "completion" in b or "execution" in cfg:
                 import completion
                 completion.retain(b, cfg, files)
+            fresh = renew(root, b, files)
             if b.get("E1") == e:
-                if "relay" in t:
+                if fresh:
+                    note(root, b, cmd)
+                elif "relay" in t:
                     import relay
                     if relay.local(root, t)["task"] != t:
                         for key in ("W1", "behavior"):
@@ -821,7 +1015,10 @@ def command(root, a):
             b.setdefault("documents", [k for k in protected if k.endswith((".txt", ".md"))])
             b.update(E1=e, mode=t["mode"])
             if "baseline" not in b:
+                b["rules"] = rules(cfg, protected)
                 b["start_commit"] = start_commit(root)
+                if b["start_commit"]:
+                    b["before_start"] = sorted(differing(root, b["start_commit"], files))
                 if "targets" in cfg:
                     b["target_policy"] = digest(cfg)
             b.setdefault("baseline", scope(files))
@@ -848,13 +1045,26 @@ def command(root, a):
             if not b.get("started"):
                 early = sorted(k for k in scope(files).keys() | b["baseline"].keys()
                                if scope(files).get(k) != b["baseline"].get(k))
-                need(not early, "Reconcile early changes before first W1: " + ", ".join(early[:3])
-                     + ". Set them aside, for example with git stash, run w1 and bring them back")
+                named = ", ".join(early[:3])
+                edited = sorted(set(early) & differing(root, "HEAD", files)) if early and b.get("start_commit") else early
+                need(edited or not early or set(early) & differing(root, b["start_commit"], files),
+                     "These files are back at the starting commit: " + named + ". Run e1 again, then w1")
+                need(edited or not early, "A commit changed files between E1 and the first W1: " + named + ". If a merge brought them and they "
+                     "belong to no package, run w1 --base BRANCH. Otherwise archive this task and start one with another "
+                     "ID from this commit")
+                need(not early, "Reconcile early changes before first W1: " + named + ". " + (
+                    aside(root, edited, files, t["id"]) if b.get("start_commit") else "Set them aside, run w1 and bring them back"))
+            unreviewed(root, b, t, files)  # A package can also gain such a file later.
             b["started"] = True
             value = plan_stamp(e, t, b["baseline"])
             if value == b.get("W1"):
                 revision(root, t, b, files, cfg)  # An unchanged plan still has to cover every changed file.
-                return {"W1": value}
+                if not outdated(root, t, b, files, cfg):
+                    return {"W1": value, **earlier(b)}
+                b.pop("behavior")
+                note(root, b, cmd)
+                return {"recorded": cmd, "task": t["id"], **earlier(b),
+                        "checkpoint": "The protected files changed, so the first pass starts again. " + renewal(t)}
             b["W1"] = value
             b.pop("behavior", None)
         else:
@@ -889,7 +1099,7 @@ def command(root, a):
                 )
                 item.update(status="resolved", decision=a.reason)
     note(root, b, cmd)
-    return {"recorded": cmd, "task": t["id"]}
+    return {"recorded": cmd, "task": t["id"], **(earlier(b) if cmd.startswith("w1") else {})}
 
 
 def withdraw(root, t, item, files, a):
@@ -944,7 +1154,8 @@ def status(root, t, b, files, cfg, a, exclusions):
             result["reason"] = b["pause"]
         elif b.get("E1"):
             state = "STALE"
-            e, _, _ = facts(root, t, files, cfg)
+            e, _, sources = facts(root, t, files, cfg)
+            result.update(rules_changed(b, cfg, sources))
             need(e == b["E1"], "Recheck facts")
             if t["recipient"] and "I1" not in b:
                 state, step = "EVIDENCE_COMPLETE", "i1"
@@ -983,20 +1194,18 @@ def status(root, t, b, files, cfg, a, exclusions):
                     ):
                         step = "resolve"
                     if t["two_pass"] and not b.get("behavior"):
-                        if set(p["missing"]) == {"TWO_PASS checkpoint and presentation change"}:
+                        if set(p["missing"]) == {FIRST_PASS}:
                             step = "test then checkpoint"
-                        elif set(p["missing"]) == {"TWO_PASS checkpoint and presentation change", "documentation review"}:
+                        elif set(p["missing"]) == {FIRST_PASS, "documentation review"}:
                             step = "plan and finish --docs"
                 else:
-                    from admission import BEFORE_REVIEW, progress, recovery
+                    from admission import BEFORE_REVIEW, advise, progress
                     state, step = progress(root, p, cfg)
+                    advice, step = advise(root, p, cfg, files, state, step)
                     if step == "admit review":
                         result["before_review"] = BEFORE_REVIEW
-                    advice = recovery(root, p, cfg, state, step)
                     if advice:
                         result["recovery"] = advice
-                        if step == "qualify":
-                            step = "inspect-attempt"
                     path = CACHE + key + ".json"
                     if step == "qualify" and safe(root, path).exists():
                         obj = read(root, path)
@@ -1016,6 +1225,7 @@ def status(root, t, b, files, cfg, a, exclusions):
     except (ValueError, OSError, KeyError, TypeError, AttributeError) as exc:
         state = "STALE" if state == "STALE" else "BLOCKED"
         result["reason"] = str(exc) if told(exc) else "Check project files"
+        step = getattr(exc, "step", step)
     if state not in ("BLOCKED", "STALE"):
         from escalation import assess
         from workspace import policy
@@ -1069,7 +1279,7 @@ def checkpoint(root, p, cfg, candidate):
     need(
         obj["status"] == "tested"
         and p["task"]["changed"]
-        and set(p["missing"]) <= {"TWO_PASS checkpoint and presentation change"},
+        and set(p["missing"]) <= {FIRST_PASS},
         "Complete first pass tests",
     )
     original(obj, "tested")

@@ -338,7 +338,8 @@ def feedback(root, p, cfg, files, summary=None):
     def answer(reason, advice):
         return dict(result, focused=reason == "mapped", reason=reason, advice=advice)
 
-    if rows and rows[-1]["status"] == "running":
+    # Nothing failed after Ctrl-C, so the same checks may simply run again.
+    if rows and rows[-1]["status"] == "running" and not timing.interrupted(rows[-1]):
         return answer("unfinished", "Check the original job and receipts before any retry")
     if current in (*admission.DONE, "rejected", "tested") or review in ("frozen", "changes"):
         return answer("existing-evidence", "Inspect admit status and any checkpoint before another run")

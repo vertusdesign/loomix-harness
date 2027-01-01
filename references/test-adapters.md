@@ -42,7 +42,7 @@ The adapter checks that setup, each selected test and teardown actually complete
 
 Use a fresh regular report with a single filesystem link. Keep any independently supplied expected case file inside the reviewed checkout. Avoid hard links to old reports.
 
-Configure a reviewed executable after `--`. The adapter replaces `{xml}` in the arguments with a fresh report path. The tool must finish successfully and write that report. In this example replace `project-tests` and its option with the actual offline runner and report option.
+Configure a reviewed executable after `--`. Directly after `--`, the exact argument `{python}` stands for the current interpreter, for example in `"--", "{python}", "-m", "pytest", "--junitxml={xml}"`. Loomix replaces it in no other place of the tool's command. The adapter replaces `{xml}` in the arguments with a fresh report path. The tool must finish successfully and write that report. In this example replace `project-tests` and its option with the actual offline runner and report option.
 
 ~~~json
 ["{python}", "-I", "-B", "{loom}/scripts/adapter.py", "junit", "--expected-cases", "tests/expected.json", "--", "project-tests", "--junitxml={xml}"]

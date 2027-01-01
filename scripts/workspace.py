@@ -82,6 +82,14 @@ class Named(ValueError):
     """A problem of the project itself. Its owner needs the file name and the way out."""
 
 
+class Stuck(Named):
+    """A refusal that knows the next command, so that status can name it."""
+
+    def __init__(self, text, step):
+        super().__init__(text)
+        self.step = step
+
+
 def told(error):
     """Is this a prepared sentence, and not a system error that could quote paths or input?"""
     return type(error) is ValueError or isinstance(error, (Stated, Busy, Named))
@@ -90,6 +98,12 @@ def told(error):
 def need(condition, reason):
     if not condition:
         raise Stated(reason)
+
+
+def printable(text):
+    """Is this visible text on one line? Typography may use no-break spaces and joiners, but no other control."""
+    return (all(ch.isprintable() or ch in "\u00a0\u202f\u200c\u200d" for ch in text)
+            and any(ch.isprintable() and not ch.isspace() for ch in text))
 
 
 def raw(value):
@@ -429,29 +443,36 @@ def same(stored, root):
 
 
 @contextmanager
-def lease(root):
+def lease(root, wait=0):
+    """Hold the project for one command. A command that writes can wait a moment for another short one."""
     need(safe(root, CONFIG).is_file(), "Run init first")
     lock = safe(root, CACHE + "operation.lock")
     lock.parent.mkdir(parents=True, exist_ok=True)
-    with file_lock(lock):
+    with file_lock(lock, wait):
         yield
 
 
 @contextmanager
-def file_lock(lock):
+def file_lock(lock, wait=0):
+    """Wait only for the outermost lock. Somebody who sleeps with a lock in hand blocks the others."""
+    limit = time.monotonic() + wait if wait else 0
     with lock.open("a+b") as stream:
-        stream.seek(0)
-        try:
-            if os.name == "nt":
-                import msvcrt
+        while True:
+            stream.seek(0)
+            try:
+                if os.name == "nt":
+                    import msvcrt
 
-                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
+                    msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
 
-                fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            raise Busy("Project busy. Retry after the active check") from None
+                    fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if not wait or time.monotonic() >= limit:
+                    raise Busy("Project busy. Retry after the active check") from None
+            time.sleep(0.05)
         yield stream
 
 
@@ -639,7 +660,8 @@ def composition(root, files, cfg, current=None):
     lock = read(root, LOCK)
     expected = current if current is not None else view(project_names(files))
     if not compatible(lock, expected):
-        raise Named(_drift(root, lock, expected))
+        text = _drift(root, lock, expected)
+        raise Stuck(text, "upgrade" if text.startswith("Tool drift") else "adapt")
     need(
         has_notice(safe(root, binding(root)).read_bytes()),
         "Restore project binding",
