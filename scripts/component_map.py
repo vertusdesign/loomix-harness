@@ -78,10 +78,31 @@ def inputs(edges, sinks):
     return sorted(result)
 
 
+def entry_calls(tree):
+    """Calls guarded by the standard Python script entry condition, excluding its else arm."""
+    guarded = set()
+    for node in tree.body:
+        if not isinstance(node, ast.If) or not isinstance(node.test, ast.Compare):
+            continue
+        test = node.test
+        if len(test.ops) != 1 or not isinstance(test.ops[0], ast.Eq):
+            continue
+        left, right = test.left, test.comparators[0]
+        if isinstance(right, ast.Name):
+            left, right = right, left
+        if (isinstance(left, ast.Name) and left.id == "__name__"
+                and isinstance(right, ast.Constant) and right.value == "__main__"):
+            for statement in node.body:
+                guarded.update(child for child in ast.walk(statement) if isinstance(child, ast.Call))
+    return guarded
+
+
 def analyze(names, load):
     """Read only inventoried source paths. Never open a path found in source text."""
     names = set(names)
     edges, issues, wrappers, components = {}, {}, {}, {}
+    entry_inputs = defaultdict(set)
+    launches = defaultdict(set)
     manifests = {posixpath.dirname(p) for p in names if Path(p).name in MANIFESTS}
     folders = {posixpath.dirname(p) for p in names}
     packages = defaultdict(list)
@@ -116,7 +137,12 @@ def analyze(names, load):
             if candidate not in names:
                 return False
             if candidate != path:
-                found.setdefault(candidate, kind)
+                if kind == "entry":
+                    entry_inputs[path].add(candidate)
+                else:
+                    found.setdefault(candidate, kind)
+                    if kind == "command":
+                        launches[path].add(candidate)
             return True
 
         def asset(item, kind="resource"):
@@ -182,6 +208,7 @@ def analyze(names, load):
             source = raw.decode("utf-8-sig")
             if lang == "Python":
                 tree = ast.parse(source)
+                guarded = entry_calls(tree)
                 runners = {"Popen", "check_call", "check_output", "system", "discover"}
                 modules = {"subprocess"}
                 for node in ast.walk(tree):
@@ -214,7 +241,16 @@ def analyze(names, load):
                                     "get_template", "render_template", "read_csv"):
                             expression = node.args[0] if node.args and name not in ("read_text","read_bytes") else node.func
                             if isinstance(expression, ast.Constant) and isinstance(expression.value, str):
-                                asset(expression.value)
+                                kind = "entry" if node in guarded else "resource"
+                                if name == "run_path":
+                                    run_as = next((k.value for k in node.keywords if k.arg == "run_name"),
+                                                  node.args[2] if len(node.args) > 2 else ast.Constant(None))
+                                    if not isinstance(run_as, ast.Constant) or any(k.arg is None for k in node.keywords):
+                                        gaps.add("dynamic script name")
+                                        kind = "command"
+                                    elif run_as.value == "__main__":
+                                        kind = "command"
+                                asset(expression.value, kind)
                             elif name not in ("Path", "with_name"):
                                 gaps.add("computed file name")
                         if name in runners or (isinstance(node.func, ast.Attribute)
@@ -291,6 +327,11 @@ def analyze(names, load):
         unit["files"].append(path)
         unit["technologies"].add(lang)
         scan(path, lang)
+    # Importing a library does not execute its script entry point. A launcher does.
+    for owner, programs in launches.items():
+        for program in sorted(programs):
+            for item in sorted(entry_inputs.get(program, ())):
+                edges[owner].setdefault(item, "command input")
     for owner, component in components.items():
         component["technologies"] = sorted(component["technologies"])
     owners = {n: k for k, group in components.items() for n in group["files"]}
@@ -298,7 +339,8 @@ def analyze(names, load):
         component["depends"] = sorted({owners[p] for n in component["files"] for p in edges.get(n, ())
                                         if p in owners and owners[p] != owner})
     data = dict(schema=1, components=components, edges=edges, tests=tests, issues=issues,
-                wrappers=wrappers, manifests=sorted(manifests), mutation_tools=mutations)
+                wrappers=wrappers, manifests=sorted(manifests), mutation_tools=mutations,
+                entry_inputs={name: sorted(values) for name, values in entry_inputs.items()})
     return dict(data, fingerprint=digest(data))
 
 

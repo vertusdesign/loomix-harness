@@ -126,6 +126,22 @@ class Components(TestCase):
         self.cli("init")
         self.assertTrue(self.cli("plan")["missing"])
 
+    def test_script_resources_stay_with_the_entry_point(self):
+        import component_map
+        files = {"catalog.csv": "", "store.py": "if __name__ == '__main__':\n open('catalog.csv')",
+                 "api.py": "import store", "tests/test_api.py": "import api",
+                 "tests/test_cli.py": "import subprocess\nsubprocess.run(['python','store.py'])"}
+        def readers():
+            data = component_map.analyze(files, lambda n: files[n].encode())
+            return set(component_map.walk(data["edges"], ["catalog.csv"])) & set(data["tests"])
+        files["tests/test_run.py"] = "import runpy; runpy.run_path('store.py')"
+        self.assertEqual(readers(), {"tests/test_cli.py"})
+        files["tests/test_run.py"] = "import runpy; runpy.run_path('store.py', run_name='__main__')"
+        self.assertEqual(readers(), {"tests/test_cli.py", "tests/test_run.py"})
+        del files["tests/test_run.py"]
+        files["store.py"] += "\nelse:\n open('catalog.csv')"
+        self.assertEqual(readers(), {"tests/test_cli.py", "tests/test_api.py"})
+
     def test_idle_route_scans_once(self):
         import workspace as ws
         import test_flow

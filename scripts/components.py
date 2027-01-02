@@ -196,7 +196,8 @@ def describe(root, cfg, files, changed=(), *, detail=False):
             if "--start" in args and args.index("--start") + 1 < len(args):
                 start = Path(args[args.index("--start") + 1])
                 referenced.update(n for n in data["tests"] if start in Path(n).parents and Path(n).name == args[-1])
-        evidence = graph.inputs(data["edges"], referenced)
+        entry = {n for program in referenced for n in data["entry_inputs"].get(program, [])}
+        evidence = graph.inputs(data["edges"], referenced | entry)
         wrappers = {p: data["wrappers"][p] for p in evidence if p in data["wrappers"]}
         if wrappers and mode != "native":
             reasons.append("inspect operations inside " + check["id"])

@@ -13,7 +13,7 @@ loomix components --changed store/price.py
 loomix components --changed common/rate.py
 ```
 
-The first query should reach the store test. Only the second should also reach the invoice test. Repeat `--changed` for multiple inputs. Look for direct imports, transitive readers, package entry points, includes and assets. A shared directory, language, test runner or unmodified input alone cannot establish impact. Paths in `routes` show one shortest chain per reader. The component list groups files by package or directory and shows technologies. File edges drive selection.
+The first query should reach the store test. Only the second should also reach the invoice test. Repeat `--changed` for multiple inputs. Look for direct imports, transitive readers, package entry points, includes and assets. A shared directory, language, test runner or unmodified input alone cannot establish impact. Paths in `routes` show one shortest chain per reader. The component list groups files by package or directory and shows technologies. File edges drive selection. Python resources opened only under `if __name__ == "__main__"` appear in `entry_inputs`. Trace those to actual launchers. Importing the library alone does not consume those inputs. Map command-line data explicitly in a native producer.
 
 ## What runs
 
