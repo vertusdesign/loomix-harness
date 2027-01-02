@@ -43,8 +43,10 @@ CORE = (
 ATTENTION = ("patterns", "signals", "media-check", "render-audit", "ui-stress", "voice", "ads", "outreach", "business", "timeline", "bulk", "watch",
              "intake", "presence", "prose", "localization", "study", "impact", "capacity", "architecture",
              "assurance", "model-trials")
-LOCAL = (*ATTENTION, "motion", "incremental", "outliers", "retention", "actions", "bills", "route", "system", "parallel", "coordinate", "performance")
+LOCAL = (*ATTENTION, "components", "need", "motion", "incremental", "outliers", "retention", "actions", "bills", "route", "system", "parallel", "coordinate", "performance")
 MODULES = {
+    "components": "components",
+    "need": "necessity",
     "target": "targets",
     "patterns": "agent_patterns",
     "signals": "signals",
@@ -135,6 +137,9 @@ def sync(root, command, apply, github=None, branch=None):
     else:
         after = now
     diff = dict(command=command, previous=before, proposed=after, changed=before != after)
+    if "components" in cfg:
+        import components
+        diff["components"] = components.describe(root, cfg, inventory(root, False))
     import execution
     diff["execution"] = execution.setup(root, cfg, github, branch)
     removed = set(before["discovery"]["signals"]) - set(after["discovery"]["signals"]) - set(cfg["profiles"])
@@ -188,7 +193,11 @@ def execute(a):
         if a.github or a.branch:
             policy.update(github=a.github, branch=a.branch)
         result = init(root, a.profile, a.goal, a.level, policy)
-        return dict(result, setup=welcome(), execution=execution.setup(root, config(root), a.github, a.branch))
+        import components
+        files = inventory(root, False)
+        cfg = config(root, files)
+        return dict(result, setup=welcome(), execution=execution.setup(root, cfg, a.github, a.branch),
+                    components=components.describe(root, cfg, files))
     if cmd in ("adapt", "upgrade", "rollback"):
         return sync(root, cmd, a.apply, a.github, a.branch)
     if cmd in ACTIONS:

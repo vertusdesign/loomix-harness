@@ -1,10 +1,37 @@
 # Check what changed and preserve the rest
 
-A floor such as `critical` defines obligations. A reviewed dependency map tells Loomix which checks must run again. For example, a font token edit still requires a real render, the affected consumer checks and the mandatory native checks. An isolated parser with identical evidence can keep its result. A recovery change needs a full run. Always inspect behavior before trusting a map.
+Start with [whether acceptance applies](plan.md#does-this-work-need-acceptance). Use this procedure only for a concrete effect or an applicable requirement. A simple edit can end with no tests, reviews, task or receipt. Explain the failure each proposed check can detect and how the result changes the decision.
+
+A floor such as `critical` defines obligations. A reviewed dependency map tells Loomix which checks must run again. For example, a font token edit still requires a real render, the affected consumer checks and the mandatory native checks. An isolated parser with identical evidence can keep its result. A change to shared recovery behavior can require a full run. Always inspect behavior before trusting a map.
 
 For repeated presentation work, use [case-level selection](precision.md) to separate individual test methods, verify color contrast, compare rendered pixels and set full regression limits. Existing unit maps retain their original behavior until you opt in. Declare the measured cost and purpose of each expensive check.
 
 If a native adapter already executes thousands of checks, adopt the [incremental native protocol](incremental.md) inside that runner. Keep its single outer evidence validator and all mandatory gates. First [compare the two dependency graphs](dependency-graph.md). The runner must show its own complete inventory and separately trusted results. A missing proof calls for execution.
+
+## Choose final checks by impact
+
+Before review, compare the integrated diff with the last accepted version. Inspect `admit plan`, including `justifications` per adapter and the explanation for a full run. Follow requirement IDs, affected areas, state models and mutation detectors to their actual users. A policy label alone cannot establish relevance. Resolve any missing rationale before launch. Challenge the map with one example outside the proposed set. A change to a shared input must reach every consumer. A change limited to one consumer reaches its inputs without sweeping in unrelated peers. Check both old and new dependencies. If an import, adapter, fixture or contract introduces a dependency, update the map first. When a dependency cannot be bounded, record the `uncertain` risk in a FULL task and renew E1 and W1. Never pass a hand-picked list to qualification.
+
+Choose one mechanism for each suite.
+
+- For native reports, compute applicability inside the native gate. Bind the previous accepted version, actual changes, policy, dependencies, required IDs, excluded IDs and reasons to the evidence. Reconstruct this decision at acceptance. Reject a replacement at equal counts, a missing detector, a skip or a result from another attempt. Keep the outer validator mandatory.
+- For isolated units use the proof rules below. For ordinary separate adapters, opt in with `final_scope` in the project file. Without it the complete adapter list still applies. First review the impact map for final use. Require `admission`, `preflight.selection` set to `impact`, and explicit area tiers. Do not combine this option with native `reports` or isolated `units`.
+
+```json
+{
+  "final_scope": {
+    "selectable": ["panel", "panel-mutants", "export"],
+    "mutations": {"panel-mutants": ["panel"]},
+    "controls": ["ci/*", "toolchain/*", "shared-fixtures/*"]
+  }
+}
+```
+
+This fragment assumes three mapped final check IDs and an additional mandatory smoke test. Declare every selectable ID in the area's `tests`. Give each mutation adapter `mutation` coverage and list its detectors. Selecting either side includes both and any further linked checks. Declare shared runners, build inputs, configuration and other invalidators in `controls` with project-relative glob patterns. Declare external inputs in `check_inputs`. Keep mandatory and native guards outside the selectable list. A changed document may need only claim, example and link checks plus guards. A rule that changes execution, packaging or acceptance requires its actual behavioral tests.
+
+The first qualification runs in full. Seal, verify and archive the task on its accepted files. Start the next task in the same checkout before editing. The first E1 pins that verified baseline through integration. Only bounded edits to existing files in editorial, visual and module areas can narrow execution. A missing or changed seal, inventory, policy, runtime or external input, a critical or release level, an explicit risk, a relay, a two-pass checkpoint, a control or an unknown dependency retains the full list. Plan a regression or environment reset as full before freezing.
+
+Inspect `final_scope` for the selected IDs, exclusions, dependency paths, mutation pairs and reason. All models, requirement checks, readiness probes and unlisted adapters remain mandatory. Every obligation must still have coverage. The candidate and execution receipt bind the decision. A smaller selection runs fresh. Excluded IDs earn no pass. Review, seal and verify the exact result. Recompute after a change and resume only proofs supported by the existing gate.
 
 ## When code and its own test change together
 
@@ -29,7 +56,7 @@ Use `admit status` to choose the next action. It never grants admission. Run `ve
 
 Treat `next` as the next formal step. When `before_review` appears, [challenge the plan](plan.md) and finish the small regression group before asking for approval. Check `feedback` in `admit plan` for previous qualification attempts. Keep mandatory checkpoints and scheduled controls. Avoid running `test` as a rehearsal for `qualify`.
 
-1. Follow [workflow](workflow.md). Inspect `loomix plan`, run targeted [preflight](preflight.md) and check `loomix admit plan`. Compare the change with the original task and its downstream consumers. If the estimate looks broad, inspect the reason. Correct the dependency model separately if it is incomplete. Never shrink the map to force a quick result.
+1. Follow [workflow](workflow.md). Inspect `loomix plan`, consider targeted [preflight](preflight.md) and check `loomix admit plan`. Compare the change with the original task and its downstream consumers. If the estimate looks broad, inspect the reason. Correct the dependency model separately if it is incomplete. Never shrink the map to force a quick result.
 2. Inspect `loomix admit status`. Resolve missing obligations. Each required independent reviewer checks the diff, inverses and likely failure cases. Record the actual observation with `loomix admit review --candidate HASH --role product --reviewer R1 --finding "Observed the original draft after cancelling"`. The other reviewer uses `--role technical` and a different identity. For a standalone project add the same `--author BUILDER` to each command. Use actual IDs and findings. For objections use `--decision changes`. Leave unresolved reviews open. A managed task also records issues through `raise-issue`. Commit before the first review or later. A later commit of exactly the reviewed files on the same branch keeps the reviews, the qualification and the seal. A missing reviewed file or a hidden index entry prevents this transfer. On Windows a change to Git's executable bit also needs a fresh review. A project with `delivery` or `reports` binds to exact revisions, so commit there before the first review. With `delivery`, the first review is refused while reviewed files are uncommitted, the branch has no commit of its own or the destination has moved on. The message names the next step.
 3. The last approval freezes this candidate. A rejection holds the work. Choose one [integration owner](delivery.md). If several features are ready, [combine](combine.md) before the expensive run. Review the actual combined candidate separately. A source review grants no combined approval.
 4. Check the candidate and adapter trust boundary. For an external native gate run `loomix admit ready --trust HASH` before starting it. Within Loomix, `loomix qualify --trust HASH` runs readiness automatically. Avoid a duplicate manual probe for a Loomix-only run. Use `--level release` consistently for a release, including planning and early reviews. Use the complete candidate hash from that level.

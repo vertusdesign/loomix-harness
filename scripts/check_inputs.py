@@ -164,6 +164,8 @@ def measure(root, cfg, checks=None, *, local=False, parts=None):
         parts.update({"Python": [sys.version, identity(Path(sys.executable))], "operating system": host})
         parts.update({k: os.environ.get(k) for k in DEFAULTS})
     result = {}
+    node = {c["id"] for c in cfg.get("checks", []) if c["argv"][:5] ==
+            ["{python}", "-I", "-B", "{loom}/scripts/adapter.py", "node-test"]}
     for name in selected:
         group = cfg.get("check_inputs", {}).get(name, {})
         env = {k: os.environ.get(k) for k in group.get("variables", [])}
@@ -172,6 +174,9 @@ def measure(root, cfg, checks=None, *, local=False, parts=None):
         ws.need(None not in env.values() and None not in tools.values(),
                 "Missing declared variable or tool for " + name)
         value = extra[name][0] if local and name in extra else adapters[name]
+        if name in node:
+            tools["node"] = identity(_program(root, "node"))
+            env["NODE_OPTIONS"] = os.environ.get("NODE_OPTIONS")
         runner = identity(_program(root, value))
         if parts is not None:
             # An edited file is no difference between two terminals.

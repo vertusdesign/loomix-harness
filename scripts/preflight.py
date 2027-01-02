@@ -24,10 +24,10 @@ def validate(cfg, ids, files):
     fields = {"always", "required", "adapters", "areas"}
     need(isinstance(spec, dict) and fields <= set(spec) <= fields | {"isolated", "workers", "reuse", "tiers", "selection"}
          and ("selection" not in spec or spec["selection"] == "impact")
-         and strings(spec["required"]) and strings(spec["always"]) and spec["always"]
+         and strings(spec["required"]) and strings(spec["always"])
          and isinstance(spec["adapters"], list) and isinstance(spec["areas"], list),
-         "Check preflight in .loom/project.json. It needs the lists always, required, adapters and areas, and always "
-         "names at least one check. Optional are isolated, workers, reuse, tiers and selection, which can only be impact")
+         "Check preflight in .loom/project.json. It needs the lists always, required, adapters and areas. "
+         "Optional are isolated, workers, reuse, tiers and selection, which can only be impact")
     for name in spec["required"]:
         need(not name.casefold().startswith(".loom/local/")
              and not any(part.lower() in ws.IGNORE for part in name.split("/"))
@@ -45,9 +45,9 @@ def validate(cfg, ids, files):
         need(isinstance(area, dict) and set(area) == {"id", "paths", "tests", "depends"}
              and type(area["id"]) is str and re.fullmatch(r"[a-z0-9_-]{1,64}", area["id"])
              and area["id"] not in areas and strings(area["paths"]) and area["paths"]
-             and strings(area["tests"]) and area["tests"] and strings(area["depends"]),
+             and strings(area["tests"]) and strings(area["depends"]),
              "Each of preflight.areas needs only an id of its own, in lower case, and the lists paths, tests and "
-             "depends. Only depends can be empty")
+             "depends. Only tests and depends can be empty")
         areas[area["id"]] = area
         used.update(area["tests"])
     unknown = sorted(used - names) + sorted({d for a in areas.values() for d in a["depends"]} - areas.keys())
@@ -208,9 +208,20 @@ def selection(root, p, cfg, files, roots=()):
 
     spec = cfg.get("preflight", {})
     changed, fallback, comparison = changes(root, p, cfg, files, roots)
-    detail = impact(spec, changed, roots) if spec else {}
+    observed = {}
+    settings = cfg.get("components", {})
+    if spec and changed and settings.get("mode") == "native":
+        import component_map
+        import components
+        data = components.model(root, files, cfg)
+        observed = component_map.observed(data["edges"], changed, settings["sources"])
+        if set(settings["sources"]) - files.keys():
+            fallback = "missing-reader"
+    detail = impact(spec, changed.union(observed), roots) if spec else {}
+    if observed:
+        detail["observed"] = observed
     directed = spec.get("selection") == "impact"
-    if fallback == "inventory-change":
+    if fallback in ("inventory-change", "missing-reader"):
         reason = fallback
     elif not spec:
         reason = "no-map"
@@ -251,7 +262,10 @@ def selection(root, p, cfg, files, roots=()):
             include([name], "isolated-input")
     early = spec.get("adapters", [])
     all_ids = {c["id"] for c in early + cfg["checks"] + cfg["models"]}
-    if fallback:
+    # Keep real task requirements and mapped checks even if part of the change is unknown.
+    uncertain = (spec and not spec["always"] and not roots and p["level"] != "release"
+                 and fallback in ("no-change", "no-baseline", "unmapped-input", "inventory-change"))
+    if fallback and not uncertain:
         include(sorted(all_ids - reasons.keys()), "fallback/" + fallback)
     if roots and fallback == "required-input":
         comparison["advice"] = "A required input changed. Keep all checks, even when that path has a mapped area"
@@ -266,7 +280,7 @@ def selection(root, p, cfg, files, roots=()):
 
 def deferred_reader(cfg):
     spec = cfg.get("preflight", {})
-    if "reports" in cfg and spec.get("adapters") and spec.get("always"):
+    if "reports" in cfg and (spec.get("adapters") or spec.get("always") == []):
         if cfg["reports"]["check"] not in spec["always"]:
             return cfg["reports"]["check"]
 
@@ -288,7 +302,7 @@ def preview(root, p, cfg, files):
     selected = set(detail["reasons"])
     # Receipt validation cannot run before the native cut. Never drop a model or a final gate.
     deferred = selected & final_only(cfg)
-    if deferred_reader(cfg) in deferred:
+    if deferred_reader(cfg) in deferred and cfg["preflight"]["always"]:
         for model in cfg["models"]:
             selected.add(model["id"])
             detail["reasons"].setdefault(model["id"], []).append("native-model")
@@ -314,7 +328,7 @@ def feedback(root, p, cfg, files, summary=None):
         return dict(focused=False, reason="unavailable", advice="Inspect preflight, timings and admit status")
 
     selected = set(summary["selected"])
-    checks = set(p["checks"])
+    checks = set(p["checks"]) | set(p.get("final_scope", {}).get("excluded", []))
     eligible = checks - final_only(cfg)
     result = dict(selected=len(selected), project_checks=len(selected & checks), eligible_checks=len(eligible))
     policy = timing.policy_key(cfg, p["level"])
@@ -350,7 +364,8 @@ def feedback(root, p, cfg, files, summary=None):
             return answer("failed-attempt", "Inspect timings and reproduce the failing case first. If only the "
                           "environment was repaired, use preflight --trust HASH --reason environment")
     if not selected:
-        return answer("no-diagnostics", "Identify a reviewed project probe for the affected behavior")
+        return answer(summary["relevance"]["fallback"] or "no-diagnostics",
+                      "No diagnostic selected. Inspect any comparison gap before choosing checks")
     fallback = summary["relevance"]["fallback"]
     if fallback or (eligible and eligible <= selected):
         paths = summary["relevance"].get("unmapped") or []
@@ -377,9 +392,12 @@ def command(root, p, cfg, a, files):
         return dict(status="baseline", candidate=p["candidate"], admission=False)
     summary = preview(root, p, cfg, files)
     selected = set(summary["selected"])
-    need(selected, "No eligible diagnostics. Configure a cheap readiness adapter")
     advice = feedback(root, p, cfg, files, summary)
     summary["feedback"] = advice
+    if not selected:
+        if summary["relevance"]["fallback"] not in (None, "no-change"):
+            return dict(summary, status="unresolved")
+        return dict(summary, status="not-applicable")
     if not a.trust:
         return dict(summary, status="preview")
     if a.focused:

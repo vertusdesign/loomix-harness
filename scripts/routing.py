@@ -138,8 +138,15 @@ def register(sub):
 def brief_plan(p):
     """Only trim display, never the underlying plan, its gaps, or its binding."""
     result = {k: p[k] for k in ("candidate", "level", "profiles", "missing", "review")}
+    if "components" in p:
+        data = p["components"]
+        result["components"] = dict(mode=data["mode"], count=len(data["components"]),
+                                    fingerprint=data["fingerprint"], question=data["question"],
+                                    affected_tests=data["affected_tests"])
     if "feedback" in p:
         result["feedback"] = p["feedback"]
+    if "final_scope" in p:
+        result["final_scope"] = {k: p["final_scope"][k] for k in ("mode", "reason", "tier")}
     if "targets" in p:
         result["targets"] = p["targets"]
     if "execution" in p:
@@ -460,8 +467,9 @@ def command(root, a):
     def project(now):
         if (not now and set(a.intent) & BUILD and set(a.intent) <= MAPPED
                 and not a.risk and not a.level):
-            cfg = ws.config(root)
-            if "lite" in cfg:
+            policy = ws.read(root, ws.CONFIG)
+            if type(policy) is dict and "lite" in policy:
+                cfg = ws.config(root)
                 import lite
                 exclusions = set()
                 files = ws.inventory(root, exclusions=exclusions)
@@ -486,7 +494,8 @@ def command(root, a):
             lock = ws.read(root, ws.LOCK)
             if route_view:
                 p, cfg, original, files = route_view[0]
-                need(lock == original and cfg == ws.config(root), "Binding changed during routing")
+                policy = getattr(cfg, "original", cfg)
+                need(lock == original and policy == ws.read(root, ws.CONFIG), "Binding changed during routing")
             else:
                 files = {}
                 p, cfg = ws.plan(root, "release" if "release" in a.intent else a.level, snapshot=files)
@@ -494,9 +503,10 @@ def command(root, a):
             result = outside(_select(a, lock["discovery"], cfg, now, True), cfg, now)
             result["plan"] = compact(p, cfg, files)
             return result
-        cfg = ws.config(root)
+        files = ws.inventory(root, False)
+        cfg = ws.config(root, files)
         lock = ws.read(root, ws.LOCK)
-        current = ws.view(ws.project_names(ws.inventory(root, False)))
+        current = ws.view(ws.project_names(files))
         if not ws.compatible(lock, current):
             raise ws.Named(ws._drift(root, lock, current))
         if not ws.has_notice(ws.safe(root, ws.binding(root)).read_bytes()):

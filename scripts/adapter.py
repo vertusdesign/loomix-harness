@@ -61,6 +61,8 @@ def direct(argv):
     if args[:1] == ["unittest"]:
         flags = {"--start": "-s", "--pattern": "-p"}
         return [python, "-B", "-m", "unittest", "discover", *(flags.get(a, a) for a in args[1:])]
+    if args[:1] == ["node-test"]:
+        return ["node", "--test", "--test-reporter=tap", *args[1:]]
     if args[:1] == ["cases"]:
         return [python, "-B", "-m", "unittest", "discover", "-s", "tests"]
     if args[:1] == ["swift"]:
@@ -614,7 +616,33 @@ def _swift(report, ceiling=1):
     return xctest + testing
 
 
+def _node(name):
+    if (not re.fullmatch(r"[\w./-]+\.(?:test|spec)\.[mc]?js", name)
+            or name.startswith(("-", "/")) or ".." in Path(name).parts):
+        raise ValueError("Expected one relative Node test")
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        import check_inputs
+        node = check_inputs.launcher(Path.cwd(), "node")
+    finally:
+        sys.path.pop(0)
+    output = subprocess.run([node, "--test", "--test-reporter=tap", name], check=True,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    totals = re.findall(rb"^# (tests|pass|fail|skipped|todo|cancelled) (\d+)\r?$", output.stdout, re.M)
+    # Node can count an empty test file itself as a passing test.
+    cases = re.findall(rb"^ok [0-9]+ - (.+?)\r?$", output.stdout, re.M)
+    if not cases or all(Path(os.fsdecode(case)).name == Path(name).name for case in cases):
+        raise _Refused(20)
+    numbers = {k: int(v) for k, v in totals}
+    if (len(totals) != 6 or not numbers.get(b"tests") or numbers.get(b"tests") != numbers.get(b"pass")
+            or any(numbers.get(k) != 0 for k in (b"fail", b"skipped", b"todo", b"cancelled"))):
+        raise _Refused(20)
+    return numbers[b"pass"]
+
+
 def _run(argv):
+    if len(argv) == 2 and argv[0] == "node-test":
+        return _node(argv[1])
     with tempfile.TemporaryDirectory(prefix="loom-test-") as temp:
         expected = None
         if argv[0] == "unittest":

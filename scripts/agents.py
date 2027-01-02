@@ -49,7 +49,7 @@ FILES = set(
     "scripts/motion_player.js scripts/motion_player.css examples/motion.json examples/graphics.json examples/spatial.json "
     "tutorial/precision/card.py tutorial/precision/policy.json tutorial/precision/render.py "
     "tutorial/precision/tests/test_card.py "
-    "examples/dependencies.json tutorial/ltk_shadow.py tutorial/native_checks.py examples/retention.csv examples/retention.srt examples/chapters.txt examples/cuts.txt examples/outliers.json "
+    "examples/dependencies.json tutorial/native_checks.py examples/retention.csv examples/retention.srt examples/chapters.txt examples/cuts.txt examples/outliers.json "
     "examples/bills.json examples/bulk.json examples/architecture.json examples/assurance.json examples/capacity.json examples/trials.json "
     "SKILL.md README.md PROFILES.md SOURCES.md ATTRIBUTION.md CHANGELOG.md LICENSE GUIDE.html "
     "agents/openai.yaml scripts/probe.js examples/capture_ui.py skills/loom-ux/SKILL.md "
@@ -61,7 +61,7 @@ FILES.update(
     f"scripts/{stem}.py"
     for stem in (
         "agent_patterns signals media_check worker check_inputs ui_review voice ads outreach business motion motion_render motion_figma lite lite_stop edits catalogs "
-        "turns workarea incremental dependency_graph evidence_store retention outliers timeline actions_policy bills completion bulk watch architecture capacity assurance escalation trials delivery lanes admission precision calibration observation partitions resources combine "
+        "turns workarea incremental dependency_graph evidence_store retention outliers timeline actions_policy bills completion bulk watch architecture capacity assurance escalation trials delivery lanes admission precision calibration observation partitions final_scope components component_map necessity resources combine "
         "targets adapter agents benchmark bridges dashboard design execution flow gate github_read journal loom models orca profiles "
         "relay tokens workspace yamleer intake presence prose routing preflight timing receipts "
         "design_system localization study loomix model_policy spend harness escort parallel coordination performance impact"
@@ -71,7 +71,7 @@ FILES.update(
     f"references/{stem}.md"
     for stem in (
         "patterns recent-research media-check office cli-adapter workers check-inputs test-adapters render-audit ui-stress voice ads outreach business business-models motion motion-toolkit lite "
-        "incremental incremental-measurements dependency-graph ltk-adoption audience market decisions direction video browser bulk watch architecture refactor security optimize data-architecture infrastructure capacity model-trials assurance "
+        "incremental incremental-measurements dependency-graph components audience market decisions direction video browser bulk watch architecture refactor security optimize data-architecture infrastructure capacity model-trials assurance "
         "acceptance agents benchmark bootstrap bridges design engineering execution handoff macos memory orca "
         "plan product-design release research tokens transfer visual wff workflow writing yamleer intake presence routing "
         "targets design-system localization preflight accessibility teams budgets models performance impact delivery admission precision efficiency resources combine turns"
@@ -238,7 +238,7 @@ def _bind(root, selected, apply):
         )
         before = _rules(root, name)
         original = before or b""
-        block = (
+        previous = (
             "<!-- loomix-harness:agent-start -->\n"
             f"Read {primary} and follow local and nested rules. "
             "Use the trusted installed loomix-harness skill. Before editing, check "
@@ -246,12 +246,14 @@ def _bind(root, selected, apply):
             "Preserve stronger project checks. Verify authority for external actions separately.\n"
             "<!-- loomix-harness:agent-end -->"
         ).encode()
+        block = previous.replace(b"Before editing, check",
+                                 b"Decide whether acceptance applies first. Only for applicable work check")
         normalized = original.replace(b"\r\n", b"\n")
         markers = ws.binding_markers(normalized)
         if markers:
             need(
                 markers == 2 and (
-                    block in normalized or any(
+                    block in normalized or previous in normalized or any(
                         hashlib.sha256(match).hexdigest() in LEGACY_BINDINGS[primary]
                         for match in re.findall(
                             rb"<!-- loom-lite:agent-start -->.*?<!-- loom-lite:agent-end -->",
@@ -312,6 +314,16 @@ def _valid_id(key):
     return type(key) is str and bool(re.fullmatch("[0-9a-f]{64}", key))
 
 
+# Retired content is recognized only inside a stamped backup or destination.
+# Both LF and CRLF fingerprints are supported. Never copy it into a new kit.
+RETIRED = {
+    "458bf5a801c43d0cc318994b205c40c3c5d995868a14c2b726b11ebfb881e638",
+    "8a01a87431d22228c2e0b40c16d52f53dfabb34be52290737dc246e0d0c8333b",
+    "ce292086a1ead9accc0ca90139824718e7c7140c8a563abef3b45f27707125e0",
+    "ee5ff7c1bc4f245d2aee433f25aeb210ba08a9bd514f473a4dbd6fa0cebbfa36",
+}
+
+
 def _inspect(path, group):
     """Validate the whole managed tree before moving it, including unexpected files."""
     if not path.exists():
@@ -345,8 +357,12 @@ def _inspect(path, group):
             name = item.relative_to(path).as_posix()
             if name == STAMP or finder(item):
                 continue
-            need(name in FILES or name in FOLDERS, error + ". Unknown file: " + ascii(name)[1:-1])
             item = safe(path, name)
+            if name not in FILES and name not in FOLDERS:
+                need(group and re.fullmatch(r"(references/[\w.-]+\.md|tutorial/[\w.-]+\.py)", name)
+                     and item.is_file() and item.stat().st_size <= 1024 * 1024
+                     and ws.checksum(item) in RETIRED,
+                     error + ". Unknown file: " + ascii(name)[1:-1])
             if name in FOLDERS:
                 need(item.is_dir(), error)
                 walk(item)

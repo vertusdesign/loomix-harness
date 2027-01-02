@@ -38,6 +38,8 @@ def roles(p, cfg):
         return p["task"]["reviewers"]
     if p["review"]:
         return ["product", "technical"]
+    if "topology" in cfg.get("components", {}) and "delivery" not in cfg:
+        return []
     return ["product"] if {"delivery", "reports", "admission"} & set(cfg) else []
 
 
@@ -463,6 +465,11 @@ def command(root, a):
             import lanes
             combine.withdraw(root, cfg["delivery"])
             lanes.Queue(root, cfg["delivery"]).update("cancel")
+        if a.cause in ("environment", "evidence") and "final_scope" in cfg and "task" in p:
+            task = ws.read(root, flow.TASK)
+            book = flow.book(root, task)
+            if book.pop("scope_anchor", None):
+                flow.note(root, book, "invalidate final scope")
         if a.cause in ("environment", "evidence") and cfg.get("admission", {}).get("units"):
             import partitions
             ws.save(root, partitions.LOCAL, {"reset": True})

@@ -1,12 +1,12 @@
 # How much work did reuse avoid?
 
-Measure whole requests with [performance](performance.md). Measure the native controller separately to find out whether an optimization pays for itself. The numbers below cover a controlled local verification task, from starting the runner on prepared input through validating the resulting evidence. The [historical LTK comparison](ltk-adoption.md) includes a separate experiment on 11 real JavaScript inputs and the limits of that comparison.
+Measure whole requests with [performance](performance.md). Measure the native controller separately to find out whether an optimization pays for itself. The numbers below cover a controlled local verification task, from starting the runner on prepared input through validating the resulting evidence.
 
 ## Paired offline trial
 
 Run `python -I -B -X utf8 tutorial/native_checks.py --pairs 10` in the distribution root. Use only trusted code. The tutorial creates disposable copies, runs shipped CLI validators, exercises the small Python card module and uses simulated native witnesses. It operates on 13 groups with 15 cases per snapshot. The full arm executes all 13 groups. Each local change executes two groups and inherits eleven. The base-only trial retains twelve results and runs integration. It does not measure Git merge time.
 
-The table shows seconds on one Windows host with Python 3.13.15. Ten pairs per scenario alternate which arm goes first after a baseline and a confirming shadow run. Each arm uses the same target input and environment. Cells give p50 / p95 in that order. First means the first completed worker, CPU means parent process CPU time. See the LTK experiment for child CPU and peak memory.
+The table shows seconds on one Windows host with Python 3.13.15. Ten pairs per scenario alternate which arm goes first after a baseline and a confirming shadow run. Each arm uses the same target input and environment. Cells give p50 / p95 in that order. First means the first completed worker, CPU means parent process CPU time.
 
 | Task | Full elapsed | Enabled elapsed | Median reduction | First, full → enabled | CPU, full → enabled |
 |---|---:|---:|---:|---:|---:|
@@ -26,7 +26,7 @@ Both modes rejected an intentionally broken title function and an invalid chapte
 From the source repository run the following with an isolated interpreter.
 
 ~~~text
-python -I -B -X utf8 -m unittest discover -s tests -k test_dependency_graph -k test_incremental -k test_ltk_shadow -k test_combine -k test_resources
+python -I -B -X utf8 -m unittest discover -s tests -k test_dependency_graph -k test_incremental -k test_combine -k test_resources
 ~~~
 
 | Introduced difference | Required observation |

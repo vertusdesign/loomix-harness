@@ -144,7 +144,7 @@ def settle(root, t, b, files, cfg, a):
     except (ValueError, OSError, KeyError, TypeError):
         return left, False
     need(snapshot == files and current == cfg, "Files changed during archive. Inspect the task and retry")
-    if "lite" in cfg:
+    if {"lite", "final_scope"} & cfg.keys():
         # A later lite --advance has no task to check. Keep which files this seal accepted.
         record = dict(task=t["id"], candidate=p["candidate"], seal=proof["seal"], level=p["level"],
                       checkout=checkout(root), source=source(snapshot), engine=engine(), config=digest(current),
@@ -152,6 +152,8 @@ def settle(root, t, b, files, cfg, a):
         # Sources of the requirements were read with the plan. Nobody read other files from before the task.
         record.update(start=b.get("start_commit"), before_start=sorted(
             set(b.get("before_start", ())) - {r["source"] for r in t["requirements"]}))
+        if "final_scope" in cfg:
+            record["context"] = p["final_scope"]["context"]
         save(root, ACCEPTED, dict(record=record, checksum=digest(record)))
     return left, True
 
@@ -160,7 +162,7 @@ def source(files):
     return digest({k: v for k, v in files.items() if k != TASK})
 
 
-def accepted(root, files, cfg, plan):
+def accepted(root, files, cfg, plan, *, local_scope=False):
     """Does the last archived task hold a verified seal for exactly these files and rules?"""
     if not safe(root, ACCEPTED).is_file():
         return False
@@ -174,7 +176,8 @@ def accepted(root, files, cfg, plan):
     if (data["checksum"] != digest(record) or record["checkout"] != checkout(root)
             or record.get("inputs") != digest(plan["inputs"])
             or (record["source"], record["engine"], record["config"]) != (source(files), engine(), digest(cfg))
-            or not isinstance(before, list) or len(before) != 2 or covered_revision(root, cfg, before) != before):
+            or not isinstance(before, list) or not (len(before) == 2 or local_scope and not before)
+            or covered_revision(root, cfg, before) != before):
         return False
     # The task is gone, but the original run, native receipts and delivery ticket still have to hold.
     worker.ensure_clear(root)
@@ -927,16 +930,14 @@ def command(root, a):
                 reason="Check the Orca launch before continuing. Session " + ", ".join(pending),
             )
         else:
-            result = dict(
-                status(root, t, s["book"], inventory(root, exclusions=exclusions),
-                       config(root), a, exclusions), relay=summary
-            )
+            files = inventory(root, exclusions=exclusions)
+            result = dict(status(root, t, s["book"], files, config(root, files), a, exclusions), relay=summary)
         if getattr(a, "brief", False):
             return brief(t, s["book"], result, a, s, pending)
         return result
     b = book(root, t, moved=cmd == "archive")
     files = inventory(root, exclusions=exclusions)
-    cfg = config(root)
+    cfg = config(root, files)
     if cmd == "archive":
         path = CACHE + "archive/" + identifier(t["id"]) + ".json"
         need(a.task == t["id"] and string(a.reason), "Confirm task id and archive reason")
@@ -1019,6 +1020,9 @@ def command(root, a):
                 b["start_commit"] = start_commit(root)
                 if b["start_commit"]:
                     b["before_start"] = sorted(differing(root, b["start_commit"], files))
+                if "final_scope" in cfg:
+                    import final_scope
+                    b["scope_anchor"] = final_scope.anchor(root, files, cfg)
                 if "targets" in cfg:
                     b["target_policy"] = digest(cfg)
             b.setdefault("baseline", scope(files))

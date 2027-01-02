@@ -372,6 +372,22 @@ class Agents(unittest.TestCase):
         self.assertEqual((self.legacy / "SKILL.md").read_bytes(), b"legacy")
         self.assertFalse(self.shared.exists())
 
+    def test_retired_file_upgrade_and_rollback(self):
+        self.bundle()
+        options = ("--agent", "codex", "--apply")
+        self.run_agents(*options)
+        retired = "references/agents.md"
+        fingerprint = ws.checksum(self.shared / retired)
+        (ws.HOME / retired).unlink()
+        with patch.object(agents, "FILES", agents.FILES - {retired}):
+            with self.assertRaises(ValueError):
+                self.run_agents(*options)
+            with patch.object(agents, "RETIRED", {fingerprint}):
+                self.run_agents(*options)
+                self.assertFalse((self.shared / retired).exists())
+                self.run_agents(*options, "--rollback")
+                self.assertEqual(ws.checksum(self.shared / retired), fingerprint)
+
     def test_protect_foreign_and_modified_installations(self):
         source = self.bundle()
         options = ("--agent", "codex", "--apply")
@@ -548,7 +564,12 @@ class Agents(unittest.TestCase):
         self.assertNotIn(b"\n", local.read_bytes().replace(b"\r\n", b""))
         for name in dry["changed"]:
             self.assertIn(b"AGENTS.override.md", (self.root / name).read_bytes())
+        self.assertIn(b"Decide whether acceptance", local.read_bytes())
         self.assertFalse(self.run_agents(*args, "--apply")["applied"])
+        prior = local.read_bytes().replace(b"Decide whether acceptance applies first. Only for applicable work check", b"Before editing, check")
+        local.write_bytes(prior)
+        self.assertFalse(self.run_agents(*args, "--apply")["applied"])
+        self.assertEqual(local.read_bytes(), prior)
         self.assertEqual((self.root / ws.LOCK).read_bytes(), lock)
         with self.assertRaises(ValueError):
             ws.plan(self.root)

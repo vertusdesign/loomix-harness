@@ -153,6 +153,9 @@ def validate(record, p, cfg):
         type(record["checks"]) is dict and set(record["checks"]) == set(p["checks"]),
         "Check list changed",
     )
+    if "final_scope" in cfg:
+        need(digest(record.get("execution", {}).get("final_scope")) == digest(p["final_scope"]),
+             "Final scope changed")
     for k, v in record["checks"].items():
         counts(v, k)
     expected = {c["id"]: metrics(generate(c["graph"])) for c in cfg["models"]}
@@ -169,6 +172,9 @@ def run(root, p, cfg, trust, qualify, *, selected=None, reason="auto", source=No
     if selected is None:
         need("documentation review" not in p["missing"], "Confirm mapped documents before full tests")
     from delivery import admission
+    if selected is None and reason in ("regression", "environment"):
+        need(p.get("final_scope", {}).get("mode") != "impact",
+             "Request a full run before review. Record the uncertain risk and renew E1 and W1")
     protected = precheck.roles(p, cfg)
     stamp = None
     previous = precheck.current(root, p)
@@ -219,7 +225,7 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket,
     if "delivery" in cfg:
         record["delivery"] = ticket
     path = CACHE + key + ".json"
-    if "lite" in cfg:
+    if "lite" in cfg or "final_scope" in cfg and "task" not in p:
         from flow import ACCEPTED
         safe(root, ACCEPTED).unlink(missing_ok=True)
     save(root, path, {"status": "incomplete"})
@@ -250,7 +256,7 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket,
                     files = {}
                     need(plan(root, p["level"], snapshot=files)[0] == p, "Changed before checks")
                 parts = partitions.Plan(root, p, cfg, files, stamp or {}, reason, diagnostic=not qualify)
-                if qualify:
+                if qualify or "final_scope" in cfg and selected is None:
                     parts.shadow = shadow
                     parts.begin(record)
             if source is not None or "reports" in cfg and selected is None:
@@ -266,7 +272,7 @@ def _run(root, p, cfg, qualify, selected, reason, source, files, mapped, ticket,
         models = {c["id"]: c for c in cfg["models"]}
         early = {c["id"]: c for c in spec.get("adapters", [])}
         if selected is None:
-            order = deque(n for n in dict.fromkeys([*always, *checks, *models]) if n not in probed)
+            order = deque(n for n in dict.fromkeys([*always, *p["checks"], *models]) if n not in probed)
         else:
             names = dict.fromkeys([*always, *early, *checks, *models])
             order = deque(n for n in names if n in selected)
