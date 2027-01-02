@@ -372,6 +372,22 @@ class Agents(unittest.TestCase):
         self.assertEqual((self.legacy / "SKILL.md").read_bytes(), b"legacy")
         self.assertFalse(self.shared.exists())
 
+    def test_retired_file_upgrade_and_rollback(self):
+        self.bundle()
+        options = ("--agent", "codex", "--apply")
+        self.run_agents(*options)
+        retired = "references/agents.md"
+        fingerprint = ws.checksum(self.shared / retired)
+        (ws.HOME / retired).unlink()
+        with patch.object(agents, "FILES", agents.FILES - {retired}):
+            with self.assertRaises(ValueError):
+                self.run_agents(*options)
+            with patch.object(agents, "RETIRED", {fingerprint}):
+                self.run_agents(*options)
+                self.assertFalse((self.shared / retired).exists())
+                self.run_agents(*options, "--rollback")
+                self.assertEqual(ws.checksum(self.shared / retired), fingerprint)
+
     def test_protect_foreign_and_modified_installations(self):
         source = self.bundle()
         options = ("--agent", "codex", "--apply")

@@ -314,6 +314,16 @@ def _valid_id(key):
     return type(key) is str and bool(re.fullmatch("[0-9a-f]{64}", key))
 
 
+# Retired content is recognized only inside a stamped backup or destination.
+# Both LF and CRLF fingerprints are supported. Never copy it into a new kit.
+RETIRED = {
+    "458bf5a801c43d0cc318994b205c40c3c5d995868a14c2b726b11ebfb881e638",
+    "8a01a87431d22228c2e0b40c16d52f53dfabb34be52290737dc246e0d0c8333b",
+    "ce292086a1ead9accc0ca90139824718e7c7140c8a563abef3b45f27707125e0",
+    "ee5ff7c1bc4f245d2aee433f25aeb210ba08a9bd514f473a4dbd6fa0cebbfa36",
+}
+
+
 def _inspect(path, group):
     """Validate the whole managed tree before moving it, including unexpected files."""
     if not path.exists():
@@ -347,8 +357,12 @@ def _inspect(path, group):
             name = item.relative_to(path).as_posix()
             if name == STAMP or finder(item):
                 continue
-            need(name in FILES or name in FOLDERS, error + ". Unknown file: " + ascii(name)[1:-1])
             item = safe(path, name)
+            if name not in FILES and name not in FOLDERS:
+                need(group and re.fullmatch(r"(references/[\w.-]+\.md|tutorial/[\w.-]+\.py)", name)
+                     and item.is_file() and item.stat().st_size <= 1024 * 1024
+                     and ws.checksum(item) in RETIRED,
+                     error + ". Unknown file: " + ascii(name)[1:-1])
             if name in FOLDERS:
                 need(item.is_dir(), error)
                 walk(item)
