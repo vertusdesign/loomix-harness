@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import posixpath
 import re
 import stat
 import sys
@@ -498,11 +499,12 @@ def _unittest(root, name):
     """Recognize candidate test methods without loading a project module or assuming its base class name."""
     import ast
     import adapter
+    from component_map import parse
     path = safe(root, name)
     if path.stat().st_size > 4 * 1024 * 1024:
         return False
     try:
-        tree = ast.parse(path.read_bytes())
+        tree = parse(path.read_bytes())
         declarations = adapter._Declarations(path)
         declarations.visit(tree)
     except (ValueError, SyntaxError, RecursionError):
@@ -572,6 +574,18 @@ def init(root, profiles, goal, floor, execution=None):
         directory.rmdir()
         raise
     return lock
+
+
+def named(root, name):
+    """A path as the inventory spells it, also when it was given as ./name or as a full path."""
+    name = name.replace("\\", "/")
+    base = root.as_posix().rstrip("/") + "/"
+    return posixpath.normpath(name[len(base):] if name.startswith(base) else name)
+
+
+def settings(cfg):
+    """What the project itself decided. Checks and areas that Loomix derives follow from the files."""
+    return getattr(cfg, "original", cfg)
 
 
 def config(root, files=None):
@@ -756,7 +770,9 @@ def _plan(root, requested, files, cfg, *, current=None, exclusions=()):
     checks = cfg["checks"]
     gaps = sorted(set(required) - covered)
     if cfg.get("components", {}).get("unsupported"):
-        gaps.append("review unsupported test runners with components")
+        names = cfg["components"]["unsupported"]
+        gaps.append("review unsupported test runners with components: " + ", ".join(names[:3])
+                    + (" and %d more" % (len(names) - 3) if len(names) > 3 else ""))
     if "stateful" in profiles and not cfg["models"]:
         gaps.append("state model")
     if not cfg["goal"].strip():

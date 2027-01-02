@@ -386,9 +386,9 @@ def evidence(root, p, cfg, command, candidate=None, reviewer=None, finding=None,
     if precheck.roles(p, cfg):
         frozen = precheck.frozen(root, p, cfg, promoted=command in ("verify", "release"))
         need(obj["record"].get("freeze") == digest(frozen), "Invalid or superseded pre-review")
-        if "admission" in cfg:
-            import partitions
-            partitions.verify(root, p, cfg, obj["record"])
+    if "admission" in cfg:
+        import partitions
+        partitions.verify(root, p, cfg, obj["record"])
     verify_reports(root, cfg, obj["record"])
     from delivery import recheck
     recheck(root, cfg, obj["record"], command)

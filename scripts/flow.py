@@ -20,6 +20,7 @@ from workspace import (
     portable,
     read,
     safe,
+    settings,
     same,
     save,
     told,
@@ -313,14 +314,22 @@ def facts(root, t, files, cfg):
     need(type(t["presentation"]) is list, "Invalid presentation paths")
     need(not t["two_pass"] or mode == "FULL", "TWO_PASS requires FULL")
     need(not t["recipient"] or mode == "FULL", "Cross-project work requires FULL")
-    checks = {c["id"] for c in cfg["checks"] + cfg["models"]}
+    checks = {c["id"] for c in cfg["checks"] + cfg["models"]} | cfg.get("components", {}).get("names", {}).keys()
     need(type(t["requirements"]) is list and t["requirements"], "No requirements")
     ids, sources = set(), {}
     for r in t["requirements"]:
         key = identifier(r["id"])
+        for path in cfg.get("components", {}).get("unsupported", []):
+            import components
+            need(r.get("check") in checks or components.identifier(path) != r.get("check"),
+                 "%s names the check of %s. This file cannot run on its own now. Look for a test outside a class, a test "
+                 "name that appears twice or a class without a base" % (key, ascii(path)[1:-1]))
         need(type(r.get("check")) is not str or r["check"] in checks,
-             "%s names the check %s, which .loom/project.json does not define. Defined: %s"
-             % (key, ascii(r["check"])[:80], ", ".join(sorted(checks)) or "none yet"))
+             ("%s names the check %s, which no longer exists. Each test file is a check of its own here and unit means "
+              "all of them. Defined: %s" if "topology" in cfg.get("components", {}) else
+              "%s names the check %s, which .loom/project.json does not define. Defined: %s")
+             % (key, ascii(r["check"])[:80], ", ".join(sorted(checks)[:20])
+                + (" and %d more" % (len(checks) - 20) if len(checks) > 20 else "") or "none yet"))
         need(
             set(r) == {"id", "text", "source", "expect", "check"}
             and key not in ids
@@ -365,7 +374,7 @@ def facts(root, t, files, cfg):
         k: t[k]
         for k in ("id", "owner", "mode", "risks", "recipient", "design", "two_pass", "requirements")
     }
-    return digest([selected, sources, cfg, engine(), files.get(".loom/design.json")]), ids, sources
+    return digest([selected, sources, settings(cfg), engine(), files.get(".loom/design.json")]), ids, sources
 
 
 def author(a):
@@ -446,6 +455,7 @@ def plan_stamp(e, t, baseline):
 
 def rules(cfg, sources):
     """Digests of what E1 binds besides the task. A later reader sees which of it changed, but not how."""
+    cfg = settings(cfg)
     config = {key: digest(value) for key, value in cfg.items() if key not in ("checks", "models")}
     config.update({"%s/%s" % (key, c["id"]): digest(c) for key in ("checks", "models") for c in cfg[key]})
     return dict(config=config, sources={name: digest(value) for name, value in sources.items()})
@@ -1367,6 +1377,12 @@ def handoff(root, p, cfg):
 
     proof = evidence(root, p, cfg, "verify")
     t = read(root, TASK)
+    checks = dict(proof["checks"])
+    from components import proofs
+    for name in {r["check"] for r in t["requirements"]} - checks.keys() - proof["models"].keys():
+        # The recipient knows no default suite, so its parts travel as one result.
+        parts = [checks[k] for k in proofs(cfg, name)]
+        checks[name] = {k: sum(part[k] for part in parts) for k in parts[0]}
     body = dict(
         id=t["id"],
         requirements=t["requirements"],
@@ -1374,7 +1390,7 @@ def handoff(root, p, cfg):
         W2="PASS",
         candidate=p["candidate"],
         seal=proof["seal"],
-        checks=proof["checks"],
+        checks=checks,
         models=proof["models"],
         artifacts=p["artifacts"],
         facts=p["task"]["E1"],

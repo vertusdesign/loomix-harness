@@ -7,7 +7,7 @@ import sys
 from contextlib import contextmanager, ExitStack
 from datetime import datetime, timezone
 
-from workspace import CACHE, VERSION, digest, read, safe, replace
+from workspace import CACHE, VERSION, digest, read, safe, settings, replace
 
 LOG = CACHE + "timings.json"
 REASONS = ("auto", "first", "fix", "review", "integration", "environment", "retry", "scope", "regression")
@@ -25,7 +25,7 @@ def task_key(task):
 
 
 def policy_key(cfg, level):
-    return digest([VERSION, sys.version, sys.platform, sys.executable, cfg, level])
+    return digest([VERSION, sys.version, sys.platform, sys.executable, settings(cfg), level])
 
 
 def valid(row):

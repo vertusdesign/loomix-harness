@@ -114,7 +114,9 @@ def requirements(p, wf, proof):
     stale = wf.get("state") == "STALE"
     for r in map(obj, items(wf.get("requirements"))):
         key, check = str(r.get("id", "—")), str(r.get("check", "—"))
-        result = obj(proof.get("checks")).get(check) or obj(proof.get("models")).get(check)
+        passed = obj(proof.get("checks"))
+        # The default suite can consist of one check per test file. A proof exists only if all of them passed.
+        result = passed.get(check) or obj(proof.get("models")).get(check) or check.startswith("unit") and passed
         state = "stale" if stale else "warn" if key in flagged else "pass" if result else "wait"
         rows.append((state, [f'<b>{esc(key)}</b><strong>{esc(r.get("text"))}</strong>'
                              f'<small>{esc(r.get("source"))}</small>', esc(r.get("expect")),

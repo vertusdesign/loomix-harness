@@ -109,10 +109,10 @@ class Iteration(Fixture):
         good = self.cfg["preflight"]
         area = good["areas"][0]
         for change, said in (
-                (dict(always=[]), "always names at least one check"),
+                (dict(always="save"), "It needs the lists always"),
                 (dict(required=["gone.txt"]), "outside this candidate: gone.txt"),
                 (dict(adapters=[dict(id="Lint", argv=["x"])]), "Each of preflight.adapters"),
-                (dict(areas=[dict(area, tests=[])]), "Only depends can be empty"),
+                (dict(areas=[dict(area, paths=[])]), "Only tests and depends can be empty"),
                 (dict(areas=[dict(area, tests=["nope"])]), "does not exist: nope"),
                 (dict(areas=[dict(area, depends=["nowhere"])]), "does not exist: nowhere"),
                 (dict(always=["save"]), "these early adapters: lint")):

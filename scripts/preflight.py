@@ -141,7 +141,7 @@ def impact(spec, changed, roots=()):
 
 
 def snapshot(root, cfg, files, *, engine=None):
-    stamp = dict(checkout=ws.checkout(root), engine=engine or ws.engine(), config=digest(cfg))
+    stamp = dict(checkout=ws.checkout(root), engine=engine or ws.engine(), config=digest(ws.settings(cfg)))
     return dict(stamp, files=files, digest=digest([stamp, files]))
 
 
@@ -252,7 +252,9 @@ def selection(root, p, cfg, files, roots=()):
 
     areas = set(budget["areas"])
     include(spec.get("always", []), "always")
-    include(p.get("task", {}).get("requirements", {}).values(), "requirement")
+    import components
+    for check in p.get("task", {}).get("requirements", {}).values():
+        include(components.proofs(cfg, check), "requirement")
     for area in spec.get("areas", []):
         if area["id"] in areas:
             include(area["tests"], "area/" + area["id"])
@@ -273,7 +275,8 @@ def selection(root, p, cfg, files, roots=()):
         comparison["advice"] = "A hidden path at the project root changed. Review the settings and keep all checks"
     elif roots and detail["unmapped"]:
         # An open task keeps the map from its first E1. It cannot move its own comparison point.
-        comparison["advice"] = UNMAPPED + (" The next task can then use it" if "task" in p else REBASE)
+        comparison["advice"] = "No test is known to read the unmapped paths, so every check counts. No setting is needed." if (
+            "topology" in cfg.get("components", {})) else UNMAPPED + (" The next task can then use it" if "task" in p else REBASE)
     detail.update(fallback=fallback, reasons=reasons, **comparison)
     return reason, budget, detail, all_ids
 
@@ -369,7 +372,8 @@ def feedback(root, p, cfg, files, summary=None):
     fallback = summary["relevance"]["fallback"]
     if fallback or (eligible and eligible <= selected):
         paths = summary["relevance"].get("unmapped") or []
-        unknown = "No area in preflight.areas covers %s%s. " % (
+        unknown = ("No test is known to read %s%s, so the final run takes every check. No setting is needed. "
+                   if "topology" in cfg.get("components", {}) else "No area in preflight.areas covers %s%s. ") % (
             ", ".join(paths[:3]), " and %d more" % (len(paths) - 3) if len(paths) > 3 else "") if paths else ""
         return answer(fallback or "all-checks",
                       unknown + "Start with a small native probe. Justify broad checks separately")

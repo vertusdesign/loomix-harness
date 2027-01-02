@@ -385,12 +385,13 @@ class Plan:
         impact = scope.get("impact", {})
         spec = cfg.get("preflight", {})
         requirements = p.get("task", {}).get("requirements", {})
+        import components
         mutations = scope.get("mutations", {})
         covers = {c["id"]: c["covers"] for c in cfg["checks"]}
         reasons = {}
         for name in sorted(names):
             basis = {}
-            links = [r for r, check in requirements.items() if check == name]
+            links = [r for r, check in requirements.items() if name in components.proofs(cfg, check)]
             if links:
                 basis["requirements"] = sorted(links)
             areas = {a["id"]: impact["inputs"][a["id"]] for a in spec.get("areas", [])
@@ -524,7 +525,8 @@ class Plan:
 
 def execution_digest(record):
     data = record["execution"]
-    return digest([record["run"], record["freeze"], {k: v for k, v in data.items() if k != "digest"}])
+    # Without a required review before the run there is no freeze to bind.
+    return digest([record["run"], record.get("freeze"), {k: v for k, v in data.items() if k != "digest"}])
 
 
 def verify(root, p, cfg, record):
