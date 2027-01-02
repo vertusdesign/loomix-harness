@@ -12,7 +12,7 @@ Trace each proposed test, mutation and review to a failure it can detect. A grou
 
 ### Optional intake advice
 
-No command is required to make this decision. In a trusted Git worktree, `loomix need --base COMMIT --guide docs/help.md` compares the worktree with an exact reviewed commit. Supply only guides already known to be inert. Confirm there are no excluded inputs, active managed obligations, generated consumers, changed instructions or delivery requirements. Git can omit ignored files. A textual comparison cannot establish meaning. Use `--trigger "Changed recovery contract"` to identify a binding reason, or `loomix need --advice` for a read-only question.
+No command is required to make this decision. In a trusted Git worktree, `loomix need --base COMMIT --guide docs/help.md` compares the worktree with an exact reviewed commit. Supply only guides already known to be inert. Confirm there are no excluded inputs, active managed obligations, generated consumers, changed instructions or delivery requirements. Git can omit ignored files. A textual comparison cannot establish meaning. A sentence with a number or a negation must stay as it is. Otherwise the change is returned for inspection. Use `--trigger "Changed recovery contract"` to identify a binding reason, or `loomix need --advice` for a read-only question.
 
 The result is advisory. `required: false` means no acceptance for the stated scope. An unknown result calls for inspection. A true result starts reasoning about checks. None authorizes transfer, changes existing evidence or permits bypassing a project gate. Use the native decision where available. If no checks apply, stop here.
 
