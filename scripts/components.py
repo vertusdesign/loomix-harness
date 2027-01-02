@@ -1,6 +1,7 @@
 """Infer test ownership from the live inventory. Reviewed project commands retain control."""
 from pathlib import PurePosixPath as Path
 import re
+from copy import deepcopy
 
 import component_map as graph
 import workspace as ws
@@ -17,7 +18,30 @@ def register(sub):
 
 
 class Effective(dict):
-    """Share a graph only within one inventory read. Keep it out of policy serialization."""
+    """Share a graph within one inventory read and distinguish derived values from edits."""
+
+    def __init__(self, original, root, files):
+        super().__init__(original)
+        self.original = deepcopy(original)
+        self.inventory = files
+        self.graph = model(root, files)
+        self.derived = {}
+
+    def derive(self, **fields):
+        self.derived.update(deepcopy(fields))
+        self.update(fields)
+        return self
+
+    def project(self):
+        # Round-trip explicit edits without freezing today's inferred graph into policy.
+        result = dict(self)
+        for key, value in self.derived.items():
+            if key in result and result[key] == value:
+                if key in self.original:
+                    result[key] = self.original[key]
+                else:
+                    del result[key]
+        return result
 
 
 def model(root, files, cfg=None):
@@ -88,23 +112,21 @@ def configure(root, cfg, files=None):
             and "final_scope" not in cfg) or
             (set(settings) == {"mode", "defaults"} and settings["mode"] == "auto"
              and isinstance(settings["defaults"], str))), "Invalid component policy")
-    if files is None:
-        files = ws.inventory(root, False)
-    cfg = Effective(cfg)
-    cfg.inventory = files
-    cfg.graph = model(root, files)
     if settings["mode"] == "native":
-        return cfg
+        return cfg if files is None else Effective(cfg, root, files)
     if (cfg["checks"] not in ([], [STANDARD]) or ws.digest(cfg["checks"]) != settings["defaults"]
             or cfg["models"] or cfg["artifacts"] or cfg.get("execution", {}).get("hosted") or
             set(cfg) & {"preflight", "admission", "final_scope", "reports", "targets", "lite", "completion", "check_inputs", "resources", "delivery", "engineering"}):
         return cfg
+    if files is None:
+        files = ws.inventory(root, False)
+    cfg = Effective(cfg, root, files)
     data = cfg.graph
     names = set(ws.project_names(files))
     units, gaps = automatic(root, names, data)
     gaps += data["mutation_tools"] + [p for p in data["issues"] if Path(p).name == "package.json"]
     if not units:
-        return dict(cfg, components=dict(settings, unsupported=sorted(gaps))) if gaps else cfg
+        return cfg.derive(components=dict(settings, unsupported=sorted(gaps))) if gaps else cfg
     always, areas, checks = [], [], []
     for path, (language, args) in units.items():
         key = "unit-" + ws.digest(path)[:16]
@@ -119,17 +141,16 @@ def configure(root, cfg, files=None):
         if set(sources) & set(data["issues"]) or len(sources) == 1:
             always.append(key)
     if not areas:
-        return dict(cfg, components=dict(settings, unsupported=sorted(gaps)))
+        return cfg.derive(components=dict(settings, unsupported=sorted(gaps)))
     required = sorted(n for n in names if Path(n).name in graph.MANIFESTS or
                       Path(n).name in {"conftest.py", "__init__.py", "package-lock.json"})
     early = dict(selection="impact", required=required, always=always, areas=areas,
                  tiers={a["id"]: "module" for a in areas}, adapters=[])
     policy = dict(settings, topology=data["fingerprint"], unsupported=sorted(gaps))
-    cfg.update(components=policy, preflight=early, checks=checks)
+    cfg.derive(components=policy, preflight=early, checks=checks)
     candidates = [c["id"] for c in checks if c["id"] not in always]
     if candidates and len(checks) > 1 and not gaps:
-        cfg["admission"] = {}
-        cfg["final_scope"] = dict(selectable=candidates, mutations={}, controls=[".loom/*"])
+        cfg.derive(admission={}, final_scope=dict(selectable=candidates, mutations={}, controls=[".loom/*"]))
     return cfg
 
 

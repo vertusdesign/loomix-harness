@@ -204,6 +204,10 @@ def replace(root, name, data):
 
 
 def save(root, name, value):
+    if name == CONFIG and isinstance(value, dict) and type(value) is not dict:
+        import components
+        if isinstance(value, components.Effective):
+            value = value.project()
     replace(
         root,
         name,

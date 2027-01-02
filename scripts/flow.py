@@ -743,16 +743,14 @@ def command(root, a):
                 reason="Check the Orca launch before continuing. Session " + ", ".join(pending),
             )
         else:
-            result = dict(
-                status(root, t, s["book"], inventory(root, exclusions=exclusions),
-                       config(root), a, exclusions), relay=summary
-            )
+            files = inventory(root, exclusions=exclusions)
+            result = dict(status(root, t, s["book"], files, config(root, files), a, exclusions), relay=summary)
         if getattr(a, "brief", False):
             return brief(t, s["book"], result, a, s, pending)
         return result
     b = book(root, t, moved=cmd == "archive")
     files = inventory(root, exclusions=exclusions)
-    cfg = config(root)
+    cfg = config(root, files)
     if cmd == "archive":
         path = CACHE + "archive/" + identifier(t["id"]) + ".json"
         need(a.task == t["id"] and string(a.reason), "Confirm task id and archive reason")

@@ -126,6 +126,34 @@ class Components(TestCase):
         self.cli("init")
         self.assertTrue(self.cli("plan")["missing"])
 
+    def test_idle_route_scans_once(self):
+        import workspace as ws
+        import test_flow
+        from unittest.mock import patch
+        self.pair()
+        self.cli("init", "--goal", "Route once")
+        with patch.object(ws, "inventory", wraps=ws.inventory) as scan:
+            test_flow.Work.cli(self, "route", "change", "--with-plan")
+            self.assertEqual(scan.call_count, 1)
+
+    def test_save_keeps_auto_policy_live(self):
+        import workspace as ws
+        self.pair()
+        self.cli("init")
+        original = ws.read(self.root, ws.CONFIG)
+        view = ws.config(self.root)
+        self.assertIn("final_scope", view)
+        view["profiles"].append("docs")
+        ws.save(self.root, ws.CONFIG, view)
+        self.assertEqual(ws.read(self.root, ws.CONFIG), dict(original, profiles=["docs"]))
+        self.put("right.py", "from left import number")
+        updated = ws.config(self.root)
+        self.assertTrue(all("left.py" in a["paths"] for a in updated["preflight"]["areas"]))
+        updated["checks"] = [dict(id="custom", covers=["regression"], argv=["{python}", "-V"])]
+        ws.save(self.root, ws.CONFIG, updated)
+        self.assertEqual(ws.config(self.root)["checks"], updated["checks"])
+        self.assertNotIn("preflight", ws.config(self.root))
+
     def test_real_final_selection(self):
         self.finish_pair(2)
 
