@@ -103,6 +103,35 @@ class AdapterTests(unittest.TestCase):
         self.write("    def test_good(self): pass\n", "other/test_bad.py")
         self.invoke("unittest", "--start", "tests", passed=2)
 
+    def test_one_file_of_a_package(self):
+        folder = self.root / "tests/inner"
+        folder.mkdir()
+        for name in ("tests/__init__.py", "tests/inner/__init__.py", "src/store.py", "tests/inner/near.py"):
+            (self.root / name).parent.mkdir(exist_ok=True)
+            (self.root / name).write_text("value = 1\n", encoding="utf8")
+        self.write("    def test_one(self):\n        from . import value\n        from .near import value\n"
+                   "        import near, store, tests.inner\n", "inner/test_sample.py")
+        self.write("    def test_bug(self): self.fail()\n")
+        place = ("unittest", "--start", "tests/inner", "--pattern", "test_sample.py")
+        self.invoke(*place, "--top", ".", passed=1)
+        self.invoke(*place, "--top", "tests/inner")  # A relative import needs its package.
+        self.invoke(*place, "--top", "src")
+        # Helpers stay within reach in every folder up to the project. load_tests gets its pattern.
+        (self.root / "tests/above.py").write_text("value = 1\n", encoding="utf8")
+        (folder / "test_near.py").write_text(
+            "import unittest, above\ndef load_tests(loader, tests, pattern):\n    assert pattern == 'test_near.py'\n"
+            "    return tests\nclass Near(unittest.TestCase):\n    def test_near(self): pass\n", encoding="utf8")
+        self.invoke("unittest", "--start", "tests/inner", "--top", ".", "--pattern", "test_near.py", passed=1)
+        # The file of the same name below does not count for the one above.
+        self.write("    def test_ok(self): pass\n")
+        self.write("    def test_bug(self): self.fail()\n", "inner/test_sample.py")
+        self.invoke("unittest", "--start", "tests", "--top", ".", "--pattern", "test_sample.py", passed=1)
+        self.invoke("unittest", "--start", "tests", "--top", ".")
+        for body in ("raise unittest.SkipTest('later')\n", "import missing\n", "def (\n"):
+            (self.root / "tests/test_sample.py").write_text("import unittest\n" + body + "class A(unittest.TestCase):\n"
+                                                            "    def test_a(self): pass\n", encoding="utf8")
+            self.invoke("unittest", "--start", "tests", "--top", ".", "--pattern", "test_sample.py")
+
     def test_stale_bytecode(self):
         self.write("    def test_one(self): self.assertTrue(True)\n")
         path = self.root / "tests/test_sample.py"

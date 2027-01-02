@@ -1,4 +1,5 @@
 """Infer test ownership from the live inventory. Reviewed project commands retain control."""
+import ast
 from pathlib import PurePosixPath as Path
 import re
 from copy import deepcopy
@@ -7,6 +8,11 @@ import component_map as graph
 import workspace as ws
 
 ADAPTER = ["{python}", "-I", "-B", "{loom}/scripts/adapter.py"]
+SHOWN = 12
+# Names that announce tests.
+CASES = re.compile(r"(?:^|_)tests?(?:_|$)|Tests?(?=[A-Z_]|$)|Cases?(?=[A-Z_]|$)|(?:Checks|Suite)$")
+SUITES = re.compile(r"(?:Tests?|Checks|Suite)$")
+MAKERS = {"namedtuple", "TypeVar", "NewType"}
 STANDARD = dict(id="unit", covers=["python", "regression"],
                 argv=ADAPTER + ["unittest", "--start", "tests"])
 
@@ -64,7 +70,10 @@ def model(root, files, cfg=None):
 def question(reasons):
     if not reasons:
         return None
-    return dict(uncertainty=sorted(set(reasons)),
+    reasons = sorted(set(reasons))
+    if len(reasons) > SHOWN:  # A large project would repeat hundreds of lines in every plan.
+        reasons[SHOWN:] = ["%d more. See graph.issues in loomix components" % (len(reasons) - SHOWN)]
+    return dict(uncertainty=reasons,
                 ask="Which boundary or observable result should govern this change?",
                 options=["Confirm the affected consumer and a control for it",
                          "Keep the existing broader evidence for this decision",
@@ -73,29 +82,148 @@ def question(reasons):
                                "example first. Keep required checks until the boundary is demonstrated.")
 
 
+def idle(tree, own):
+    """A helper such as tests/test_data.py that certainly holds no test needs no runner.
+
+    Only definitions, imports and plain values qualify. Anything that runs, decorates a test class or can bring a
+    test class along counts as a possible test. own tells whether a module or name belongs to the project and
+    something behind this file uses unittest."""
+    def root(node):
+        while isinstance(node, ast.Attribute):
+            node = node.value
+        return getattr(node, "id", "")
+
+    brought = {item.asname or item.name.split(".")[0]: getattr(node, "module", None) or item.name
+               for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom)) for item in node.names}
+
+    def value(target, content, cased):
+        if not isinstance(target, ast.Name):
+            return isinstance(target, ast.Tuple) and all(value(item, None, cased) for item in target.elts)
+        if target.id.startswith(("test", "runTest", "load_tests")) or CASES.search(target.id):
+            return False
+        # Parser = build(...) can create a class, and so can a call inside a test class.
+        made = isinstance(content, (ast.Call, ast.Name, ast.Attribute)) and root(getattr(content, "func", content)) not in MAKERS
+        return not made or not (cased or re.match(r"[A-Z]+[a-z]", target.id))
+
+    def helper(body, cased=False):
+        for node in body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if node.name.startswith(("test", "load_tests", "runTest")):
+                    return False
+            elif isinstance(node, ast.ClassDef):
+                bases = [getattr(base, "attr", getattr(base, "id", "")) for base in node.bases]
+                case = any(name.endswith("TestCase") for name in bases)
+                if (any(not name or SUITES.search(name) or root(base) in brought and own(brought[root(base)])
+                        for name, base in zip(bases, node.bases))
+                        or case and (node.decorator_list or node.keywords
+                                     or not any(isinstance(item, ast.FunctionDef) for item in node.body))
+                        or not helper(node.body, case)):
+                    return False
+            elif isinstance(node, ast.ImportFrom):
+                mine = own("." * node.level + (node.module or ""))
+                if any(item.name == "*" or item.name == "load_tests" or (item.name[:1].isupper() and not item.name.isupper()
+                       if mine else SUITES.search(item.name)) for item in node.names):
+                    return False
+            elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+                if not all(value(target, node.value, cased) for target in getattr(node, "targets", [getattr(node, "target", None)])):
+                    return False
+            elif isinstance(node, ast.Try):
+                if not all(helper(part, cased) for part in (node.body, node.orelse, node.finalbody,
+                                                            *(item.body for item in node.handlers))):
+                    return False
+            elif isinstance(node, ast.If):
+                if not (helper(node.body, cased) and helper(node.orelse, cased)):
+                    return False
+            elif not (isinstance(node, (ast.Import, ast.Pass)) or isinstance(node, ast.Expr)
+                      and isinstance(node.value, ast.Constant)):
+                return False
+        return True
+
+    return helper(tree.body)
+
+
+def place(tree, names, start):
+    """Where Python has to start: the tests folder as usual, or outside the package if the file needs that."""
+    top = start
+    while str(top / "__init__.py") in names and top.name.isidentifier() and top.name not in ("test", "tests"):
+        top = top.parent
+    outer = top
+    while str(outer / "__init__.py") in names and outer.name.isidentifier():
+        outer = outer.parent
+    if outer == top or tree is None:
+        return top
+    depth = len(start.relative_to(top).parts)
+
+    def there(base, parts):
+        path = str(base.joinpath(*parts))
+        return path + ".py" in names or path + "/__init__.py" in names
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level > depth:
+            return outer
+        for name in ([node.module or ""] if isinstance(node, ast.ImportFrom) and not node.level else
+                     [item.name for item in node.names] if isinstance(node, ast.Import) else []):
+            parts = name.split(".")
+            # tests/shop must not hide the product package shop.
+            if there(top, parts[:1]) and not there(top, parts) and any(there(base, parts) for base in (outer, Path("."), Path("src"))):
+                return outer
+    return top
+
+
+def proofs(cfg, check):
+    """A task keeps its words when test files come or go. In it unit means the whole default suite."""
+    return cfg.get("components", {}).get("names", {}).get(check, [check])
+
+
+def identifier(path):
+    """Show which file a check runs. The digest keeps files with the same name apart."""
+    slug = re.sub(r"[^a-z0-9_]+", "-", Path(path).name.split(".")[0].lower()).strip("-")[:40]
+    return "unit-" + (slug + "-" if slug else "") + ws.digest(path)[:8]
+
+
 def automatic(root, names, data):
     """Give each independently discoverable suite its own trusted runner."""
     units, gaps = {}, []
+    local = {part for path in names if path.endswith(".py") for part in Path(path).with_suffix("").parts}
+    testing = {}
+
+    def tested(path):
+        """Does this source or anything that it reads use unittest?"""
+        for item in graph.inputs(data["edges"], [path]):
+            if item != path and item.endswith(".py"):
+                if item not in testing:
+                    testing[item] = b"TestCase" in ws.safe(root, item).read_bytes()
+                if testing[item]:
+                    return True
+        return False
+
+    # Python also runs a test that stands in the __init__.py of a package of tests.
+    gaps += [path for path in sorted(names) if Path(path).name == "__init__.py" and {"test", "tests"} & set(Path(path).parts)
+             and re.search(rb"(?m)^\s*(?:async\s+)?def\s+(?:test|load_tests\b)", ws.safe(root, path).read_bytes())]
     for path in data["tests"]:
         name = Path(path)
-        if (name.suffix == ".py" and name.name.startswith("test")
-                and ("tests" in name.parts[:-1] or name.parent == Path("."))):
-            start = name.parent
-            while start != Path(".") and start.name != "tests" and str(start / "__init__.py") in names:
-                start = start.parent
-            if (not re.fullmatch(r"test\w*\.py", name.name) or not ws._unittest(root, path)
-                    or str(name.parent).startswith("-") or any(
-                        other != path and Path(other).name == name.name and start in Path(other).parents
-                        for other in names)):
+        if name.suffix == ".py":
+            try:
+                tree = graph.parse(ws.safe(root, path).read_bytes())
+            except SyntaxError:
+                tree = None  # Its own check shows the mistake while somebody edits the file.
+            except (ValueError, RecursionError):
                 gaps.append(path)
                 continue
-            units[path] = ("python", ["unittest", "--start", str(start), "--pattern", name.name])
-        elif re.fullmatch(r"[\w./-]+\.(?:test|spec)\.[mc]?js", path) and not path.startswith("-"):
+            if name.stem.isidentifier() and not path.startswith("-") and (tree is None or ws._unittest(root, path)):
+                units[path] = ("python", ["unittest", "--start", str(name.parent), "--top",
+                                          str(place(tree, names, name.parent)), "--pattern", name.name])
+            elif tree is None or not idle(tree, lambda module: (
+                    module.startswith(".") or module.split(".")[0] in local) and tested(path)):
+                gaps.append(path)
+        elif name.suffix in (".js", ".mjs", ".cjs") and not path.startswith("-"):
             with ws.safe(root, path).open("rb") as handle:
                 raw = handle.read(graph.LIMIT)
-            if re.search(rb"""(?:from\s*|require\(\s*|import\s*)['"]node:test['"]""", raw):
+            if re.fullmatch(r"[\w./-]+", path) and re.search(
+                    rb"""(?:from\s*|require\(\s*|import\s*)['"]node:test['"]""", raw):
                 units[path] = ("node", ["node-test", path])
-            else:
+            # A file such as test/helpers.js only shares a folder with tests.
+            elif re.search(r"\.(?:test|spec)\.", name.name) or re.search(rb"\b(?:describe|it|test|suite)\b", raw):
                 gaps.append(path)
         else:
             gaps.append(path)
@@ -129,11 +257,9 @@ def configure(root, cfg, files=None):
         return cfg.derive(components=dict(settings, unsupported=sorted(gaps))) if gaps else cfg
     always, areas, checks = [], [], []
     for path, (language, args) in units.items():
-        key = "unit-" + ws.digest(path)[:16]
-        if len(units) == 1 and language == "python":
-            key = "unit"
+        key = "unit" if len(units) == 1 and language == "python" else identifier(path)
         sources = graph.inputs(data["edges"], [path])
-        if any(set(n) & set("*?[]") for n in sources) or path.startswith("."):
+        if any(set(n) & set("*?[]") for n in sources):
             gaps.append(path)
             continue
         checks.append(dict(id=key, argv=ADAPTER + args, covers=[language, "regression"]))
@@ -144,9 +270,17 @@ def configure(root, cfg, files=None):
         return cfg.derive(components=dict(settings, unsupported=sorted(gaps)))
     required = sorted(n for n in names if Path(n).name in graph.MANIFESTS or
                       Path(n).name in {"conftest.py", "__init__.py", "package-lock.json"})
+    # Somebody can track a file below node_modules. A setting must not name it.
+    required = [n for n in required if not any(part.lower() in ws.IGNORE for part in Path(n).parts)]
     early = dict(selection="impact", required=required, always=always, areas=areas,
                  tiers={a["id"]: "module" for a in areas}, adapters=[])
-    policy = dict(settings, topology=data["fingerprint"], unsupported=sorted(gaps))
+    # Nobody else reads these test files, so an edit of one concerns its own check only.
+    read = {item for inputs in data["edges"].values() for item in inputs}
+    ids = [c["id"] for c in checks]
+    names = {identifier(path): ids for path in units} if ids == ["unit"] else {"unit": ids}
+    helpers = sorted(set(data["tests"]) - units.keys() - set(gaps))
+    policy = dict(settings, topology=data["fingerprint"], helpers=helpers, unsupported=sorted(gaps), leaves=sorted(units.keys() - read),
+                  names=names)
     cfg.derive(components=policy, preflight=early, checks=checks)
     candidates = [c["id"] for c in checks if c["id"] not in always]
     if candidates and len(checks) > 1 and not gaps:
@@ -171,7 +305,8 @@ def describe(root, cfg, files, changed=(), *, detail=False):
             reasons.append(name + " (" + ", ".join(why) + ")")
     settings = cfg.get("components", {})
     unsupported = settings.get("unsupported", [])
-    reasons.extend("review the runner for " + p for p in unsupported)
+    reasons.extend("review the runner for " + p + " (only unittest and node:test files get a check of their own)"
+                   for p in unsupported)
     if data["mutation_tools"] and not (cfg.get("reports") or cfg.get("final_scope", {}).get("mutations")):
         reasons.append("confirm mutation targets and detector commands")
     if data["tests"] and not cfg.get("checks"):
@@ -187,6 +322,9 @@ def describe(root, cfg, files, changed=(), *, detail=False):
     else:
         mode = "automatic" if "topology" in settings else "project"
     plans = {}
+    suites = {}
+    for path in data["tests"]:
+        suites.setdefault(Path(path).name, []).append(path)
     for check in cfg.get("checks", []):
         args = check.get("argv", [])
         if not isinstance(args, list) or not all(isinstance(v, str) for v in args):
@@ -195,7 +333,8 @@ def describe(root, cfg, files, changed=(), *, detail=False):
         if args[:5] == ADAPTER + ["unittest"] and "--pattern" in args:
             if "--start" in args and args.index("--start") + 1 < len(args):
                 start = Path(args[args.index("--start") + 1])
-                referenced.update(n for n in data["tests"] if start in Path(n).parents and Path(n).name == args[-1])
+                referenced.update(n for n in suites.get(args[-1], ()) if start == Path(n).parent
+                                  or "--top" not in args and start in Path(n).parents)
         entry = {n for program in referenced for n in data["entry_inputs"].get(program, [])}
         evidence = graph.inputs(data["edges"], referenced | entry)
         wrappers = {p: data["wrappers"][p] for p in evidence if p in data["wrappers"]}
@@ -206,7 +345,16 @@ def describe(root, cfg, files, changed=(), *, detail=False):
                    components={k: dict(technologies=v["technologies"], files=len(v["files"]),
                                        depends=v["depends"]) for k, v in data["components"].items()},
                    affected_tests=active, question=question(reasons), admission=False)
+    if settings.get("helpers"):  # A reviewer sees here when a test file lost its tests.
+        rows = settings["helpers"]
+        summary["without_tests"] = rows[:SHOWN] + (["%d more" % (len(rows) - SHOWN)] if len(rows) > SHOWN else [])
     if detail:
+        if changed:  # All edges of a large project would bury the answer. Without --changed they are listed.
+            near = routes.keys() | set(graph.inputs(data["edges"], active))
+            data = dict(data, edges={k: v for k, v in data["edges"].items() if k in routes},
+                        issues={k: v for k, v in data["issues"].items() if k in near},
+                        components={k: v for k, v in data["components"].items() if near.intersection(v["files"])})
+            plans = {k: v for k, v in plans.items() if routes.keys() & set(v["inputs"])}
         summary.update(graph=data, routes=routes, commands=plans,
                        mutations=cfg.get("final_scope", {}).get("mutations", {}))
     return summary
@@ -215,4 +363,4 @@ def describe(root, cfg, files, changed=(), *, detail=False):
 def command(root, args):
     files = ws.inventory(root, False)
     cfg = ws.config(root, files) if ws.CONFIG in files else {}
-    return describe(root, cfg, files, args.changed, detail=True)
+    return describe(root, cfg, files, [ws.named(root, name) for name in args.changed], detail=True)
