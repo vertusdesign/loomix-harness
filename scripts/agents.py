@@ -49,7 +49,7 @@ FILES = set(
     "scripts/motion_player.js scripts/motion_player.css examples/motion.json examples/graphics.json examples/spatial.json "
     "tutorial/precision/card.py tutorial/precision/policy.json tutorial/precision/render.py "
     "tutorial/precision/tests/test_card.py "
-    "examples/dependencies.json tutorial/ltk_shadow.py tutorial/native_checks.py examples/retention.csv examples/retention.srt examples/chapters.txt examples/cuts.txt examples/outliers.json "
+    "examples/dependencies.json tutorial/native_checks.py examples/retention.csv examples/retention.srt examples/chapters.txt examples/cuts.txt examples/outliers.json "
     "examples/bills.json examples/bulk.json examples/architecture.json examples/assurance.json examples/capacity.json examples/trials.json "
     "SKILL.md README.md PROFILES.md SOURCES.md ATTRIBUTION.md CHANGELOG.md LICENSE GUIDE.html "
     "agents/openai.yaml scripts/probe.js examples/capture_ui.py skills/loom-ux/SKILL.md "
@@ -61,7 +61,7 @@ FILES.update(
     f"scripts/{stem}.py"
     for stem in (
         "agent_patterns signals media_check worker check_inputs ui_review voice ads outreach business motion motion_render motion_figma lite lite_stop edits catalogs "
-        "turns workarea incremental dependency_graph evidence_store retention outliers timeline actions_policy bills completion bulk watch architecture capacity assurance escalation trials delivery lanes admission precision calibration observation partitions final_scope necessity resources combine "
+        "turns workarea incremental dependency_graph evidence_store retention outliers timeline actions_policy bills completion bulk watch architecture capacity assurance escalation trials delivery lanes admission precision calibration observation partitions final_scope components component_map necessity resources combine "
         "targets adapter agents benchmark bridges dashboard design execution flow gate github_read journal loom models orca profiles "
         "relay tokens workspace yamleer intake presence prose routing preflight timing receipts "
         "design_system localization study loomix model_policy spend harness escort parallel coordination performance impact"
@@ -71,7 +71,7 @@ FILES.update(
     f"references/{stem}.md"
     for stem in (
         "patterns recent-research media-check office cli-adapter workers check-inputs test-adapters render-audit ui-stress voice ads outreach business business-models motion motion-toolkit lite "
-        "incremental incremental-measurements dependency-graph ltk-adoption audience market decisions direction video browser bulk watch architecture refactor security optimize data-architecture infrastructure capacity model-trials assurance "
+        "incremental incremental-measurements dependency-graph components audience market decisions direction video browser bulk watch architecture refactor security optimize data-architecture infrastructure capacity model-trials assurance "
         "acceptance agents benchmark bootstrap bridges design engineering execution handoff macos memory orca "
         "plan product-design release research tokens transfer visual wff workflow writing yamleer intake presence routing "
         "targets design-system localization preflight accessibility teams budgets models performance impact delivery admission precision efficiency resources combine turns"

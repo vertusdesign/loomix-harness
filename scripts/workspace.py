@@ -57,6 +57,10 @@ scripts/loomix.py plan. Batch related fixes. Justify broad runs and repeats.
 Preserve binding native gates. Run reviewed offline checks in isolation.
 Missing evidence blocks acceptance. Never infer permission for live effects.
 <!-- loomix-harness:end -->"""
+NEED_NOTICE = NOTICE
+NOTICE = NOTICE.replace("Preserve binding native gates.", """Inspect components before choosing checks. Refresh after dependency changes.
+Explain unresolved boundaries to the owner with options and a recommendation.
+Preserve binding native gates.""")
 LEGACY_NOTICE = """<!-- loom-lite:start -->
 ## Loom Lite
 Apply the trusted loom-lite skill automatically to this project. Start with
@@ -76,7 +80,7 @@ def has_notice(data):
     """Accept exactly one generated block, preserving the project's original bytes."""
     normalized = data.replace(b"\r\n", b"\n")
     return binding_markers(normalized) == 2 and any(
-        block.encode() in normalized for block in (NOTICE, ITERATION_NOTICE, PRIOR_NOTICE, LEGACY_NOTICE)
+        block.encode() in normalized for block in (NOTICE, NEED_NOTICE, ITERATION_NOTICE, PRIOR_NOTICE, LEGACY_NOTICE)
     )
 
 
@@ -523,6 +527,7 @@ def init(root, profiles, goal, floor, execution=None):
                 ],
             )
         ]
+    cfg["components"] = dict(mode="auto", defaults=digest(cfg["checks"]))
     lock = view(names)
     nl = b"\r\n" if b"\r\n" in prior else b"\n"
     data = prior + (nl * 2 if prior else b"") + NOTICE.encode().replace(b"\n", nl) + nl
@@ -544,11 +549,11 @@ def init(root, profiles, goal, floor, execution=None):
     return lock
 
 
-def config(root):
+def config(root, files=None):
     cfg = read(root, CONFIG)
     need(
         type(cfg) is dict
-        and set(DEFAULT) <= set(cfg) <= set(DEFAULT) | {"preflight", "targets", "reports", "engineering", "delivery", "admission", "resources", "completion", "execution", "lite", "check_inputs", "final_scope"}
+        and set(DEFAULT) <= set(cfg) <= set(DEFAULT) | {"preflight", "targets", "reports", "engineering", "delivery", "admission", "resources", "completion", "execution", "lite", "check_inputs", "final_scope", "components"}
         and type(cfg["goal"]) is str
         and cfg["floor"] in LEVELS
         and all(type(cfg[k]) is list for k in ("profiles", "checks", "models", "artifacts"))
@@ -567,6 +572,9 @@ def config(root):
     if "engineering" in cfg:
         from assurance import validate_policy
         validate_policy(cfg["engineering"])
+    if "components" in cfg:
+        import components
+        return components.configure(root, cfg, files)
     return cfg
 
 
@@ -587,7 +595,7 @@ def plan(root, requested=None, *, snapshot=None, report_omitted=False, report_fe
     files = inventory(root, stats=stats, exclusions=exclusions)
     if snapshot is not None:
         snapshot.update(files)
-    result, cfg = _plan(root, requested, files, config(root), exclusions=exclusions)
+    result, cfg = _plan(root, requested, files, config(root, files), exclusions=exclusions)
     # Generated paths can appear during checks. Keep this count out of equality checks and seals.
     if report_omitted:
         result.update(stats)
@@ -721,6 +729,8 @@ def _plan(root, requested, files, cfg, *, current=None, exclusions=()):
     profiles, level, required = policy(expected["discovery"], cfg, requested)
     checks = cfg["checks"]
     gaps = sorted(set(required) - covered)
+    if cfg.get("components", {}).get("unsupported"):
+        gaps.append("review unsupported test runners with components")
     if "stateful" in profiles and not cfg["models"]:
         gaps.append("state model")
     if not cfg["goal"].strip():
@@ -764,6 +774,9 @@ def _plan(root, requested, files, cfg, *, current=None, exclusions=()):
         from assurance import gates
         gates(root, files, cfg["engineering"], result)
     attach(root, result, files, cfg)
+    if "components" in cfg:
+        import components
+        result["components"] = components.describe(root, cfg, files, result.get("task", {}).get("changed", ()))
     if "final_scope" in cfg:
         import final_scope
         final_scope.attach(root, result, files, cfg)

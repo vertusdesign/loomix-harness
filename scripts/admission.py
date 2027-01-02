@@ -37,6 +37,8 @@ def roles(p, cfg):
         return p["task"]["reviewers"]
     if p["review"]:
         return ["product", "technical"]
+    if "topology" in cfg.get("components", {}) and "delivery" not in cfg:
+        return []
     return ["product"] if {"delivery", "reports", "admission"} & set(cfg) else []
 
 

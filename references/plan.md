@@ -34,3 +34,7 @@ Before each proposed action, check the exact rule, its authority, scope and trig
 4. If a defect escapes, ask why the group missed it. Reopen frozen work before editing. Add the failing case and its neighbors, fix together and renew affected evidence on the corrected candidate. For unchanged inputs, inspect the job and receipts first. Resume valid work. Repeat only for a named failure, changed input, missing evidence or required control. Reconsider the approach before repeating a costly cycle.
 
 When blocked, try a materially different authorized route if worthwhile. Stop at a real permission boundary or a missing non-inferable decision. Avoid extra plans when direct work is feasible.
+
+## Reassess the boundary
+
+Inspect [components](components.md) on setup, a change of stack or ownership, or evidence of missed or excessive work. Follow each changed input outward. Trace wrappers down to the tests and mutations they actually launch. If the plan joins peers only through an unchanged input, split it. Resolve remaining uncertainty with the operator using a concrete choice and a reasoned recommendation.

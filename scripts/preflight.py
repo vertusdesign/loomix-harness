@@ -206,9 +206,20 @@ def selection(root, p, cfg, files, roots=()):
 
     spec = cfg.get("preflight", {})
     changed, fallback, comparison = changes(root, p, cfg, files, roots)
-    detail = impact(spec, changed, roots) if spec else {}
+    observed = {}
+    settings = cfg.get("components", {})
+    if spec and changed and settings.get("mode") == "native":
+        import component_map
+        import components
+        data = components.model(root, files, cfg)
+        observed = component_map.observed(data["edges"], changed, settings["sources"])
+        if set(settings["sources"]) - files.keys():
+            fallback = "missing-reader"
+    detail = impact(spec, changed.union(observed), roots) if spec else {}
+    if observed:
+        detail["observed"] = observed
     directed = spec.get("selection") == "impact"
-    if fallback == "inventory-change":
+    if fallback in ("inventory-change", "missing-reader"):
         reason = fallback
     elif not spec:
         reason = "no-map"

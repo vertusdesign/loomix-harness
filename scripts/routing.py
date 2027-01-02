@@ -138,6 +138,11 @@ def register(sub):
 def brief_plan(p):
     """Only trim display, never the underlying plan, its gaps, or its binding."""
     result = {k: p[k] for k in ("candidate", "level", "profiles", "missing", "review")}
+    if "components" in p:
+        data = p["components"]
+        result["components"] = dict(mode=data["mode"], count=len(data["components"]),
+                                    fingerprint=data["fingerprint"], question=data["question"],
+                                    affected_tests=data["affected_tests"])
     if "feedback" in p:
         result["feedback"] = p["feedback"]
     if "final_scope" in p:

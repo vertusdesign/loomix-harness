@@ -102,7 +102,15 @@ def select(p, cfg, changed):
             break
     checks = [c for c in cfg["checks"] if c["id"] in keep]
     covered = {n for c in checks for n in c["covers"]}
-    if not checks or not set(p["obligations"]) <= covered:
+    missing = set(p["obligations"]) - covered
+    if missing and "topology" in cfg.get("components", {}):
+        # The sealed context pins the stack and the complete derived input graph.
+        # Only an entirely untouched runtime can stay on that baseline.
+        excluded = {n for c in cfg["checks"] if c["id"] not in keep for n in c["covers"]}
+        unchanged = missing & excluded & {"node", "python"}
+        info["unchanged_profiles"] = sorted(unchanged)
+        missing -= unchanged
+    if not checks or missing:
         return "obligation", info
     if set(p["checks"]) <= keep:
         return "all-affected", info

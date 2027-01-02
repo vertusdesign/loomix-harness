@@ -16,7 +16,7 @@ For an explicit onboarding request, use init with a goal, repeated --profile and
 
 First [decide whether acceptance applies](plan.md#does-this-work-need-acceptance). Older generated reminders to start with plan concern work requiring admission. Preserve existing project rules and prior bindings. For work requiring acceptance run plan and compare the affected input, persistent state, outbound effects and human recovery with the active obligations. Add capabilities such as delivery, migration, payments or destructive before working on them. If technology, modules or rule files appear or disappear, inspect adapt before --apply. Ordinary added and deleted files need no such step. Check newly introduced dependencies even when filenames stay the same. For a new trusted skill version inspect upgrade, back up project changes and use upgrade --apply. Rollback restores the previous lock only. Reopen with its matching installation. Never weaken local rules to remove a gap.
 
-During `init`, Loomix checks declarations in top-level `tests/test*.py` files without importing them. Class methods with a base class can use the built-in [unittest adapter](test-adapters.md). Confirm that the runner discovers every expected case. Supply a compatible adapter for standalone functions or a mixed suite.
+New projects use the [live component map](components.md) even when they start empty. During `init`, Loomix checks declarations in top-level `tests/test*.py` files without importing them. Class methods with a base class can use the built-in [unittest adapter](test-adapters.md). Confirm that the runner discovers every expected case. Supply a compatible adapter for standalone functions or a mixed suite.
 
 ## Checkout boundaries
 

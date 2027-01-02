@@ -11,7 +11,7 @@ When a check is expensive, first ask what would make its last result invalid. A 
 | A trusted native coordinator with independent discovery | Instrument the existing execution once using the protocol below. Start in shadow mode. |
 | Changing a protected test harness, recovery path or unbounded contract | Use the independent full route. Review the new boundary before restoring reuse. |
 
-The [case study](ltk-adoption.md) traces a 25-minute repeat and the [measurements](incremental-measurements.md) show what changed in controlled checks. Try the [disposable adapter](../tutorial/native_checks.py) from a trusted distribution. It executes the shipped checks in temporary copies. It cannot update another project or certify a release.
+The [component map](components.md) helps separate independent work. The [measurements](incremental-measurements.md) show what changed in controlled checks. Try the [disposable adapter](../tutorial/native_checks.py) from a trusted distribution. It executes the shipped checks in temporary copies. It cannot update another project or certify a release.
 
 ~~~text
 python -I -B -X utf8 tutorial/native_checks.py --pairs 1
