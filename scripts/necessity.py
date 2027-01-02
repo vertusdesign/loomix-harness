@@ -4,7 +4,10 @@ import re
 from pathlib import Path
 
 from lanes import OID, git
-from workspace import safe, need
+from workspace import named, safe, need
+
+MARK = re.compile(r"(?i)\d|\b(?:no|not|none|neither|nor|never|without|cannot|\w+n['’]t|zero|two|three|four|five|six|seven|eight"
+                  r"|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|sixty|hundred|thousand|half|once|twice)\b")
 
 
 def register(sub):
@@ -15,6 +18,12 @@ def register(sub):
     parser.add_argument("--guide", action="append", default=[],
                         help="Existing inert prose file confirmed by its owner. Repeat for each path")
     parser.add_argument("--trigger", help="Concrete effect or binding obligation requiring acceptance")
+
+
+def marks(text):
+    """Every sentence with a number or a negation, in order. Line breaks do not matter."""
+    return [row for part in re.split(r"\n\s*\n", text) for row in re.split(r"(?<=[.!?])\s+", " ".join(part.split()))
+            if MARK.search(row)]
 
 
 def prose_only(before, after):
@@ -35,7 +44,8 @@ def prose_only(before, after):
             yield bool(fence), line
 
     old, new = list(chunks(before)), list(chunks(after))
-    if len(old) + len(new) > 20000:
+    # Another word in a sentence with a number or a negation can turn its meaning around.
+    if len(old) + len(new) > 20000 or marks(before) != marks(after):
         return False
     for op, i, j, a, b in difflib.SequenceMatcher(None, old, new).get_opcodes():
         if op == "equal":
@@ -51,7 +61,7 @@ def prose_only(before, after):
             if fenced or not re.fullmatch(r"""[A-Za-z][\w .,!?'"’()-]{0,499}""", line):
                 return False
             if re.search(r"(?i)\b(git|python[0-9.]*|loomix|gh|node|bash|pip|pwsh|npm|pnpm|npx|yarn|"
-                         r"skip|omit|ignore|bypass|exclude|drop|disable|remove|allow|require|mandatory|review|"
+                         r"skip|omit|ignore|bypass|exclude|drop|disable|remove|allow|require[sd]?|mandatory|reviews?|approvals?|seals?|"
                          r"test[s]?|mutation[s]?|detectors?|gate[s]?|checks?|qualify|evidence|admission|"
                          r"deploy|publish|install|push|approve|run|permissions?|authorization|must|never)\b", line):
                 return False
@@ -102,10 +112,13 @@ def command(root, a):
         required, reason = False, "consultation"
     elif a.base:
         try:
-            required, reason, changed = compare(root, a.base, set(a.guide))
+            required, reason, changed = compare(root, a.base, {named(root, name) for name in a.guide})
         except (OSError, ValueError):
             reason = "unavailable-comparison"
     step = {None: "Inspect the unresolved effect before choosing any checks",
             False: "No acceptance for this scope. Reassess if the effect or delivery changes",
             True: "Justify each proposed check by its input, risk and effect on the decision"}
+    if reason in ("unknown-base", "unavailable-comparison"):
+        step[None] = ("Nothing was compared. Run this in the top folder of a Git repository and give --base the full "
+                      "commit ID that git rev-parse prints")
     return dict(required=required, reason=reason, changed=changed, checks={}, admission=False, next=step[required])

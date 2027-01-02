@@ -26,17 +26,18 @@ def validate(cfg, ids, files):
          and ("selection" not in spec or spec["selection"] == "impact")
          and strings(spec["required"]) and strings(spec["always"])
          and isinstance(spec["adapters"], list) and isinstance(spec["areas"], list),
-         "Invalid preflight schema")
+         "Check preflight in .loom/project.json. It needs the lists always, required, adapters and areas. "
+         "Optional are isolated, workers, reuse, tiers and selection, which can only be impact")
     for name in spec["required"]:
         need(not name.casefold().startswith(".loom/local/")
              and not any(part.lower() in ws.IGNORE for part in name.split("/"))
-             and name in files, "Required inputs must be part of this candidate")
+             and name in files, "preflight.required names a file outside this candidate: " + name)
     names = set(ids)
     for check in spec["adapters"]:
         need(isinstance(check, dict) and set(check) == {"id", "argv"}
              and type(check["id"]) is str and re.fullmatch(r"[a-z0-9_-]{1,64}", check["id"])
              and check["id"] not in names and strings(check["argv"]) and check["argv"],
-             "Invalid early adapter")
+             "Each of preflight.adapters needs only an id of its own, in lower case, and argv")
         names.add(check["id"])
     areas = {}
     used = set(spec["always"])
@@ -45,12 +46,13 @@ def validate(cfg, ids, files):
              and type(area["id"]) is str and re.fullmatch(r"[a-z0-9_-]{1,64}", area["id"])
              and area["id"] not in areas and strings(area["paths"]) and area["paths"]
              and strings(area["tests"]) and strings(area["depends"]),
-             "Invalid or empty preflight area")
+             "Each of preflight.areas needs only an id of its own, in lower case, and the lists paths, tests and "
+             "depends. Only tests and depends can be empty")
         areas[area["id"]] = area
         used.update(area["tests"])
-    need(used <= names and names - ids <= used
-         and all(set(a["depends"]) <= areas.keys() for a in areas.values()),
-         "Unknown dependency, missing check or unreachable early adapter")
+    unknown = sorted(used - names) + sorted({d for a in areas.values() for d in a["depends"]} - areas.keys())
+    need(not unknown, "preflight names a check or area that does not exist: " + ", ".join(unknown[:3]))
+    need(names - ids <= used, "No area or always uses these early adapters: " + ", ".join(sorted(names - ids - used)[:3]))
     from delivery import BUDGETS
     tiers = spec.get("tiers", {})
     need(type(tiers) is dict and tiers.keys() <= areas.keys()
@@ -139,7 +141,7 @@ def impact(spec, changed, roots=()):
 
 
 def snapshot(root, cfg, files, *, engine=None):
-    stamp = dict(checkout=ws.checkout(root), engine=engine or ws.engine(), config=digest(cfg))
+    stamp = dict(checkout=ws.checkout(root), engine=engine or ws.engine(), config=digest(ws.settings(cfg)))
     return dict(stamp, files=files, digest=digest([stamp, files]))
 
 
@@ -192,8 +194,8 @@ def changes(root, p, cfg, files, roots):
     if prior.keys() != files.keys():
         # Composition already checked that no new technology, module or rule file came in unnoticed.
         # The reviewed map judges a new or removed file like an edit of it: its areas and their consumers.
-        if roots and all(not path.startswith(".") and owners(cfg["preflight"], (path,))
-                         for path in files.keys() ^ prior.keys()):
+        if "preflight" in cfg and all(not path.startswith(".") and owners(cfg["preflight"], (path,))
+                                      for path in files.keys() ^ prior.keys()):
             comparison.update((key, sorted(names)) for key, names in (
                 ("additions", files.keys() - prior.keys()), ("removals", prior.keys() - files.keys())) if names)
             return changed, None, comparison
@@ -250,7 +252,9 @@ def selection(root, p, cfg, files, roots=()):
 
     areas = set(budget["areas"])
     include(spec.get("always", []), "always")
-    include(p.get("task", {}).get("requirements", {}).values(), "requirement")
+    import components
+    for check in p.get("task", {}).get("requirements", {}).values():
+        include(components.proofs(cfg, check), "requirement")
     for area in spec.get("areas", []):
         if area["id"] in areas:
             include(area["tests"], "area/" + area["id"])
@@ -271,7 +275,8 @@ def selection(root, p, cfg, files, roots=()):
         comparison["advice"] = "A hidden path at the project root changed. Review the settings and keep all checks"
     elif roots and detail["unmapped"]:
         # An open task keeps the map from its first E1. It cannot move its own comparison point.
-        comparison["advice"] = UNMAPPED + (" The next task can then use it" if "task" in p else REBASE)
+        comparison["advice"] = "No test is known to read the unmapped paths, so every check counts. No setting is needed." if (
+            "topology" in cfg.get("components", {})) else UNMAPPED + (" The next task can then use it" if "task" in p else REBASE)
     detail.update(fallback=fallback, reasons=reasons, **comparison)
     return reason, budget, detail, all_ids
 
@@ -350,7 +355,8 @@ def feedback(root, p, cfg, files, summary=None):
     def answer(reason, advice):
         return dict(result, focused=reason == "mapped", reason=reason, advice=advice)
 
-    if rows and rows[-1]["status"] == "running":
+    # Nothing failed after Ctrl-C, so the same checks may simply run again.
+    if rows and rows[-1]["status"] == "running" and not timing.interrupted(rows[-1]):
         return answer("unfinished", "Check the original job and receipts before any retry")
     if current in (*admission.DONE, "rejected", "tested") or review in ("frozen", "changes"):
         return answer("existing-evidence", "Inspect admit status and any checkpoint before another run")
@@ -358,13 +364,19 @@ def feedback(root, p, cfg, files, summary=None):
         if rows[-1]["status"] == "preflight-passed":
             return answer("unchanged-pass", "Check what new evidence a repeat would provide")
         if rows[-1]["status"] == "failed":
-            return answer("failed-attempt", "Inspect timings and reproduce the failing case first")
+            return answer("failed-attempt", "Inspect timings and reproduce the failing case first. If only the "
+                          "environment was repaired, use preflight --trust HASH --reason environment")
     if not selected:
         return answer(summary["relevance"]["fallback"] or "no-diagnostics",
                       "No diagnostic selected. Inspect any comparison gap before choosing checks")
     fallback = summary["relevance"]["fallback"]
     if fallback or (eligible and eligible <= selected):
-        return answer(fallback or "all-checks", "Start with a small native probe. Justify broad checks separately")
+        paths = summary["relevance"].get("unmapped") or []
+        unknown = ("No test is known to read %s%s, so the final run takes every check. No setting is needed. "
+                   if "topology" in cfg.get("components", {}) else "No area in preflight.areas covers %s%s. ") % (
+            ", ".join(paths[:3]), " and %d more" % (len(paths) - 3) if len(paths) > 3 else "") if paths else ""
+        return answer(fallback or "all-checks",
+                      unknown + "Start with a small native probe. Justify broad checks separately")
     target = summary["target_seconds"]
     if target and result.get("last_preflight_ms", 0) > target * 1000:
         return answer("over-budget", "Inspect timings for slow checks and queue waits. Choose a smaller probe")

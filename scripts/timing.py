@@ -7,7 +7,7 @@ import sys
 from contextlib import contextmanager, ExitStack
 from datetime import datetime, timezone
 
-from workspace import CACHE, VERSION, digest, read, safe, replace
+from workspace import CACHE, VERSION, digest, read, safe, settings, replace
 
 LOG = CACHE + "timings.json"
 REASONS = ("auto", "first", "fix", "review", "integration", "environment", "retry", "scope", "regression")
@@ -25,7 +25,7 @@ def task_key(task):
 
 
 def policy_key(cfg, level):
-    return digest([VERSION, sys.version, sys.platform, sys.executable, cfg, level])
+    return digest([VERSION, sys.version, sys.platform, sys.executable, settings(cfg), level])
 
 
 def valid(row):
@@ -70,6 +70,11 @@ def history(root):
     except (ValueError, KeyError, TypeError, RecursionError):
         pass
     raise ValueError("Preserve malformed timing history separately")
+
+
+def interrupted(row):
+    """Ctrl-C ends a run without a result. Earlier versions read the same record as an unfinished run."""
+    return row["status"] == "running" and "end" in row
 
 
 class Attempt:

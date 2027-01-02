@@ -45,11 +45,13 @@ def discovery(root, cfg, files, exclusions, *, selected=None):
         parser = argparse.ArgumentParser(allow_abbrev=False, add_help=False, exit_on_error=False)
         parser.add_argument("--start", action="append")
         parser.add_argument("--pattern", action="append")
+        parser.add_argument("--top", action="append")
         try:
             options, extra = parser.parse_known_args(args[1:])
         except argparse.ArgumentError:
             raise ValueError("Check unittest discovery arguments") from None
-        ws.need(not extra and len(options.start or []) == 1 and len(options.pattern or []) <= 1,
+        ws.need(not extra and len(options.start or []) == 1 and len(options.pattern or []) <= 1
+                and len(options.top or []) <= 1,
                 "Check unittest discovery arguments")
         folder = Path(options.start[0])
         pattern = (options.pattern or ["test*.py"])[0]

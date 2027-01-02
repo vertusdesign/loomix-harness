@@ -391,3 +391,29 @@ class Spend(unittest.TestCase):
             results, [(17, ""), (2, "Conflicting final cost. Reconcile before continuing")],
         )
         self.assertEqual(self.summary()["user_daily_cents"], results.index((17, "")))
+
+    def test_only_a_named_free_and_settled_run_uses_nothing_up(self):
+        for name, cents in (("idle", 0), ("free", 0), ("billed", 5)):
+            self.reserve(name, 0, True, limits=dict(LIMITS, premium_per_task=9))
+            spend.settle(self.home, name, cents)
+        self.assertEqual(self.summary()["premium_per_task"], 3)
+        self.assertEqual(self.summary(unused=["idle"])["premium_per_task"], 2)
+        # A charge or an open hold counts, whatever the caller says. An unknown name changes nothing.
+        self.assertEqual(self.summary(unused=["idle", "billed", "absent"])["premium_per_task"], 2)
+        wide = dict(LIMITS, premium_per_task=3)
+        for unused in ((), ["billed"], ["absent"]):
+            with self.assertRaises(spend.CapacityExceeded) as refused:
+                spend.check(self.home, "P", "T", 0, True, wide, unused=unused)
+            self.assertEqual(refused.exception.limit, "premium_per_task")
+        spend.check(self.home, "P", "T", 0, True, wide, unused=["idle"])
+        self.reserve("held", 0, True, limits=wide, unused=["idle"], pool="monthly", units=2, capacity=3)
+        self.assertEqual(self.summary(unused=["idle", "held"])["premium_per_task"], 3)
+        again = dict(limits=wide, pool="monthly", units=2, capacity=3)
+        for unused, settle in ((["held"], True), ((), False), (["idle"], False)):
+            with self.assertRaises(spend.CapacityExceeded) as refused:
+                self.reserve("next", 0, unused=unused, **again)
+            self.assertEqual(refused.exception.limit, "quota")
+            if settle:
+                spend.settle(self.home, "held", 0)
+        self.reserve("next", 0, unused=["held"], **again)
+        self.assertEqual(self.summary(pool="monthly")["pool_units"], 4)

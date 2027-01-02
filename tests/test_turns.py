@@ -402,3 +402,44 @@ class Turns(test_combine.CompositionFixture):
                 # Another account can have this group as its own without being listed as a member.
                 with patch.object(pwd, "getpwall", return_value=[SimpleNamespace(pw_uid=-5, pw_gid=7)]):
                     self.assertFalse(lanes.alone(7))
+
+    @unittest.skipIf(os.name == "nt", "Creating links needs a privilege")
+    def test_a_tree_may_hold_the_one_instruction_link(self):
+        (self.root / "AGENTS.md").exists() or (self.root / "AGENTS.md").write_bytes(b"Rules")
+        (self.root / "CLAUDE.md").symlink_to("AGENTS.md")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "alias")
+        self.cli("area", "open", "--job", "demo")
+        result = self.cli("area", "tree", "--job", "demo", "--name", "one")
+        self.assertEqual(result["retained"], [])
+        changed = Path(self.cli("area", "tree", "--job", "demo", "--name", "two")["created"])
+        self.git("update-index", "--assume-unchanged", "CLAUDE.md", root=changed)
+        (changed / "CLAUDE.md").unlink()
+        (changed / "CLAUDE.md").symlink_to("base.txt")
+        closed = self.cli("area", "close", "--job", "demo", "--idle")
+        self.assertEqual((closed["removed"], closed["retained"]), (["one"], ["two"]))
+        self.cli("area", "open", "--job", "next")
+        for name, target in (("CLAUDE.md", "base.txt"), ("CLAUDE.md", "AGENTS.md\n"), ("CLAUDE.md", "../AGENTS.md"),
+                             ("GEMINI.md", "AGENTS.md"), ("docs/CLAUDE.md", "AGENTS.md")):
+            with self.subTest(name=name, target=target):
+                link = self.root / name
+                link.parent.mkdir(exist_ok=True)
+                if link.is_symlink():
+                    link.unlink()
+                link.symlink_to(target)
+                self.git("add", "-A")
+                self.git("commit", "-qm", "other link")
+                self.assertIn("Only CLAUDE.md may link",
+                              self.cli("area", "tree", "--job", "next", "--name", "one", fail=True))
+                self.git("reset", "-q", "--hard", "HEAD~1")
+        self.git("rm", "-q", "--cached", "AGENTS.md")
+        self.git("commit", "-qm", "dangling")
+        self.cli("area", "tree", "--job", "next", "--name", "one", fail=True)
+
+    def test_an_unknown_job_names_the_first_step(self):
+        for action in (["status"], ["tree", "--name", "one"], ["close", "--idle"]):
+            self.assertIn("Run area open --job demo first", self.cli("area", *action, "--job", "demo", fail=True))
+        self.cli("area", "open", "--job", "demo")
+        self.cli("area", "close", "--job", "demo", "--idle")
+        for action in ("status", "open"):
+            self.assertIn("Use a new task ID", self.cli("area", action, "--job", "demo", fail=True))

@@ -19,7 +19,7 @@ Remove the ledger and all its order rows to see `missing-ledger` and `combined: 
 
 Use an explicitly approved, de-identified extract. Retain the original reports and the mapping from source IDs to dated evidence privately. Assign opaque, consistent order tokens across all sources in an approved environment. Exclude raw transaction IDs, personal data, tracking parameters, credentials, URLs and free text. Keep real exports outside version control. Tokens can still be sensitive. The tool omits source and order IDs from output. It validates data shape, never evaluates formulas or instructions, and cannot certify anonymity or source authenticity.
 
-Supply one relative UTF-8 file within the chosen root, up to 1 MiB and 10,000 records. Use a JSON array of objects or the exact comma-separated header and column order in the example. For CSV leave inapplicable cells empty and use lowercase `true` or `false`. For JSON omit inapplicable fields and use native integers and booleans. Each `source` and `order` must match `[a-z][a-z0-9-]{0,39}`. Monetary inputs are nonnegative integer minor units. Counts and amounts may reach 10¹².
+Supply one relative UTF-8 file within the chosen root, up to 1 MiB and 10,000 records. Use a JSON array of objects or the exact comma-separated header and column order in the example. For CSV leave inapplicable cells empty and use lowercase `true` or `false`. Blank lines are skipped. For JSON omit inapplicable fields and use native integers and booleans. Each `source` and `order` must match `[a-z][a-z0-9-]{0,39}`. Monetary inputs are nonnegative integer minor units. Counts and amounts may reach 10¹².
 
 | Record type | Required information |
 |---|---|

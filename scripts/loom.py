@@ -3,11 +3,14 @@
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 from importlib import import_module
 from pathlib import Path
 
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # As in loomix.py, before the first import from this folder.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from profiles import CATALOG, LEVELS, discover
 from workspace import (
@@ -127,6 +130,7 @@ def sync(root, command, apply, github=None, branch=None):
     now = view(project_names(inventory(root, False)))
     backup = CACHE + "previous.json"
     if command == "rollback":
+        need((root / backup).is_file(), "Nothing to roll back. This folder has no record of an earlier upgrade")
         after = read(root, backup)
         same = dict(now, version=after["version"], engine=after["engine"])
         need(after["paths"] == now["paths"] or compatible(after, same), "Restore original source paths first")
@@ -168,7 +172,8 @@ def execute(a):
                 (cmd == "motion" and a.output)) and (root / ".loom").exists():
             import relay
             with lease(root), relay.guard(root, a):
-                plan(root)
+                if cmd == "system":  # A motion output is a new file. An earlier one must not block the next.
+                    plan(root)
                 return import_module(MODULES[cmd]).command(root, a)
         return import_module(MODULES[cmd]).command(root, a)
     if cmd == "inspect":
@@ -273,7 +278,10 @@ class Parser(argparse.ArgumentParser):
         if message.startswith("unrecognized arguments") and late:
             message = "Put " + " and ".join(late) + " before the command"
         elif any(arg in LOCAL for arg in sys.argv[1:]):
-            message = "Check local command arguments with --help."
+            # Values can be private. Name only options that this program defines itself.
+            named = re.match(r"argument ([-\w/, ]+):", message)
+            message = (message if message.startswith("the following arguments are required: ") else
+                       "Check %s with --help" % named[1] if named else "Check local command arguments with --help.")
         super().error(message)
 
 
@@ -402,7 +410,7 @@ def locked(root, a):
     """Run one command while no other command changes this project or its shared task."""
     import relay
     from contextlib import nullcontext
-    with lease(root):
+    with lease(root) if reads(a) else lease(root, 2):  # Another short command may end in a moment.
         shared_plan = a.command == "relay" and a.action == "open"
         if a.command == "w1":
             import flow
@@ -433,6 +441,22 @@ def watch(root, a):
     except (OSError, KeyError, TypeError, AttributeError):
         raise Busy("Project busy. Retry after the active check") from None
     return dict(result, busy=True, **({"next": "wait for the running command"} if "next" in result else {}))
+
+
+def reason(err):
+    """The first cause of a refused local input, in words that never quote a name or content of it."""
+    if isinstance(err, Stated):
+        return str(err)
+    found = None
+    while err is not None:
+        # Only the tools replace an error with an own sentence "from None". Python's errors can quote the input.
+        found = (str(err) if isinstance(err, Stated) or type(err) is ValueError and err.__suppress_context__
+                 else "An input file was not found. Give its path from the project root" if isinstance(err, FileNotFoundError)
+                 else "An input file is not valid JSON at line %d, column %d" % (err.lineno, err.colno)
+                 if isinstance(err, json.JSONDecodeError)
+                 else "An input file is not UTF-8 text" if isinstance(err, UnicodeDecodeError) else found)
+        err = err.__context__
+    return found
 
 
 def main():
@@ -478,7 +502,7 @@ def main():
                 print(json.dumps(result, separators=(",", ":"), ensure_ascii=False))
             else:
                 print(json.dumps(result, indent=2, ensure_ascii=False))
-            if a.command in (*ATTENTION, "motion") and result.get("attention"):
+            if a.command in (*ATTENTION, "motion", "retention") and result.get("attention"):
                 return 1
             if a.command == "lite" and result["status"] in ("failed", "missing", "escalate", "review"):
                 return 1
@@ -505,9 +529,9 @@ def main():
         import worker
         known = told(err) or isinstance(err, (worker.Pending, lanes.Denied))
         text = str(err) if known else "Check root, files, schema and evidence"
-        if a.command in LOCAL and a.command != "system" and not isinstance(err, (Stated, Named)):
-            text = "Check local files, format, size and required parameters."
-        if a.command == "route" and not isinstance(err, (Busy, Named)):
+        if a.command in LOCAL and a.command != "system" and not isinstance(err, (Stated, Named, Busy)):
+            text = reason(err) or "Check local files, format, size and required parameters."
+        if a.command == "route" and not known:
             text = (
                 "Stop. Check the root, binding via plan, version and active task. "
                 "For shared sessions check relay show and status --brief."

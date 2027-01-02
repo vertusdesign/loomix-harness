@@ -43,6 +43,8 @@ def csv_rows(text):
     try:
         need(next(reader, []) == COLUMNS, "Check the CSV header")
         for cells in reader:
+            if not cells:
+                continue
             need(len(cells) == len(COLUMNS) and len(records) < 10000, "Check row width or count")
             record = {}
             for key, value in zip(COLUMNS, cells):

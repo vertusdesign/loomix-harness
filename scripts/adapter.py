@@ -6,6 +6,7 @@ import contextlib
 import fnmatch
 import functools
 import gc
+import importlib
 import inspect
 import os
 import json
@@ -59,7 +60,7 @@ def direct(argv):
     args = argv[index + 1:]
     python = "python" if os.name == "nt" else "python3"
     if args[:1] == ["unittest"]:
-        flags = {"--start": "-s", "--pattern": "-p"}
+        flags = {"--start": "-s", "--pattern": "-p", "--top": "-t"}
         return [python, "-B", "-m", "unittest", "discover", *(flags.get(a, a) for a in args[1:])]
     if args[:1] == ["node-test"]:
         return ["node", "--test", "--test-reporter=tap", *args[1:]]
@@ -251,13 +252,15 @@ class _Declarations(ast.NodeVisitor):
     visit_AsyncFunctionDef = visit_FunctionDef
 
 
-def _required(start, pattern):
+def _required(start, pattern, single=False):
     # Discovery skips non-packages, invalid module names and standalone functions.
     def fail(error):
         raise error
 
     required = set()
     for directory, folders, files in os.walk(start, onerror=fail):
+        if single:
+            folders.clear()
         if any((Path(directory) / name).is_symlink() for name in folders):
             raise ValueError("Cannot establish coverage through directory links")
         for name in files:
@@ -286,9 +289,19 @@ def _case_list(suite):
             yield test
 
 
-def _load(start, pattern, result):
+def _load(start, pattern, result, top=None, single=False):
     """Check the entire discovered inventory, including cases outside a selection."""
-    suite = unittest.defaultTestLoader.discover(start, pattern=pattern)
+    if not single:
+        suite = unittest.defaultTestLoader.discover(start, pattern=pattern, top_level_dir=top)
+    else:  # Discovery would also take files of this name from folders below.
+        name = (Path(start) / pattern).relative_to(top).with_suffix("")
+        try:
+            module = importlib.import_module(".".join(name.parts))
+        except unittest.SkipTest:
+            raise
+        except Exception:
+            raise _Refused(1) from None
+        suite = unittest.defaultTestLoader.loadTestsFromModule(module, pattern=pattern)
     seen = set()
     identities = set()
     case_ids = set()
@@ -389,13 +402,23 @@ def selected_tests(packet):
 
 @_check_awaits()
 @_check_cleanups()
-def _discover(start, pattern, destination):
+def _discover(start, pattern, destination, top=None):
     # This process has no console and cannot accidentally print the protocol.
-    sys.path.insert(0, str(Path.cwd()))
+    root = Path.cwd()
+    sys.path.insert(0, str(root))
+    if top is not None:
+        sys.path.insert(0, str(root / top))
+    # Python runs isolated here and ignores PYTHONPATH. Look last where projects usually keep their code.
+    folder = Path(os.path.abspath(start))  # Windows resolves a short temporary name to another path.
+    sys.path.extend(str(path) for base in (folder, *folder.parents) if base == root or root in base.parents
+                    for path in (base, base / "src") if path.is_dir() and str(path) not in sys.path)
     try:
-        required = _required(start, pattern)
+        single = top is not None and pattern.endswith(".py") and not set(pattern) & set("*?[")
+        required = _required(start, pattern, single)
         result = _Result()
-        suite = _load(start, pattern, result)
+        suite = _load(start, pattern, result, top, single)
+    except unittest.SkipTest:
+        return 20
     except _Refused as error:
         return error.code
     except FileNotFoundError:
@@ -624,6 +647,8 @@ def _node(name):
     try:
         import check_inputs
         node = check_inputs.launcher(Path.cwd(), "node")
+    except ValueError:
+        raise _Refused(23) from None
     finally:
         sys.path.pop(0)
     output = subprocess.run([node, "--test", "--test-reporter=tap", name], check=True,
@@ -631,8 +656,8 @@ def _node(name):
     totals = re.findall(rb"^# (tests|pass|fail|skipped|todo|cancelled) (\d+)\r?$", output.stdout, re.M)
     # Node can count an empty test file itself as a passing test.
     cases = re.findall(rb"^ok [0-9]+ - (.+?)\r?$", output.stdout, re.M)
-    if not cases or all(Path(os.fsdecode(case)).name == Path(name).name for case in cases):
-        raise _Refused(20)
+    if all(Path(os.fsdecode(case)).name == Path(name).name for case in cases):
+        raise _Refused(20 if re.search(rb"^# (?:skipped|todo) [1-9]", output.stdout, re.M) else 22)
     numbers = {k: int(v) for k, v in totals}
     if (len(totals) != 6 or not numbers.get(b"tests") or numbers.get(b"tests") != numbers.get(b"pass")
             or any(numbers.get(k) != 0 for k in (b"fail", b"skipped", b"todo", b"cancelled"))):
@@ -649,13 +674,17 @@ def _run(argv):
             parser = argparse.ArgumentParser(allow_abbrev=False, add_help=False)
             parser.add_argument("--start", required=True)
             parser.add_argument("--pattern", default="test*.py")
+            parser.add_argument("--top")
             args = parser.parse_args(argv[1:])
+            if args.top is not None and Path(args.top) not in (Path(args.start), *Path(args.start).parents):
+                raise _Refused(25)
             report = Path(temp) / "count"
             worker = ("import runpy,sys; run=runpy.run_path(sys.argv[1])['_discover']; "
                       "sys.exit(run(*sys.argv[2:]))")
             command = [sys.executable, "-I", "-B", "-X", "pycache_prefix=" + temp,
                        "-c", worker,
-                       str(Path(__file__).resolve()), args.start, args.pattern, str(report)]
+                       str(Path(__file__).resolve()), args.start, args.pattern, str(report),
+                       *([args.top] if args.top is not None else [])]
         elif argv == ["swift"] or (len(argv) == 3 and argv[:2] == ["swift", "--build-jobs"]
                                    and argv[2] in ("1", "2", "3", "4")):
             return _swift(Path(temp) / "report.xml", int(argv[-1]) if len(argv) == 3 else 1)

@@ -124,6 +124,15 @@ def removable(tree, record, common):
             and snapshot(metadata(tree, common)) == record["admin"])
 
 
+def ordinary(root, head):
+    """Files only, and the one instruction link that a project may hold: CLAUDE.md to AGENTS.md beside it."""
+    rows = [row.partition("\t") for row in lanes.git(root, "ls-tree", "-r", "-z", head).split("\0") if row]
+    files = {name for mark, _, name in rows if mark.startswith(("100644 blob ", "100755 blob "))}
+    links = [mark.split()[2] for mark, _, name in rows if name == "CLAUDE.md" and mark.startswith("120000 blob ")]
+    return len(files) + len(links) == len(rows) and (not links or "AGENTS.md" in files and lanes.git(
+        root, "cat-file", "blob", links[0], raw=True) in (b"AGENTS.md", b"./AGENTS.md"))
+
+
 def snapshot(tree):
     require(plain_content(tree), "Keep extended workspace data")
     entries = {}
@@ -132,8 +141,12 @@ def snapshot(tree):
         parent = paths.pop()
         for item in parent.iterdir():
             info = item.lstat()
-            require(not ws.link(info) and plain_content(item), "Keep links and extended file data")
             name = item.relative_to(tree).as_posix()
+            alias = ws.agent_alias(tree) if name == "CLAUDE.md" else None
+            require((alias or not ws.link(info)) and plain_content(item), "Keep links and extended file data")
+            if alias:
+                entries[name] = ["link", alias]
+                continue
             if stat.S_ISDIR(info.st_mode):
                 entries[name] = "directory"
                 paths.append(item)
@@ -156,8 +169,9 @@ def command(root, a):
         owner = ws.checkout(root)
         result = dict(task=str(task), admission=False, removed=[], retained=[])
         if not ws.safe(folder, record).exists():
-            require(a.action == "open" and not task.exists() and
-                    not any(ws.safe(folder, n + "/" + key).exists() for n in ("evidence", "deliverables")),
+            used = task.exists() or any(ws.safe(folder, n + "/" + key).exists() for n in ("evidence", "deliverables"))
+            require(a.action == "open" or used, "No job %s is open here. Run area open --job %s first" % (key, key))
+            require(a.action == "open" and not used,
                     "Use a new task ID. Evidence and deliverables keep previous IDs reserved")
             for name in ("tasks/" + key + "/trees", "tasks/" + key + "/logs",
                          "tasks/" + key + "/scratch", "evidence/" + key, "deliverables/" + key):
@@ -194,9 +208,8 @@ def command(root, a):
             head = lanes.git(root, "rev-parse", "--verify", "HEAD")
             require(lanes.OID.fullmatch(head), "Use a committed revision")
             local_only(root)
-            listing = lanes.git(root, "ls-tree", "-r", "-z", head).split("\0")
-            require(all(not line or line.startswith(("100644 blob ", "100755 blob ")) for line in listing),
-                    "Use ordinary file trees without submodules or links")
+            require(ordinary(root, head), "Use ordinary file trees without submodules or links. Only CLAUDE.md may link to "
+                                          "AGENTS.md beside it")
             lanes.git(root, "worktree", "add", "-q", "--detach", str(tree), head)
             entry = dict(head=head, identity=identity(tree), snapshot=None, admin=None)
             try:

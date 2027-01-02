@@ -118,6 +118,38 @@ class Outreach(unittest.TestCase):
             self.assertEqual([item["line"] for item in findings if item["code"] == "placeholder"],
                              [1, 6])
 
+    def confirm(self, line):
+        self.draft["body"] += "\n" + line
+        self.draft["evidence"].append({"kind": "copy"})
+        before = self.check()
+        self.draft["reviewed_sha256"] = before["drafts"][0]["sha256"]
+        after = self.check()
+        self.draft["body"] = self.draft["body"][:-len(line) - 1]
+        self.draft["evidence"].pop()
+        return [{row["code"] for row in result["attention"]} for result in (before, after)]
+
+    def test_amounts_and_reviewed_square_brackets_can_be_cleared(self):
+        for line in ("Plans start at $5k per month.", "Prochain arrêt\u00a0: Lyon."):
+            self.assertEqual(self.confirm(line), [{"review-changed"}, set()])
+        for line in ("We use [ISO 9001] labels.", "［名前］"):
+            self.assertEqual(self.confirm(line), [{"placeholder", "review-changed"}, set()])
+        self.packet["sources"]["workshop"]["reference"] = "[2026] notes"
+        self.assertEqual(self.codes(), {"source-placeholder", "review-changed"})
+        self.draft["reviewed_sha256"] = self.check()["drafts"][0]["sha256"]
+        self.assertTrue(self.check()["drafts"][0]["review_matches"])
+        # The confirmation holds for that exact draft and never outranks a stop list.
+        self.packet["replied"] = [self.draft["recipient"]]
+        self.assertEqual(self.codes(), {"replied"})
+        self.packet["replied"] = []
+        self.draft["subject"] += " [draft]"
+        self.assertEqual(self.codes(), {"placeholder", "source-placeholder", "review-changed"})
+
+    def test_no_review_clears_a_template_field(self):
+        for line in ("Hi {{name}}", "Hi $user", "Hi $user5", "TODO", "TO\u200dDO", "$\u200cuser", "[{{name}}]",
+                     "[TODO] and [ISO 9001]", "<company>", "%NAME%", "%(name)s", "*|FNAME|*"):
+            with self.subTest(line=ascii(line)):
+                self.assertEqual(self.confirm(line), [{"placeholder", "review-changed"}, {"placeholder"}])
+
     def test_source_reference_cannot_be_a_template(self):
         self.packet["sources"]["workshop"]["reference"] = "TODO"
         self.draft["reviewed_sha256"] = self.check()["drafts"][0]["sha256"]

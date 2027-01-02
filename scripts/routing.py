@@ -112,7 +112,7 @@ METHODS = {
 }
 # Guides that can accompany a mapped edit. They add advice, never a check, an effect or a wider scope.
 ADVICE = {"render-audit", "ui-stress", "accessibility", "visual", "proofread", "agent-patterns", "loop-check",
-          "media-check"}
+          "media-check", "write", "concise", "performance", "preflight"}
 MAPPED = {"change", "debug", "ui", "feature", "localization", "translate"} | ADVICE
 INTENTS = sorted(set(METHODS) | TEXT | {"consult", "resume"})
 SCOPES = {"mechanical": "MICRO", "local": "FAST", "unknown": "FULL"}
@@ -159,7 +159,8 @@ def brief_plan(p):
         result["engineering"] = p["engineering"]
     result["counts"] = {k: len(p[k]) for k in ("checks", "models", "obligations", "artifacts")}
     if "task" in p:
-        result["task"] = {k: p["task"][k] for k in ("id", "mode", "reviewers", "two_pass")}
+        result["task"] = {k: p["task"][k] for k in ("id", "mode", "reviewers", "two_pass", "rules_changed", "before_start")
+                          if k in p["task"]}
     return result
 
 
@@ -376,6 +377,8 @@ def _select(a, d, cfg, active, bound, local=None):
         if local["tier"] == "full":
             result["mode"] = mode = "FULL"
             why = "local-escalation"
+            if a.scope != "unknown":
+                result["scope_ignored"] = "The local preview found a reason for FULL: " + local["reasons"][0]
     if assessment:
         result["escalation"] = assessment
     if hints:
@@ -455,6 +458,12 @@ def command(root, a):
         from preflight import feedback
         return dict(brief_plan(p), feedback=feedback(root, p, cfg, files))
 
+    def outside(result, cfg, now):
+        extra = sorted(set(a.intent) - MAPPED)
+        if extra and not now and "lite" in cfg and set(a.intent) & BUILD:
+            result["local_skipped"] = "Local checks cannot accompany: " + ", ".join(extra)
+        return result
+
     def project(now):
         if (not now and set(a.intent) & BUILD and set(a.intent) <= MAPPED
                 and not a.risk and not a.level):
@@ -470,7 +479,11 @@ def command(root, a):
                     raise ws.Named(ws._drift(root, lock, current))
                 if not ws.has_notice(ws.safe(root, ws.binding(root)).read_bytes()):
                     raise ws.Named("Restore the Loomix notice in " + ws.binding(root))
-                local = lite.preview(root, cfg, files=files, exclusions=exclusions, current=current)
+                try:
+                    local = lite.preview(root, cfg, files=files, exclusions=exclusions, current=current)
+                except lite.Conflict as error:  # Whoever resolves it needs the route and its guides.
+                    local = dict(status="escalate", tier="full", reasons=[str(error)], checks=[], release_evidence=False,
+                                 next="Resolve the conflict and finish the merge, then repeat this route")
                 result = _select(a, current["discovery"], cfg, now, True, local)
                 if getattr(a, "with_plan", False):
                     plan, _ = ws._plan(root, None, files, cfg, current=current, exclusions=exclusions)
@@ -487,7 +500,7 @@ def command(root, a):
                 files = {}
                 p, cfg = ws.plan(root, "release" if "release" in a.intent else a.level, snapshot=files)
             need(ws.read(root, ws.LOCK) == lock, "Binding changed during routing")
-            result = _select(a, lock["discovery"], cfg, now, True)
+            result = outside(_select(a, lock["discovery"], cfg, now, True), cfg, now)
             result["plan"] = compact(p, cfg, files)
             return result
         files = ws.inventory(root, False)
@@ -498,7 +511,7 @@ def command(root, a):
             raise ws.Named(ws._drift(root, lock, current))
         if not ws.has_notice(ws.safe(root, ws.binding(root)).read_bytes()):
             raise ws.Named("Restore the Loomix notice in " + ws.binding(root))
-        return _select(a, current["discovery"], cfg, now, True)
+        return outside(_select(a, current["discovery"], cfg, now, True), cfg, now)
 
     if not active(root):
         need(not ws.safe(root, ws.CACHE + "relay.json").exists(), "Restore shared task")

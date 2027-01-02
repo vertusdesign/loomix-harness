@@ -12,7 +12,7 @@ import tempfile
 import wave
 
 import workspace as ws
-from workspace import need
+from workspace import need, printable
 
 PROPERTIES = {"opacity": (0, 1), "scale": (.05, 8), "rotation": (-3600, 3600),
               "x": (-4096, 4096), "y": (-4096, 4096), "rotateY": (-85, 85)}
@@ -53,8 +53,7 @@ def number(value, low, high, integer=True):
 
 
 def label(text, limit):
-    need(type(text) is str and 0 < len(text) <= limit and text.strip() and
-         all(ch.isprintable() or ch in "\u200c\u200d" for ch in text), "Check label")
+    need(type(text) is str and 0 < len(text) <= limit and printable(text), "Check label")
     return text
 
 

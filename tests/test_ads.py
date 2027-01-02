@@ -175,6 +175,17 @@ class PaidAds(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ads.evaluate(data)
 
+    def test_blank_csv_lines_are_skipped_but_short_rows_are_not(self):
+        raw = (ROOT / "examples/ads.csv").read_bytes()
+        (self.root / "ads.csv").write_bytes(raw)
+        expected = self.cli("ads.csv", 1)
+        for text in (raw + b"\n", raw.replace(b"\n", b"\r\n") + b"\r\n\r\n", raw.replace(b"\n", b"\n\n")):
+            (self.root / "ads.csv").write_bytes(text)
+            self.assertEqual(self.cli("ads.csv", 1), expected)
+        for text in (raw + b" \n", raw + b",\n", raw + b"," * (len(ads.COLUMNS) - 1) + b"\n", b"\n" + raw):
+            (self.root / "ads.csv").write_bytes(text)
+            self.cli("ads.csv", 2)
+
     def test_csv_is_data_and_local_errors_are_private(self):
         raw = (ROOT / "examples/ads.csv").read_bytes()
         for invalid in (raw.replace(b"source,", b"type,", 1), raw.replace(b"6000", b"1e3", 1),

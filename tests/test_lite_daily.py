@@ -350,6 +350,14 @@ class Daily(unittest.TestCase):
         self.assertEqual(shown(team__origin__main=old), [])
         t.git("config", "--remove-section", "remote.team/origin")
         self.assertIn("git remote set-head origin --auto", lanes.unknown_main(t.root, {}))
+        # A second remote without a main branch is named. Fetching origin again would change nothing.
+        t.git("config", "remote.deploy.url", "https://example.invalid/deploy.git")
+        self.assertEqual(shown(origin__main=new), [])
+        for policy, branch in (({}, "main or master"), ({"delivery": "main"}, "main")):
+            told = lanes.unknown_main(t.root, policy)
+            self.assertIn("remote deploy has no fetched branch %s. Run git fetch deploy." % branch, told)
+            self.assertNotIn("fetch origin", told)
+        t.git("config", "--remove-section", "remote.deploy")
         # A known project that was never fetched leaves nothing that could prove it.
         t.git("config", "remote.upstream.url", "https://example.invalid/upstream.git")
         self.assertEqual(shown(origin__main=new), [])

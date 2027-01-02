@@ -139,10 +139,13 @@ def _windows_private(path, directory, create=False):
 
 
 def _metadata(path):
-    try:
-        info = path.lstat()
-    except FileNotFoundError:
-        return None
+    for _ in range(20):
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            return None
+        if info.st_nlink:
+            break  # Without a name it is a rollback file that another process deletes at this moment. Look again.
     reparse = os.name == "nt" and info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
     if stat.S_ISLNK(info.st_mode) or reparse:
         raise ValueError("Loomix does not follow a link in private storage: %s" % path)
@@ -201,7 +204,7 @@ def connect(write):
         # can recreate it under the elevated token's default group owner.
         check_private(Path(str(path) + "-journal"), False, create=True)
     db = sqlite3.connect(path.as_uri() + ("?mode=rw" if write else "?mode=ro"),
-                         timeout=3, uri=True, isolation_level=None)
+                         timeout=5, uri=True, isolation_level=None)
     db.execute("PRAGMA trusted_schema=OFF")
     if write:
         if os.name == "nt":
@@ -342,6 +345,9 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     try:
         sys.exit(main())
-    except (ValueError, TypeError, OverflowError, RecursionError, OSError, sqlite3.Error):
+    except (ValueError, TypeError, OverflowError, RecursionError, OSError, sqlite3.Error) as error:
+        if isinstance(error, sqlite3.OperationalError) and "locked" in str(error):
+            print("No confirmed change. Another process is writing to the notebook. Repeat the command.", file=sys.stderr)
+            sys.exit(2)
         print("No confirmed change. Check scope, local access, ID or sanitized input.", file=sys.stderr)
         sys.exit(2)

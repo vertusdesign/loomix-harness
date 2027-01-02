@@ -79,6 +79,17 @@ class GuideTests(unittest.TestCase):
             self.run_system(*check)
         self.assertEqual(self.out.read_bytes(), original + b"\n")
 
+    def test_typographic_spaces_stay_literal_and_controls_are_refused(self):
+        self.data["purpose"] = "Un outil\u00a0: simple & <b>clair</b>"
+        self.save()
+        self.build()
+        self.assertIn("Un outil\u00a0: simple &amp; &lt;b&gt;clair", self.out.read_text(encoding="utf8"))
+        for bad in ("\u00a0text", "text\u202f", "a\u202eb", "a\u2029b"):
+            self.data["purpose"] = bad
+            self.save()
+            with self.subTest(bad=ascii(bad)), self.assertRaisesRegex(ValueError, "purpose"):
+                self.run_system()
+
     def test_site_is_one_version_with_role_specific_content(self):
         command = ("--site", "docs")
         built = self.run_system(*command)

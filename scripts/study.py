@@ -3,7 +3,7 @@
 import re
 
 from intake import read_local
-from workspace import need, parse
+from workspace import need, parse, printable
 
 METHODS = {"interview", "usability", "survey", "analytics", "experiment", "diary",
            "observation", "review", "desk", "service", "accessibility"}
@@ -19,7 +19,7 @@ def label(value):
 
 
 def text(value):
-    return isinstance(value, str) and value.strip() and value.isprintable() and len(value) <= 2000
+    return isinstance(value, str) and len(value) <= 2000 and printable(value)
 
 
 def index(rows, fields):

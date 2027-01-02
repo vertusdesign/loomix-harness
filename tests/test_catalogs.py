@@ -181,6 +181,29 @@ class CatalogTests(unittest.TestCase):
             self.put("fr.stringsdict", value)
             self.invalid()
 
+    def test_xcstrings_sentence_keys_and_blank_entries(self):
+        self.source["files"] = ["Book.xcstrings"]
+        del self.target["files"]
+        def report(**strings):
+            self.put("Book.xcstrings", json.dumps(dict(version="1.0", sourceLanguage="en", strings=strings)))
+            return self.check()
+        sentence = "Your changes are saved on this device. " * 30
+        self.assertGreater(len(sentence), 1024)
+        french = {"localizations": {"fr": unit("Modifications enregistrées.")}}
+        blank = {"localizations": {"en": unit(""), "fr": unit(" ")}}
+        result = report(**{sentence: french, "Short": french, "": {}, " ": blank, "\n": {"extractionState": "stale"}})
+        self.assertEqual(result["messages"], 2)
+        self.assertEqual({code for code in result["counts"] if not code.startswith("review_")}, set())
+        self.assertEqual(report(**{sentence: {}, "": {}})["counts"]["missing_message"], 1)
+        # Visible text below a blank key must not disappear, and a blank entry is still checked.
+        for bad in ({"": french}, {" ": {"localizations": {"en": unit("Book"), "fr": unit("Livre")}}},
+                    {"": {"localizations": {"fr": unit("", "private")}}}, {"": {"private": 1}}, {"": {}},
+                    {"k" * 8193: french}):
+            self.put("Book.xcstrings", json.dumps(dict(
+                version="1.0", sourceLanguage="en", strings=bad if bad == {"": {}} else dict(bad, Short=french))))
+            with self.subTest(key=ascii(next(iter(bad)))[:9]):
+                self.invalid()
+
     def test_unsupported_xcstrings_shapes_are_not_accepted_as_missing(self):
         self.source["files"] = ["Book.xcstrings"]
         del self.target["files"]

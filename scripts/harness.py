@@ -85,6 +85,9 @@ def trusted(home, create=False):
     return check_private(home, True, create)
 
 
+SHARED = ("user_daily_cents", "parallel_premium")
+
+
 def get_profile(home, project):
     if not trusted(home):
         return None
@@ -98,7 +101,7 @@ def get_profile(home, project):
         return None
     profile = mp.validate(item["policy"], stored=True)
     shared = ws.read(home, "ceilings.json")
-    for key in ("user_daily_cents", "parallel_premium"):
+    for key in SHARED:
         need(mp.number(shared[key]), "Check the shared ceilings")
         profile["limits"][key] = min(profile["limits"][key], shared[key])
     return profile
@@ -117,6 +120,17 @@ def governing(home, root):
                     return None
                 return get_profile(home, project)
     return None
+
+
+def over(home, profile):
+    """Name each limit of this policy above the shared one, or None."""
+    if not ws.safe(home, "ceilings.json").exists():
+        return None
+    ceiling = ws.read(home, "ceilings.json")
+    above = ["%s %d is above the shared %d" % (k, profile["limits"][k], ceiling[k])
+             for k in SHARED if profile["limits"][k] > ceiling[k]]
+    return "Review shared ceilings first. %s. Lower it in this policy, or change both shared values with setup --ceilings PATH" % (
+        ", ".join(above)) if above else None
 
 
 def setup(root, a):
@@ -183,7 +197,8 @@ def setup(root, a):
                       reserve_percent=profile["reserve_percent"],
                       registry=[public(r) for r in profile["models"]])
     if not a.apply:
-        return result
+        above = over(home, profile) if profile and trusted(home) else None
+        return dict(result, **({"blocked": above} if above else {}))
     need(a.approve == key, "Confirm the exact reviewed setup preview")
     trusted(home, True)
     with ws.file_lock(ws.safe(home, project + ".lock")), ws.file_lock(ws.safe(home, "settings.lock")):
@@ -193,12 +208,10 @@ def setup(root, a):
             need(not ws.read(home, project + ".json").get("replaced_by"),
                  "Restore the volume identity before replacing specialist settings")
         if profile:
-            shared = {k: profile["limits"][k] for k in ("user_daily_cents", "parallel_premium")}
-            if ws.safe(home, "ceilings.json").exists():
-                ceiling = ws.read(home, "ceilings.json")
-                need(all(shared[k] <= ceiling[k] for k in shared), "Review shared ceilings first")
-            else:
-                ws.save(home, "ceilings.json", shared)
+            above = over(home, profile)
+            need(not above, above)
+            if not ws.safe(home, "ceilings.json").exists():
+                ws.save(home, "ceilings.json", {k: profile["limits"][k] for k in SHARED})
         for earlier in identities[1:]:
             # Retire the previous permission before changing this one. Never rewrite costs or run history.
             ws.save(home, earlier + ".json", dict(project=earlier, policy=None, digest=ws.digest(None),
@@ -353,7 +366,8 @@ def decide(root, home, project, task, state, a, policy):
         wid, installed = escort.probe(root, policy)
 
     # A preview can share equal cost checks. The launch still reserves atomically.
-    checks = {}
+    checks, limits = {}, set()
+    idle = unused(previous, task, state)
 
     def eligible(row):
         quota = mp.quota(policy, row)
@@ -362,9 +376,10 @@ def decide(root, home, project, task, state, a, policy):
             return checks[key]
         try:
             spend.check(home, accounts(root), task.get("relay", "preview"), row["cents"], row["premium"],
-                        policy["limits"], **quota)
+                        policy["limits"], unused=idle, **quota)
             checks[key] = True
-        except spend.CapacityExceeded:
+        except spend.CapacityExceeded as error:
+            limits.add(error.limit)
             checks[key] = False
         return checks[key]
 
@@ -372,6 +387,9 @@ def decide(root, home, project, task, state, a, policy):
                          lambda row: adjusted(row, previous, skill, role, risk, host),
                          lambda row: outcomes(row, previous, skill, role, risk, host),
                          min_effort=details["min_effort"])
+    if "choice" not in decision and limits:
+        # Only an otherwise suitable model reaches the cost check. So the limit is what stops it.
+        decision["reason"] = "limit-reached: " + ", ".join(sorted(limits))
     decision.update(details)
     if "choice" not in decision:
         return decision
@@ -445,7 +463,7 @@ def launch(root, home, project, task, state, a, policy, row, decision, previous,
             identities = accounts(root)
             need(identities[0] == project, "Volume identity changed. Review the specialist assignment again")
             spend.reserve(home, identities, task["relay"], key, row["cents"], row["premium"],
-                          policy["limits"], **mp.quota(policy, row))
+                          policy["limits"], unused=unused(previous, task, state), **mp.quota(policy, row))
     except spend.CapacityExceeded:
         previous.pop(key)
         persist(home, project, previous)
@@ -476,6 +494,11 @@ def never_ran(row, state):
     item = state.get("dispatches", {}).get(row["session"])
     return item is None or bool(item.get("status") == "stopped" and item.get("finished")
                                 and item.get("outcome") == "stopped" and not item.get("model_receipt"))
+
+
+def unused(history, task, state):
+    """Reservations of this task for launches that never started. They use up neither premium runs nor quota."""
+    return [key for key, row in history.items() if state and row["task"] == task["relay"] and never_ran(row, state)]
 
 
 def finish(home, project, state, a):
@@ -556,7 +579,7 @@ def command(root, a):
     task = ws.read(root, flow.TASK) if flow.active(root) else {}
     if a.action == "report":
         history = records(home, project)
-        key = task.get("relay", "preview")
+        key, state = task.get("relay", "preview"), None
         if "relay" in task:
             state = relay.load(root, task["id"])
             prior = relay.cost_project(root, state)
@@ -564,13 +587,14 @@ def command(root, a):
                 # Show only this task's pending operations. A move does not transfer a launch policy.
                 history.update({k: v for k, v in records(home, prior).items()
                                 if v["task"] == key and not v.get("outcome")})
-        usage = spend.summary(home, accounts(root), key)
+        idle = unused(history, task, state)
+        usage = spend.summary(home, accounts(root), key, unused=idle)
         usage.pop("pool_units", None)
         pools = {}
         for r in policy["models"] if policy else ():
             spec = mp.quota(policy, r)
             if r["pool"] not in pools:
-                used = spend.summary(home, accounts(root), key, pool=spec["pool"])["pool_units"]
+                used = spend.summary(home, accounts(root), key, pool=spec["pool"], unused=idle)["pool_units"]
                 pools[r["pool"]] = dict(used=used, capacity=spec["capacity"])
         return dict(usage=usage, pools=pools, limits=policy["limits"] if policy else {},
                     attempts=len(history), recent=[dict(operation=k, **v) for k, v in

@@ -11,7 +11,9 @@ loomix --root quarantine intake candidate.zip
 loomix --root quarantine intake candidate
 ~~~
 
-The command reads all regular files, including hidden files, without extracting ZIPs to disk. It opens no URLs, imports no package modules and calls no agents. ZIPs may use Store or Deflate. Limits are 16 MiB per archive, 4,096 entries, 32 levels, 2 MiB per file and 32 MiB total. Loomix rejects path conflicts, directory traversal, encrypted entries, filesystem links and `.git` directories. After correcting the source, repeat the check on a clean, unchanged export.
+The command reads all regular files, including hidden files, without extracting ZIPs to disk. It opens no URLs, imports no package modules and calls no agents. ZIPs may use Store or Deflate. Limits are 16 MiB per archive, 4,096 entries, 32 levels, 2 MiB per file and 32 MiB total. Loomix rejects path conflicts, directory traversal, encrypted entries, filesystem links and `.git` directories. For a Git repository, review the archive from `git archive --output package.zip HEAD`. After correcting the source, repeat the check on a clean, unchanged export.
+
+Some programs read a ZIP from the start and never look at its index. Loomix refuses an archive in which the two views differ. Entries must follow each other without gaps up to the index, with the same name, method and size in both places and no data behind the packed content. An uncompressed entry whose sizes follow its data needs the standard end marker, and only one that fits. A field that gives an entry another name or turns it into a link is refused. Ordinary archives meet this, including streamed and ZIP64 ones and those with a comment. Bytes behind the index stay unchecked.
 
 - Exit code 0 means Loomix found SKILL.md and no indicators matched. Trust always remains `untrusted`. There is no automatic approval.
 - Code 1 calls for review. Inspect `skills`, `unread` and then all `findings`. A missing skill manifest also requires review.

@@ -12,6 +12,7 @@ import workspace as ws
 from workspace import CACHE, need, safe
 
 DEST = CACHE + "native"
+ORIGIN = CACHE + "native-origin.json"
 
 
 def validate(cfg):
@@ -84,8 +85,27 @@ def stamp(root, cfg):
     return ws.digest([identity(root)[1], {n: sha256(b).hexdigest() for n, b in files.items()}])
 
 
+def marks(folder, names):
+    """A file that somebody places by hand later gets other bytes or another date."""
+    return {n: [ws.checksum(folder / n), (folder / n).stat().st_mtime_ns] for n in names}
+
+
+def imported(root, spec):
+    """Reports that an import left here belong to its commit. Files placed by hand make no such statement."""
+    if not safe(root, ORIGIN).is_file():
+        return
+    origin, head = ws.read(root, ORIGIN), identity(root)[1]
+    if origin["revision"] == head:
+        return
+    now = marks(safe(root, DEST), [n for n in spec["files"] if safe(root, DEST + "/" + n).is_file()])
+    need(not any(origin["files"].get(n) == mark for n, mark in now.items()),
+         "The native reports in %s were imported at commit %s, but HEAD is %s. Move that folder aside, for example to "
+         "%s-old, and repeat with --reports-from NATIVE_TREE" % (DEST, origin["revision"][:12], head[:12], DEST))
+
+
 def prepare(root, cfg, source):
     if source is None:
+        imported(root, cfg["reports"])
         return stamp(root, cfg)
     need("reports" in cfg, "Configure reviewed native reports first")
     spec = cfg["reports"]
@@ -93,8 +113,10 @@ def prepare(root, cfg, source):
     need(not any(ws.link(p.lstat()) for p in [raw, *raw.parents]), "Use a direct native tree path")
     src = raw.resolve(strict=True)
     dest = safe(root, DEST)
-    need(src != root and root not in src.parents and src not in root.parents and not dest.exists(),
-         "Use a separate worktree and an empty destination. Preserve earlier evidence separately")
+    need(src != root and root not in src.parents and src not in root.parents,
+         "Use a separate worktree for the native run, not this folder, one above it or one inside it")
+    need(not dest.exists(), "The import needs an empty destination, but %s already exists. Move that folder "
+         "aside, for example to %s-old, and repeat" % (DEST, DEST))
     revision = identity(root)
     need(identity(src) == revision, "Use linked worktrees at the same commit")
     payload = load(src, spec["directory"], spec)
@@ -107,6 +129,8 @@ def prepare(root, cfg, source):
                 stream.write(body)
         need(load(src, spec["directory"], spec) == payload and identity(src) == revision
              and identity(root) == revision and not dest.exists(), "Native inputs changed")
+        # Saved first, so an interruption never leaves an import without its origin.
+        ws.save(root, ORIGIN, dict(revision=revision[1], files=marks(folder, payload)))
         folder.rename(dest)
     need(load(root, DEST, spec) == payload, "Staged reports changed")
     return stamp(root, cfg)

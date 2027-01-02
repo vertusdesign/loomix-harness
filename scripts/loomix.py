@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # A cache beside the scripts would count as a change of an installed copy.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from loom import main
 

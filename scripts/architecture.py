@@ -7,7 +7,7 @@ import re
 import warnings
 
 from intake import Inventory, _parts, read_local
-from workspace import IGNORE, digest, need, parse, safe
+from workspace import IGNORE, digest, need, parse, printable, safe
 
 _BAD = "Check the architecture contract"
 _MAX_MODULES = 2048
@@ -35,8 +35,8 @@ def _unique(items, valid):
 
 def _decision(row):
     def text(value):
-        return (isinstance(value, str) and value.strip() == value and value.isprintable()
-                and 0 < len(value) <= 1024)
+        return (isinstance(value, str) and value.strip() == value and 0 < len(value) <= 1024
+                and printable(value))
 
     fields = {"domain", "rationale", "consequences", "rollback", "verify"}
     need(isinstance(row, dict) and row.keys() == fields | {"id", "constraints", "options", "chosen"}

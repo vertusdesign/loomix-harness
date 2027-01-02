@@ -85,11 +85,12 @@ def _seconds(fields):
     return h * 3600 + m * 60 + s + Decimal(ms) / 1000
 
 
-def parse_srt(text: str, duration: Decimal) -> list[tuple[Decimal, Decimal, int, str]]:
+def parse_srt(text: str, duration: Decimal, issues=None) -> list[tuple[Decimal, Decimal, int, str]]:
     """Parse read_text output into (start_s, end_s, id, untrusted text) in timeline order.
 
     Times are exact half-open intervals. Concurrent captions are allowed. The text
     is whitespace-normalized and must stay private unless explicitly requested.
+    A cue that ends after the video goes to issues. Without that list it is refused.
     """
     cues = []
     ids = set()
@@ -102,8 +103,10 @@ def parse_srt(text: str, duration: Decimal) -> list[tuple[Decimal, Decimal, int,
         need(timing and key not in ids and all("-->" not in line for line in lines[2:]),
              "Check SRT boundaries and timestamps")
         start, end = _seconds(timing.groups()[:4]), _seconds(timing.groups()[4:])
-        need(start < end <= duration and (not cues or start >= cues[-1][0]),
-             "Check SRT order and alignment")
+        need(start < end and (issues is not None or end <= duration)
+             and (not cues or start >= cues[-1][0]), "Check SRT order and alignment")
+        if end > duration:  # Even a rounding difference counts.
+            issues.append(dict(cue=key, issue="end-out-of-bounds", overrun_ms=float((end - duration) * 1000)))
         ids.add(key)
         body = " ".join(" ".join(lines[2:]).split())
         need(body, "Check SRT text")
@@ -157,9 +160,9 @@ def command(root, a):
     need(not a.excerpts or a.transcript is not None, "Excerpts require a transcript")
     duration = duration_seconds(a.duration)
     rows = _curve(read_text(root, a.input), a.axis, a.unit, duration)
-    cues = None
+    cues, issues = None, []
     if a.transcript is not None:
-        cues = parse_srt(read_text(root, a.transcript), duration)
+        cues = parse_srt(read_text(root, a.transcript), duration, issues)
     points, changes, gaps, coverage = _coverage(rows, duration)
     values = dict(points)
 
@@ -180,6 +183,9 @@ def command(root, a):
         "unit": a.unit,
         "coverage": coverage,
         "transcript_cues": len(cues) if cues is not None else None,
+        "attention": bool(issues),
+        "issues": issues[:30],
+        "issue_count": len(issues),
         "above_100_samples": sum(value > 100 for _, value in points),
         "start_percent": float(values[0]) if 0 in values else None,
         "at_30s_percent": float(values[30]) if 30 in values else None,

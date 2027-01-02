@@ -46,6 +46,10 @@ class Necessity(Fixture):
             args += ["--guide", name]
             answer = self.cli(*args)
             self.assertEqual(answer["changed"], [name])
+            for other in ("./" + name, str(path)):
+                self.assertEqual(self.cli(*args[:-1], other), answer)
+            for other in ("HEAD", base[:10], "0" * 40):
+                self.assertIn("git rev-parse", self.cli("need", "--base", other, "--guide", name)["next"])
             self.assertIs(answer["required"], False)
             self.assertFalse(answer["admission"])
             self.assertIs(self.cli(*args, "--trigger", "Changed recovery contract")["required"], True)
@@ -53,6 +57,14 @@ class Necessity(Fixture):
                 path.write_text(text)
                 self.assertIsNone(self.cli(*args)["required"])
             path.write_text("Birds fly.\n")
+            # The same words with another number or a negation say something else.
+            from necessity import prose_only
+            self.assertTrue(prose_only("Birds fly. We saw 50\nof them.", "All birds fly. We saw 50 of them."))
+            for text in ("The 5 birds fly.", "The 50 birds do not fly.", "The 50 birds can't fly.", "No 50 birds fly.", "Birds fly."):
+                self.assertFalse(prose_only("The 50 birds fly.", text), text)
+            for old, new in (("Two birds. Ten ants.", "Ten birds. Two ants."), ("It is not fast. It is safe.", "It is fast. It is not safe."),
+                             ("Wait for 5 days.\nThen call.", "Then call.\nWait for 50 days."), ("Sing.\nDo not fly.", "Sing.")):
+                self.assertFalse(prose_only(old, new), new)
             extra = self.root / "new.py"
             extra.write_text("executable = True\n")
             self.assertIsNone(self.cli(*args)["required"])

@@ -20,6 +20,11 @@ TOKEN = re.compile(
     r"(?:[tT][a-zA-Z]|(?:ll?|hh?|z)?[diouxXeEfFgGaAcCsSbB@])"
     r"|(?P<qt>%L?(?:n|[1-9][0-9]?)(?![0-9$!]))"
 )
+# A percent sign that ends a number, as in "20%.", "20 %," or "10%-20%". A conversion such as %-*d stays a format.
+PERCENT = re.compile(
+    r"(?:(?<=\d)|(?<=\d[ \u00a0\u202f]))%"
+    r"(?![a-zA-Z_@(]|[-#+,$.*\d]+[diouxXeEfFgGaAcCsSbBnpqjlhztTLr@(])"
+)
 BREAKS = re.compile(r"\\[nrt]|[\n\r\t]")
 PARAGRAPHS = re.compile(r"(?:\r?\n[ \t]*){2,}|\u2029")
 
@@ -63,7 +68,7 @@ def _catalog(row):
     _check("other" in forms and forms <= CATEGORIES)
     _check(isinstance(row["messages"], dict) and len(row["messages"]) <= 1000)
     for key in row["messages"]:
-        _text(key)
+        _text(key, 8192)
 
 
 def _forms(value):
@@ -141,7 +146,7 @@ def _scan(text):
         "quantity": Counter(PROTECTED["quantity"].findall(plain)),
     }
     plain = PROTECTED["link"].sub(" ", PROTECTED["code"].sub(" ", plain))
-    unsupported = bool(re.search(r"[{}]|%[\w(#+.-]", plain))
+    unsupported = bool(re.search(r"[{}]|%[\w(#+.-]", PERCENT.sub(" ", plain)))
     return signature, unicodedata.normalize("NFC", plain), unsupported, _unsafe_bidi(text)
 
 

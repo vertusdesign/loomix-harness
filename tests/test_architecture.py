@@ -61,6 +61,14 @@ class Architecture(unittest.TestCase):
         if status != 2:
             return json.loads(run.stdout)
 
+    def test_typographic_spaces_in_a_decision(self):
+        self.data["decision"]["rationale"] = "Une seule règle\u00a0: simple"
+        self.assertFalse(self.check()["attention"])
+        for bad in ("a\u2067b", "a\u2028b", "\u200c"):
+            self.data["decision"]["rationale"] = bad
+            with self.subTest(bad=ascii(bad)), self.assertRaises(ValueError):
+                self.check()
+
     def test_example_cli_and_safe_output(self):
         example = self.cli(HOME, "examples/architecture.json", 0)
         self.assertFalse(example["attention"])

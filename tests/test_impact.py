@@ -61,6 +61,16 @@ class ImpactTests(unittest.TestCase):
         self.assertNotIn("#3848C7", json.dumps(out))
         self.assertEqual(before, {f.name: f.read_bytes() for f in self.root.iterdir()})
 
+    def test_typographic_spaces_in_values(self):
+        for row in (self.data, *self.data["snapshots"].values()):
+            row["catalog"]["save-draft"]["api"] = "Save\u00a0draft"
+        self.assertFalse(self.report()["drift"])
+        self.data["catalog"]["save-draft"]["api"] = "Save draft"
+        self.assertTrue(self.report()["drift"])
+        self.data["catalog"]["blue-600"]["value"] = "a\u202eb"
+        with self.assertRaises(ValueError):
+            self.report()
+
     def test_api_change_file_overrides_inline_and_gates_only_in_check_mode(self):
         args = ("--snapshot", "code=impact-code.json")
         report = self.run_cli(*args)

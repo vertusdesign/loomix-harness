@@ -44,6 +44,15 @@ class Research(unittest.TestCase):
         with self.assertRaises(ValueError):
             study.check(self.study)
 
+    def test_typographic_spaces_are_text_and_invisible_text_is_not(self):
+        self.study["decision"] = "Garder le panier\u00a0: oui"
+        self.f["claim"] = "5\u202f000 visites"
+        self.assertEqual(self.flags(), {"reconcile-counterevidence"})
+        for bad in ("\u00a0", "\u200d", "a\u202eb", "a\u2028b"):
+            self.f["claim"] = bad
+            with self.subTest(bad=ascii(bad)), self.assertRaises(ValueError):
+                study.check(self.study)
+
     def test_repeated_reference_or_unexpected_field(self):
         self.f["support"] *= 2
         with self.assertRaises(ValueError):

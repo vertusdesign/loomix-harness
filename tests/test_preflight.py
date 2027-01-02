@@ -276,6 +276,7 @@ class Reports(Fixture):
 
     def test_two_pass_first_transfer_and_changed_report(self):
         self.source.write_bytes(b"state=0")
+        self.git(self.root, "commit", "-am", "starting point")
         test_flow.Work.setup_task(self, more=["--two-pass"])
         self.git(self.root, "add", ".")
         self.git(self.root, "commit", "-m", "first pass")
@@ -312,6 +313,39 @@ class Reports(Fixture):
         staged.unlink()
         error = self.cli("qualify", "--trust", self.key(), fail=True)
         self.assertIn("exact local native report set", error)
+
+    def test_reports_of_an_earlier_commit_need_a_new_import(self):
+        freeze(self.cli, self.cli("plan"))
+        self.transfer()
+        self.source.write_bytes(b"state=2")
+        self.git(self.root, "commit", "-am", "next change")
+        reopen(self.cli, "The next change needs its own reviews.")
+        freeze(self.cli, self.cli("plan"))
+        # The old report says nothing about this commit, and both refusals name the folder.
+        for args in ([], ["--reports-from", str(self.peer)]):
+            text = self.cli("qualify", "--trust", self.key(), *args, fail=True)
+            self.assertIn(".loom/local/native", text)
+            self.assertIn("aside", text)
+        self.assertEqual((self.local / "gate.json").read_bytes(), b'{"ok":true}')
+        self.local.rename(self.local.with_name("native-old"))
+        self.transfer(fail=True)  # The native tree still has the old commit.
+        self.git(self.peer, "checkout", "--detach", receipts.git(self.root, "rev-parse", "HEAD"))
+        self.assertEqual(self.transfer()["status"], "qualified")
+        self.cli("seal")
+        self.cli("verify")
+
+    def test_reports_placed_by_hand_keep_working(self):
+        freeze(self.cli, self.cli("plan"))
+        self.transfer()
+        self.git(self.root, "commit", "--allow-empty", "-m", "next commit")
+        reopen(self.cli, "The next commit needs its own reviews.")
+        freeze(self.cli, self.cli("plan"))
+        imported = self.local.with_name("native-old")
+        self.local.rename(imported)
+        self.local.mkdir()
+        (self.local / "gate.json").write_bytes((imported / "gate.json").read_bytes())
+        os.utime(self.local / "gate.json", (10**9, 10**9))
+        self.assertEqual(self.cli("qualify", "--trust", self.key())["status"], "qualified")
 
     def test_copied_link_is_rejected(self):
         duplicate = self.base / "duplicate"

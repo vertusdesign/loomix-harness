@@ -14,18 +14,22 @@ Use nonnegative integer USD cents. Estimate the maximum cost of one run before s
 | `task_cents` | Final charges and outstanding reservations for this task in this project, across all days |
 | `project_daily_cents` | Today's final charges for the project plus every outstanding reservation for that project |
 | `user_daily_cents` | Today's final charges across all projects plus every outstanding reservation |
-| `premium_per_task` | All premium reservations ever made for this task in this project |
+| `premium_per_task` | All premium reservations ever made for this task in this project, except launches that never started |
 | `parallel_premium` | All unsettled premium reservations across all projects |
 
 The day changes at midnight UTC. A final charge counts on the UTC day when it is recorded. Suppose a run reserves 80 cents on Monday and the operator confirms a 55-cent final charge on Tuesday. Until confirmation the full 80 cents count against Tuesday's limits. After confirmation 55 cents count against Tuesday and the task. An overrun is recorded in full and can block subsequent work.
 
-Quota is separate. The policy groups models by account pool and window. Use the same pool and window for all models drawing from one allowance, across projects. The usable capacity is the window allowance after the policy reserve percentage, rounded down. Every reservation consumes its units for the entire window, including after settlement at zero cost. Change the window only after verifying a real quota reset. Midnight alone has no effect on these units.
+A launch counts as never started once the host was reconciled as `stopped` without a receipt and its final cost was confirmed as zero with the outcome `stopped`. Both the run history and the shared journal must say so. A run that started and was then stopped still counts.
+
+If a limit keeps every otherwise suitable model out, `models choose` and `models auto` return `pending` with a reason such as `limit-reached: premium_per_task`. `quota` stands for the account pool. `no-eligible-model` means that no model fits the task at all.
+
+Quota is separate. The policy groups models by account pool and window. Use the same pool and window for all models drawing from one allowance, across projects. The usable capacity is the window allowance after the policy reserve percentage, rounded down. Every reservation consumes its units for the entire window, including after settlement at zero cost. Only a launch of the current task that never started uses no units. Change the window only after verifying a real quota reset. Midnight alone has no effect on these units.
 
 ## Change the shared ceilings
 
 Prepare a reviewed JSON file containing only `user_daily_cents` and `parallel_premium`. Use an absolute local path outside the checkout and `~/.loomix`. Run `loomix setup --ceilings PATH` to preview the values. After verifying both numbers, use the returned approval digest in `loomix setup --ceilings PATH --apply --approve DIGEST`.
 
-Each project uses the lower of its own limit and the shared ceiling. Changing either ceiling keeps all previous charges, pending reservations and quota usage.
+The first applied policy sets the shared ceilings. The preview of a policy above them names each limit under `blocked`, and applying it is refused until you change one of the two. Each project uses the lower of its own limit and the shared ceiling. Changing either ceiling keeps all previous charges, pending reservations and quota usage.
 
 ## When a run stops
 
@@ -55,7 +59,7 @@ report = spend.summary(home, project, task, pool=pool)
 
 These calls illustrate the interface. Settlement requires a confirmed outcome. The first three calls return `None` on success and raise `ValueError` on refusal. Only `CapacityExceeded` means a budget or quota declined the request. `UnknownOperation` means the local ledger has no record for settlement. Neither error confirms what happened at the provider.
 
-Supply the six fields above in `limits`. Routed models use `pool`, `units` and `capacity` as quota arguments. The summary gives the amounts in use for each limit except the single run, plus `utc_day`, `task_held_count`, `task_held_cents` and `pool_units` for the requested pool. Without a pool it reports zero pool units.
+Supply the six fields above in `limits`. `check`, `reserve` and `summary` also take `unused`, the operation IDs of launches that never started. The ledger ignores a name whose operation is open or has a charge. `CapacityExceeded.limit` holds the field name or `quota`. Routed models use `pool`, `units` and `capacity` as quota arguments. The summary gives the amounts in use for each limit except the single run, plus `utc_day`, `task_held_count`, `task_held_cents` and `pool_units` for the requested pool. Without a pool it reports zero pool units.
 
 The first reservation initializes `spend/ledger.sqlite3` under the user directory. Before recording any charges, the writer saves a matching random ledger identifier in `~/.loomix/spend.marker`. Losing the entire `spend` folder while this marker remains blocks new work. A missing or mismatched marker also blocks access to a used ledger. If setup stops before writing the marker, the next reservation can finish initialization only for a verified empty ledger.
 

@@ -175,6 +175,16 @@ class Voice(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, voice.INVALID):
                 self.check()
 
+    def test_typographic_spaces_in_script_and_caption(self):
+        for row in (self.first, self.first["caption"]):
+            key = "script" if row is self.first else "text"
+            row[key] = row[key].replace(" ", "\u00a0", 1)
+            self.assertIn("\u00a0", row[key])
+        self.assertFalse(self.check()["attention"])
+        self.first["script"] = self.first["caption"]["text"] = "Lyon\u2028Paris"
+        with self.assertRaisesRegex(ValueError, voice.INVALID):
+            self.check()
+
     def test_schema_and_bounded_json(self):
         for row, key, value in (
             (self.data, "schema", True), (self.data, "locales", ["en", "EN"]),

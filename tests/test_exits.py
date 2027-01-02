@@ -1,5 +1,7 @@
 """Check that ordinary steps never leave a reviewed task without a way forward."""
 
+import contextlib
+import io
 import os
 from pathlib import Path
 import sys
@@ -8,7 +10,11 @@ from unittest.mock import patch
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "scripts"), str(Path(__file__).resolve().parent)]
 import admission
+import escalation
 import flow
+import gate
+import performance
+import timing
 from freeze_fixture import freeze, reopen
 import lanes
 import loom
@@ -182,7 +188,8 @@ class Exits(test_flow.Work):
         old, self.root = self.root, moved
         self.assertIn("another folder", self.cli("status", fail=True))
         self.cli("plan", fail=True)
-        self.assertEqual(self.cli("archive", "--task", "D1", "--reason", "Folder renamed"), {"archived": "D1"})
+        self.assertEqual(self.cli("archive", "--task", "D1", "--reason", "Folder renamed"),
+                         {"archived": "D1", "accepted": False})
         self.cli("start", "--task", "D2")
         self.root = old
 
@@ -230,7 +237,7 @@ class Exits(test_flow.Work):
             self.cli(*args, fail=True)
         self.assertFalse((self.root / flow.BOOK).exists())
         kept = (self.root / ws.CACHE / "archive/D1.json").read_bytes()
-        self.assertEqual(self.cli(*args), {"archived": "D1"})
+        self.assertEqual(self.cli(*args), {"archived": "D1", "accepted": True})
         self.assertEqual((self.root / ws.CACHE / "archive/D1.json").read_bytes(), kept)
         self.cli("start", "--task", "D2")
 
@@ -324,6 +331,107 @@ class Exits(test_flow.Work):
                      "--reviewer", who, "--finding", "Checked a stale save and its recovery.")
         self.assertIn("--level strict", self.cli("admit", "status")["recovery"])
         self.assertEqual(self.cli("admit", "status", "--level", "strict")["next"], "qualify")
+        # Both commands explain it, and neither asks to throw the reviews away.
+        for command in (("status",), ("status", "--brief"), ("admit", "status")):
+            with self.subTest(command=command):
+                status = self.cli(*command)
+                self.assertEqual(status["next"], "repeat with --level strict")
+                self.assertIn("--level strict", status["recovery"])
+        self.assertIn("--level strict", self.cli("qualify", "--trust", self.cli("plan")["candidate"], fail=True))
+        self.cli("qualify", "--level", "strict", "--trust", plan["candidate"])
+        self.assertIn("--level strict", self.cli("review", "--candidate", plan["candidate"], "--reviewer", "peer",
+                                                 "--finding", "Retried reopen after loss", fail=True))
+        # Changed files are another work at every level.
+        self.source.write_bytes(b"state=2")
+        for command in (("status",), ("admit", "status")):
+            self.assertEqual(self.cli(*command)["next"], "admit reopen")
+
+    def test_another_terminal_does_not_discard_the_reviews(self):
+        self.setup_task()
+        with patch.dict(os.environ, TZ="UTC"):
+            key = self.qualify()
+        commands = (("status",), ("admit", "status"))
+        with patch.dict(os.environ, TZ="Asia/Tokyo"):
+            for command in commands:
+                status = self.cli(*command)
+                self.assertEqual(status["next"], "inspect-environment")
+                self.assertIn("Different here: TZ. Continue in the original terminal", status["recovery"])
+            self.assertIn("original terminal", self.cli("qualify", "--trust", self.cli("plan")["candidate"], fail=True))
+            self.review(key, fail=True)
+            # An edit here is a change, whatever the terminal is called.
+            self.source.write_bytes(b"state=2")
+            for command in commands:
+                self.assertEqual(self.cli(*command)["next"], "admit reopen")
+            self.source.write_bytes(b"state=1")
+            # The named way out works, if the other terminal is gone.
+            self.cli("admit", "reopen", "--cause", "environment", "--reason", "The old terminal no longer exists")
+            for command in commands:
+                self.assertEqual(self.cli(*command)["next"], "admit review")
+            self.finish()
+
+    def test_a_rejection_stays_a_rejection_in_another_terminal(self):
+        self.setup_task("MICRO")
+        with patch.dict(os.environ, TZ="UTC"):
+            self.cli("admit", "review", "--candidate", self.cli("plan")["candidate"], "--role", "product", "--reviewer",
+                     "peer", "--decision", "changes", "--finding", "The draft is lost after a restart")
+        with patch.dict(os.environ, TZ="Asia/Tokyo"):
+            for command in (("status",), ("admit", "status")):
+                self.assertEqual(self.cli(*command)["next"], "admit reopen")
+
+    def test_an_interrupted_run_is_no_failed_check(self):
+        self.setup_task("MICRO")
+        plan = self.cli("plan")
+        freeze(self.cli, plan)
+        with patch.object(gate, "invoke", side_effect=KeyboardInterrupt), contextlib.redirect_stderr(io.StringIO()):
+            with patch.object(sys, "argv", ["loom", "--root", str(self.root), "qualify", "--trust", plan["candidate"]]):
+                self.assertEqual(loom.main(), 130)
+        for command in (("status",), ("admit", "status")):
+            status = self.cli(*command)
+            self.assertEqual(status["next"], "qualify --reason retry")
+            self.assertIn("no check failed", status["recovery"])
+        # Earlier versions know these words, so a rollback can still read the history.
+        row = timing.history(self.root)[-1]
+        self.assertEqual((row["status"], "end" in row), ("running", True))
+        self.assertEqual(performance.attempts(self.root, None)[0][-1]["status"], "failed")
+        # Without an end nobody knows whether the run still works.
+        del row["end"], row["ms"]
+        ws.save(self.root, timing.LOG, [row])
+        self.assertEqual(self.cli("status")["next"], "inspect-attempt")
+        self.assertIn("original process", self.cli("status")["recovery"])
+        self.assertEqual(escalation._streak(self.root, {"id": "D1"}, plan["task"]["E1"], plan["candidate"]), (0, True))
+        with patch.object(gate, "invoke", side_effect=ValueError("Broken")):
+            self.cli("qualify", "--trust", plan["candidate"], "--reason", "retry", fail=True)
+        self.assertEqual(self.cli("status")["next"], "inspect-attempt")
+        self.cli("qualify", "--trust", plan["candidate"], "--reason", "retry")
+        self.cli("performance", "report")
+
+    def test_status_names_the_command_that_renews_the_lock(self):
+        self.setup_task()
+        t = ws.read(self.root, flow.TASK)
+        t["packages"][0]["paths"].append("Package.swift")
+        ws.save(self.root, flow.TASK, t)
+        self.cli("w1")
+        (self.root / "Package.swift").write_bytes(b"// swift-tools-version:5.9")
+        self.assertEqual(self.cli("status")["next"], "adapt")
+        self.cli("adapt", "--apply")
+        self.assertNotEqual(self.cli("status")["next"], "adapt")
+        lock = ws.read(self.root, ws.LOCK)
+        ws.save(self.root, ws.LOCK, dict(lock, engine="0" * 64))
+        self.assertEqual(self.cli("status")["next"], "upgrade")
+
+    def test_rollback_needs_an_earlier_upgrade(self):
+        self.assertIn("Nothing to roll back", self.cli("rollback", fail=True))
+        ws.save(self.root, ws.LOCK, dict(ws.read(self.root, ws.LOCK), engine="0" * 64))
+        self.cli("upgrade", "--apply")
+        self.assertTrue(self.cli("rollback")["changed"])
+
+    def test_archive_says_whether_the_work_was_accepted(self):
+        self.setup_task("MICRO")
+        self.finish(True)
+        self.assertEqual(self.cli("status")["next"], "commit if needed, then archive")
+        self.source.write_bytes(b"state=2")
+        result = self.cli("archive", "--task", "D1", "--reason", "Changed after the seal")
+        self.assertIs(result["accepted"], False)
 
     def test_local_baseline_advances_after_an_archived_task(self):
         flavor = patch.object(os, "environ", dict(os.environ, BUILD_FLAVOR="desktop"))
@@ -403,6 +511,29 @@ class Exits(test_flow.Work):
             ws.save(self.root, receipts.DEST + "/stage.json", dict(ok=True))
         self.finish(True)
 
+    def test_edits_from_before_the_task_stay_visible_in_the_new_baseline(self):
+        cfg = ws.read(self.root, ws.CONFIG)
+        cfg["lite"] = dict(checks={"docs": ["{python}", "-I", "check.py"]},
+                           areas=[dict(paths=["guide.md"], tier="lite", checks=["docs"])])
+        ws.save(self.root, ws.CONFIG, cfg)
+        other = self.root / "other.py"
+        other.write_bytes(b"x = 1")
+        self.repository()
+        self.cli("adapt", "--apply")
+        self.git("add", ".")
+        self.git("commit", "-qm", "Bind")
+        self.cli("lite", "--anchor", self.git("rev-parse", "HEAD"))
+        other.write_bytes(b"x = 2")
+        self.setup_task("MICRO")
+        self.assertEqual(self.cli("plan", "--brief")["task"]["before_start"]["files"], ["other.py"])
+        self.finish(True)
+        self.git("add", ".")
+        self.git("commit", "-qm", "Work")
+        self.cli("archive", "--task", "D1", "--reason", "Accepted")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "Close", "--allow-empty")
+        self.assertEqual(self.cli("lite", "--advance")["unreviewed"], ["other.py"])
+
     def test_archive_rechecks_native_reports(self):
         import receipts
         self.archive_fixture(reports=True)
@@ -432,6 +563,12 @@ class Exits(test_flow.Work):
         reopen(self.cli, "Retest the same files on the correct system.")
         self.cli("lite", "--advance", fail=True)
         self.cli("qualify", "--trust", key)
+        self.cli("seal")
+        # Somebody rejected these files. The author's own seal cannot make them the baseline.
+        self.assertIn("Another person has to review", self.cli("lite", "--advance", fail=True))
+        self.cli("qualify", "--trust", key)
+        self.cli("review", "--candidate", key, "--reviewer", "peer",
+                 "--finding", "The draft is still there after a restart")
         self.cli("seal")
         self.cli("lite", "--advance")
 

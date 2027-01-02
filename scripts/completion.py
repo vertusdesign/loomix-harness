@@ -80,7 +80,7 @@ def valid(text):
 
 def after_verify(root, cfg):
     if "delivery" not in cfg:
-        return "native-delivery" if "reports" in cfg else "handoff"
+        return "native-delivery" if "reports" in cfg else "commit if needed, then archive"
     import lanes
     head, target = lanes.Queue(root, cfg["delivery"]).revisions()
     return "promote" if head != target else "verify-destination"

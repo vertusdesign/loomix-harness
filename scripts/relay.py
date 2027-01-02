@@ -160,6 +160,7 @@ def write(root, state, event, reason=None, member=None):
 
 
 def local(root, t, active=True):
+    present(root, t)
     s = load(root, t["id"])
     if s["task"]["relay"] != t["relay"] or not same(s["tree"], root):
         from workspace import Named
@@ -407,6 +408,29 @@ def conflict(root, key):
     )
 
 
+def copied(root, task):
+    """Did this shared task arrive without its journal, as a commit does in another clone? Damage is no proof."""
+    from journal import check_private
+    if "relay" not in task or safe(root, REF).exists():
+        return False
+    directory = common(root)
+    name = digest(flow.identifier(task["id"]).casefold()) + ".json"
+    return not (check_private(directory, True) and safe(directory, name).exists())
+
+
+def present(root, task):
+    if copied(root, task):
+        from workspace import Named
+        raise Named("The shared journal of %s does not exist in this clone. Its task file probably came with a commit. "
+                    "Continue where the task was opened, or free this folder with relay detach --revision 0 --reason TEXT. "
+                    "That accepts nothing and keeps a local copy of the file" % task["id"])
+
+
+def retire(root, current, place, reason):
+    save(root, CACHE + "retired/" + digest([marker(current), *place]) + ".json", dict(task=current, reason=reason))
+    safe(root, flow.TASK).unlink()
+
+
 @contextmanager
 def guard(root, a, watch=False):
     """Order of locks is always tree first, then task in the common directory. A watcher only reads."""
@@ -435,6 +459,13 @@ def guard(root, a, watch=False):
             yield
         return
     key = (getattr(a, "task", None) if special else None) or task.get("id") or (ref or {}).get("id")
+    need(key, "No active task here. Run start first" + (", or name a shared task with --task ID" if hasattr(a, "task") else ""))
+    if key == task.get("id"):
+        if special and a.action == "detach" and a.revision == 0 and copied(root, task):
+            # Only the lock of this tree. There is no journal to protect, and none may appear.
+            yield
+            return
+        present(root, task)
     d, name = store(root, key, special and a.action == "open")
     with hold(safe(d, name + ".lock")):
         if not special:
@@ -450,6 +481,21 @@ def marker(t):
 def fingerprint(root):
     # Exclude only the carried task definition. Include settings, rules and code.
     return digest({k: v for k, v in inventory(root).items() if k != flow.TASK})
+
+
+def uncommitted(root):
+    """Files that another worktree cannot get from Git yet. Information only, so an unclear answer stays out."""
+    from lanes import unclean
+    try:
+        return [name for name in unclean(root) if name != flow.TASK][:20]
+    except ValueError:
+        return []
+
+
+def pending(s):
+    """Files to commit before this offer can be taken. An offer of an earlier version does not name them."""
+    names = s.get("uncommitted") if s["phase"] == "offered" else None
+    return dict(uncommitted=names) if names else {}
 
 
 def describe(root, s):
@@ -478,6 +524,7 @@ def describe(root, s):
         requirements=s["task"]["requirements"],
         decisions=s["task"]["decisions"],
         mode=s["task"]["mode"],
+        **pending(s),
     )
 
 
@@ -585,6 +632,7 @@ def receipt(root, s, a):
         phase=s["phase"],
         owner=s["owner"]["session"],
         paused=bool(s["book"].get("pause")),
+        **pending(s),
     )
     if a.action == "assign":
         result["assigned"] = a.new_session
@@ -638,6 +686,10 @@ def command(root, a):
         write(root, s, action)
         attach(root, s)
         return receipt(root, s, a)
+    if action == "detach" and a.revision == 0 and key == current.get("id") and copied(root, current):
+        # The same commit can arrive again with other content. Keep each version.
+        retire(root, current, [tree, digest(current)], reason)
+        return dict(detached=key, journal=None, admission=False)
     s = load(root, key)
     t, b = s["task"], s["book"]
     if same(s["tree"], root):
@@ -674,12 +726,7 @@ def command(root, a):
         if s["phase"] == "closed" and s["tree"] == tree:
             restore_archive(root, s)
         if current:
-            save(
-                root,
-                CACHE + "retired/" + digest([marker(t), tree, s["revision"]]) + ".json",
-                dict(task=current, reason=reason),
-            )
-            safe(root, flow.TASK).unlink()
+            retire(root, current, [tree, s["revision"]], reason)
         safe(root, REF).unlink(missing_ok=True)
         return dict(detached=key)
     need(s["phase"] != "closed", "Task was archived")
@@ -694,17 +741,24 @@ def command(root, a):
         return dict(closed=key, revision=s["revision"], unresolved=sorted(
             k for k, v in b["issues"].items() if v["status"] == "open"))
     if action == "take":
+        gone = s["phase"] == "active" and s["tree"] != tree and not _present(root, s["tree"])
         need(
             s["phase"] == "offered" and a.revision == s["revision"] and s["tree"] != tree,
-            "Need a fresh offer from a different worktree",
+            "Need a fresh offer from a different worktree" + (
+                ". Git lists no folder for the recorded one. If it was deleted, end the task with --session %s relay close "
+                "--task %s --revision %d --reason TEXT and start a new one" % (s["owner"]["session"], key, s["revision"])
+                if gone else ""),
         )
         compatible(root, t, current)
         need(not safe(root, flow.BOOK).exists(), "Preserve the destination's local journal")
         if fingerprint(root) != s["snapshot"]:
             from lanes import unclean
             odd = [name for name in unclean(root) if name != flow.TASK]
+            left = s.get("uncommitted")
             raise ValueError("Reconcile code and settings before takeover. This worktree needs the same files as at the offer"
-                             + (". Uncommitted here: " + ", ".join(odd[:3]) if odd else ". Check out the same commit"))
+                             + (". Uncommitted here: " + ", ".join(odd[:3]) if odd else "")
+                             + (". Uncommitted in the offering worktree: %s. Commit there, then check out that commit here"
+                                % ", ".join(left[:3]) if left else "" if odd else ". Check out the same commit"))
         s.update(tree=tree, phase="active", owner=member(a, s))
         s.pop("before", None)
         b["tree"] = tree
@@ -735,7 +789,7 @@ def command(root, a):
         # underlying issue was previously resolved.
         b["issues"] = flow.current_issues(b, inventory(root))
     if action == "offer":
-        s.update(phase="offered", snapshot=fingerprint(root))
+        s.update(phase="offered", snapshot=fingerprint(root), uncommitted=uncommitted(root))
     if action == "switch":
         s["owner"] = member(a, s)
     transition(s, action)

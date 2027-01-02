@@ -189,6 +189,56 @@ class Coordination(unittest.TestCase):
                          "wait-sessions")
         self.assertEqual(self.observe(check, extra=args)["local"], "inspect-scope")
 
+    def leave(self, tree, effect="check", letter="c"):
+        """A command that was killed leaves its marker without a lock."""
+        path = parallel.directory(self.root, True) / (ws.checkout(tree) + "." + effect + "." + letter * 32)
+        path.write_bytes(b"1")
+        return path
+
+    def test_a_complete_check_clears_the_leftovers_of_its_own_tree(self):
+        mine, shared, other = self.leave(self.peer), self.leave(self.peer, "shared"), self.leave(self.target)
+        empty = self.leave(self.peer, letter="d")
+        empty.write_bytes(b"")
+        live = self.leave(self.peer, letter="e")
+        key = self.cli("plan", root=self.peer)["candidate"]
+        with live.open("a+b") as owner:
+            owner.seek(0)
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(owner.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(owner.fileno(), fcntl.LOCK_EX)
+            self.cli("test", "--trust", key, root=self.peer)
+            self.assertFalse(mine.exists())
+            self.assertTrue(all(path.exists() for path in (shared, other, empty, live)))
+        check = self.peer / "check.py"
+        check.write_text(CHECK.replace("failed=0", "failed=1"))
+        self.cli("adapt", "--apply", root=self.peer)
+        key = self.cli("plan", root=self.peer)["candidate"]
+        self.cli("test", "--trust", key, root=self.peer, fail=True)
+        self.assertTrue(live.exists())
+
+    def test_a_deleted_tree_keeps_no_hold_unless_it_may_return(self):
+        gone, kept = self.leave(self.peer), self.leave(self.target)
+        away = self.base / "away"
+        self.git("worktree", "lock", str(self.peer))
+        self.peer.rename(away)
+        key = self.cli("plan")["candidate"]
+        self.cli("test", "--trust", key)
+        self.assertTrue(gone.exists())  # Perhaps a disk that is not connected.
+        away.rename(self.peer)
+        self.git("worktree", "unlock", str(self.peer))
+        self.cli("test", "--trust", key)
+        self.assertTrue(gone.exists())
+        self.git("worktree", "remove", "--force", str(self.peer))
+        self.assertEqual(self.cli("parallel")["orphaned"], 2)
+        self.cli("test", "--trust", key)
+        self.assertFalse(gone.exists())
+        self.assertTrue(kept.exists())
+        self.cli("test", "--trust", self.cli("plan", root=self.target)["candidate"], root=self.target)
+        self.assertNotIn("orphaned", self.cli("parallel"))
+
     def test_mixed_operations_respect_task_pause_and_cleanup(self):
         self.cli("start", "--task", "C1")
         with self.assertRaisesRegex(RuntimeError, "interrupted"):

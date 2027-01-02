@@ -338,7 +338,9 @@ finally:
         for name, sent, root, process in jobs:
             with self.subTest(name=name), process.stderr:
                 error = process.stderr.read()
-                self.assertEqual(process.wait(20), 0 if name == "ignored" else 17, error)
+                # A repeated signal can arrive after the cleanup, when the program already ends. The rest still has to hold.
+                late = (-signal.SIGTERM,) if name == "twice" else ()
+                self.assertIn(process.wait(20), (0 if name == "ignored" else 17, *late), error)
                 self.assertEqual((root / "late").exists(), name == "ignored")
                 worker.ensure_clear(root)
         worker.ensure_pool(shared)

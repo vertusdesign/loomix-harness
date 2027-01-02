@@ -1,11 +1,16 @@
 """Proof integrity through the public dispatcher, using disposable checkouts."""
 
+import os
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_flow
+import admission
+from freeze_fixture import freeze
+import gate
 import lanes
 import workspace as ws
 import check_inputs
@@ -34,6 +39,36 @@ class Gate(unittest.TestCase):
         self.cli("admit", "status", fail=True)
         self.cli("seal", fail=True)
         self.cli("verify", fail=True)
+
+    def test_a_check_that_writes_into_a_task_is_named(self):
+        check = self.root / "check.py"
+        check.write_bytes(check.read_bytes() + b"\nimport os\n"
+                          b"open(os.environ.get('COVERAGE_FILE', 'coverage.out'), 'w').write('x')")
+        self.task.source.write_bytes(b"state=0")
+        self.task.setup_task("MICRO")
+        plan = self.cli("plan")
+        freeze(self.cli, plan)
+        text = self.cli("qualify", "--trust", plan["candidate"], fail=True)
+        self.assertIn("Written meanwhile: coverage.out. If a check wrote", text)
+        self.assertNotIn("--base", text)
+        # Without a file that explains the change, the reason of the plan stays visible.
+        with patch("workspace.written", return_value=""), self.assertRaisesRegex(ValueError, "outside approved package"):
+            admission.unchanged(self.root, plan, 0, "Changed")
+        # The advice works, and the reviews still hold.
+        (self.root / "coverage.out").unlink()
+        with patch.dict(os.environ, COVERAGE_FILE=os.devnull):
+            self.assertEqual(self.cli("qualify", "--trust", plan["candidate"])["status"], "qualified")
+
+    def test_python_after_the_separator_is_this_interpreter(self):
+        (self.root / "runner.py").write_text(
+            "import sys\nopen(sys.argv[1], 'w').write('<testsuite tests=\"1\"><testcase name=\"a\"/></testsuite>')")
+        ours = ["{python}", "-I", "-B", "{loom}/scripts/adapter.py", "junit", "--"]
+        self.assertEqual(gate.invoke(dict(id="suite", argv=[*ours, "{python}", "runner.py", "{xml}"]), self.root,
+                                     {"id": "suite"}), dict(passed=1, failed=0, skipped=0))
+        # No other place is replaced, and a wrapper cannot hide behind the word.
+        for program in (["{python}x", "runner.py"], [sys.executable, "{python}", "runner.py"]):
+            with self.subTest(program=program), self.assertRaises(ValueError):
+                gate.invoke(dict(id="suite", argv=[*ours, *program, "{xml}"]), self.root, {"id": "suite"})
 
     def test_changed_evidence_before_seal_or_review(self):
         key = self.task.qualify()

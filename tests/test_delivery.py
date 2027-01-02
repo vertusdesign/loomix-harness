@@ -99,6 +99,49 @@ class Integration(test_preflight.Fixture):
         from freeze_fixture import freeze
         freeze(self.cli, self.cli("plan"))
 
+    def test_review_needs_a_revision_that_can_qualify(self):
+        def review(fail=True):
+            return self.cli("admit", "review", "--candidate", self.key(), "--role", "product", "--reviewer", "peer",
+                            "--author", "builder", "--finding", "Checked a stale save and its recovery.", fail=fail)
+
+        def refused(*words):
+            text = review()
+            status = self.cli("admit", "status")
+            self.assertIn(status["recovery"], text)
+            self.assertNotEqual(status["next"], "admit review")
+            for word in words:
+                self.assertIn(word, text)
+            self.assertEqual(status["pending"], ["product"])
+
+        self.source.write_bytes(b"state=2")
+        refused("Commit the change", "app.py")
+        self.git("commit", "-qam", "more")
+        self.git("update-ref", "refs/heads/main", self.b.revisions()[0])
+        refused("Merge or rebase onto main", "w1 --base main")
+        self.git("merge", "-q", "--no-edit", "main")
+        self.assertEqual(self.cli("admit", "status")["next"], "admit review")
+        self.assertEqual(review(False)["status"], "frozen")
+        self.assertEqual(self.cli("qualify", "--trust", self.key())["status"], "qualified")
+
+    def test_review_on_the_destination_itself_is_refused(self):
+        self.git("update-ref", "refs/heads/main", "HEAD")
+        self.assertIn("branch of its own", self.cli(
+            "admit", "review", "--candidate", self.key(), "--role", "product", "--reviewer", "peer", "--author",
+            "builder", "--finding", "Checked a stale save and its recovery.", fail=True))
+
+    def test_a_result_ends_with_its_delivery(self):
+        self.freeze()
+        self.cli("qualify", "--trust", self.key())
+        self.cli("seal")
+        self.source.write_bytes(b"state=2")
+        self.git("commit", "-qam", "next")
+        # The sealed result still waits for its delivery, so its reservation must not stay behind unnoticed.
+        self.assertEqual(self.cli("admit", "status")["next"], "admit reopen")
+        self.git("update-ref", "refs/heads/main", "HEAD~1")
+        self.assertEqual(self.cli("admit", "status")["next"], "admit review")
+        self.freeze()
+        self.assertEqual(self.cli("qualify", "--trust", self.key())["status"], "qualified")
+
     def test_project_pool_spans_worktrees_and_sanitized_children(self):
         import gate
         import resources

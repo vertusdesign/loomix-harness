@@ -3,6 +3,7 @@ from fnmatch import fnmatchcase
 
 import posixpath
 
+import components
 import flow
 import partitions
 import preflight
@@ -79,15 +80,16 @@ def select(p, cfg, changed):
     if any(tiers.get(k) not in ("editorial", "visual", "module") for k in areas):
         return "unbounded-area", info
     protected = set(early["required"]) | set(cfg["admission"].get("required", [])) | set(cfg["artifacts"])
+    leaves = set(cfg.get("components", {}).get("leaves", ()))
     commands = {posixpath.normpath(arg.split("=", 1)[-1].replace("\\", "/")).casefold()
                 for c in cfg["checks"] + cfg["models"] + early["adapters"] for arg in c["argv"]}
     protected.update(n for n in changed if any(a == n.casefold() or a.endswith("/" + n.casefold())
                                               for a in commands))
-    if protected & changed or any(partitions.SENSITIVE.search(n) or any(
-            fnmatchcase(n, pattern) for pattern in spec["controls"]) for n in changed):
+    if protected & changed - leaves or any(partitions.SENSITIVE.search(n) or any(
+            fnmatchcase(n, pattern) for pattern in spec["controls"]) for n in changed - leaves):
         return "control-change", info
     keep = set(p["checks"]) - set(spec["selectable"])
-    keep.update(p["task"]["requirements"].values())
+    keep.update(name for check in p["task"]["requirements"].values() for name in components.proofs(cfg, check))
     keep.update(row["equivalent"] for row in cfg.get("execution", {}).get("hosted", []) if "equivalent" in row)
     for area in early["areas"]:
         if area["id"] in areas:

@@ -24,7 +24,7 @@ Use this check argument list for standard-library discovery.
 ["{python}", "-I", "-B", "{loom}/scripts/adapter.py", "unittest", "--start", "tests"]
 ~~~
 
-The default pattern is `test*.py`. Use `--pattern` only when the remaining obligations have separate coverage. Each matching file needs discoverable test methods. Keep package markers in nested test directories. Standalone test functions, duplicate definitions, missing declarations, custom suites, skips, expected failures and incomplete runs cannot pass.
+The default pattern is `test*.py`. Use `--pattern` only when the remaining obligations have separate coverage. Each matching file needs discoverable test methods. Keep package markers in nested test directories. Add `--top FOLDER` if the tests belong to a package and use relative imports. It means the same as `-t` of `python3 -m unittest discover`. Together with a plain file name in `--pattern` only that file runs, without files of the same name in folders below. Python runs isolated and ignores `PYTHONPATH`. After the installed packages the adapter also looks in the project folders above the tests and in their `src`. Standalone test functions, duplicate definitions, missing declarations, custom suites, skips, expected failures and incomplete runs cannot pass.
 
 For [selected cases](precision.md#test-adapter-protocol) use the documented `cases` command. It checks declarations across the entire discovered inventory before running the selected methods in discovery order. It does not run unselected cases to validate their behavior. Keep their fixtures and dependencies in the reviewed input map.
 
@@ -42,7 +42,7 @@ The adapter checks that setup, each selected test and teardown actually complete
 
 Use a fresh regular report with a single filesystem link. Keep any independently supplied expected case file inside the reviewed checkout. Avoid hard links to old reports.
 
-Configure a reviewed executable after `--`. The adapter replaces `{xml}` in the arguments with a fresh report path. The tool must finish successfully and write that report. In this example replace `project-tests` and its option with the actual offline runner and report option.
+Configure a reviewed executable after `--`. Directly after `--`, the exact argument `{python}` stands for the current interpreter, for example in `"--", "{python}", "-m", "pytest", "--junitxml={xml}"`. Loomix replaces it in no other place of the tool's command. The adapter replaces `{xml}` in the arguments with a fresh report path. The tool must finish successfully and write that report. In this example replace `project-tests` and its option with the actual offline runner and report option.
 
 ~~~json
 ["{python}", "-I", "-B", "{loom}/scripts/adapter.py", "junit", "--expected-cases", "tests/expected.json", "--", "project-tests", "--junitxml={xml}"]
