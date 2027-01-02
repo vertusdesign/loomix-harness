@@ -203,6 +203,31 @@ class Cases(unittest.TestCase):
             outcomes=list(pool.map(lambda i:self.cli('save',note(i%4)),range(12)))
         self.assertEqual(len([v for v in outcomes if 'saved' in v]),4)
         self.assertEqual(len(self.cli('list')['untrusted_lessons']),4)
+    def test_a_file_that_another_process_deletes_is_absent(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        sys.path.insert(0,str(SKILL/'scripts'))
+        self.addCleanup(sys.path.remove,str(SKILL/'scripts'))
+        import journal
+        nameless=SimpleNamespace(st_mode=0o100600,st_nlink=0,st_uid=0,st_file_attributes=0)
+        # Linux and macOS can still show a rollback file without a name while it goes away.
+        path=mock.Mock(**{'lstat.side_effect':[nameless,nameless,FileNotFoundError()]})
+        self.assertFalse(journal.check_private(path,False))
+        # A file that stays like this is refused as before.
+        with self.assertRaisesRegex(ValueError,'ordinary file'):
+            journal.check_private(mock.Mock(**{'lstat.return_value':nameless}),False)
+    def test_busy_notebook_says_so(self):
+        self.cli('save',note())
+        db=sqlite3.connect(self.db,isolation_level=None)
+        try:
+            db.execute('BEGIN IMMEDIATE')
+            s=subprocess.run([sys.executable,'-I',str(SCRIPT),'save'],env=self.env,cwd=self.a,input=json.dumps(note(1)),
+                             encoding='utf8',capture_output=True,timeout=30)
+        finally:
+            db.close()
+        self.assertEqual((s.returncode,s.stdout),(2,''))
+        self.assertIn('Repeat the command',s.stderr)
+        self.cli('save',note(1))
     def test_no_project_code_import(self):
         (self.a/'sqlite3.py').write_text('raise RuntimeError("shadowed")')
         self.cli('save',note())
