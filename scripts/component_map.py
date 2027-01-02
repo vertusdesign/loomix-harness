@@ -123,7 +123,10 @@ def parse(source):
     """Syntax of a project file. Its own warnings are no concern of this inspection."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return ast.parse(source)
+        try:
+            return ast.parse(source)
+        except MemoryError:
+            raise ValueError("nested too deeply") from None
 
 
 def located(tree):

@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from unittest import TestCase
+from unittest import TestCase, mock
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
@@ -313,7 +313,14 @@ class Components(TestCase):
             start = time.process_time()
             graph = component_map.analyze(files, lambda n: files[n].encode())
             self.assertLess(time.process_time() - start, 15, name)
-            self.assertEqual(graph["edges"], {name: edges})
+            if name == "sum.py" and graph["issues"]:  # Newer Python versions refuse so long a sum. Then it has to be a gap.
+                self.assertEqual(graph["issues"], {name: ["unreadable source"]})
+            else:
+                self.assertEqual(graph["edges"], {name: edges})
+        for error in (RecursionError, MemoryError):
+            with mock.patch("ast.parse", side_effect=error):
+                graph = component_map.analyze({"a.py": ""}, lambda n: b"import b")
+            self.assertEqual(graph["issues"], {"a.py": ["unreadable source"]})
 
     def test_usual_layouts_run_as_they_are(self):
         case = "import unittest\n%s\nclass Case(unittest.TestCase):\n def test_one(self): self.assertEqual(%s, 1)\n"
