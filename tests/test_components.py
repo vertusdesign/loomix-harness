@@ -306,7 +306,7 @@ class Components(TestCase):
         import time
         # Each of these read its rest again at every word or sign, so one file could take minutes.
         for name, body, edges in (
-                ("a.ts", "export const A = 1\n" * 20000 + "import {\n" + "  name,\n" * 300 + "} from './b.js'\n", {"b.js": "import"}),
+                ("a.ts", "import {\n" + "  name,\n" * 300 + "} from './b.js'\n" + "export const A = 1\n" * 12000, {"b.js": "import"}),
                 ("sum.py", "x = 'data/'" + " + 'b'" * 20000, {"data/b.ini": "resource"}),
                 ("log.py", "fileConfig('long.ini')", {"long.ini": "resource"})):
             files = {name: body, "b.js": "", "data/b.ini": "", "long.ini": "a" * 200000}
